@@ -1,0 +1,56 @@
+# ADR-016: TLS and secrets
+
+- **Status:** Accepted
+- **Date:** 2026-12-02
+- **Deciders:** Ayoub (sign-off), Youssef
+
+## Context
+
+The brief asks for:
+
+- TLS for all communications, with Let's Encrypt certificates;
+- a secret manager such as HashiCorp Vault for API keys and passwords;
+- least privilege everywhere.
+
+No secret may be in the repo. A fresh clone must still start with one command.
+
+## Decision
+
+### TLS
+
+**Public traffic.** Caddy is the only entry point (ports 80 and 443). It gets certificates from Let's Encrypt. We pin Let's Encrypt as the issuer, so Caddy cannot fall back to another one. HTTP redirects to HTTPS. HSTS tells browsers to always use HTTPS.
+
+**Vault.** Vault listens with TLS. Its certificate comes from our own small internal CA, created by Ansible.
+
+**Traffic between services** stays on internal Docker networks that are not reachable from outside (ADR-017). It does not use TLS. We say this openly.
+
+### Secrets
+
+**Vault runs in server mode** on the server.
+
+- It is sealed after every restart. We unseal it by hand.
+- The unseal key is split into 5 parts. Any 3 open Vault. The parts are kept offline, never on the server or in the repo.
+
+**One AppRole per service.** Each service logs in to Vault with its own role. It can only read its own secrets. It gets 403 on another service's path.
+
+**What is stored:** database passwords, API keys (Stripe, PayPal), the private key that signs the JWTs (ADR-013), the Grafana admin password. They are static secrets in the KV v2 engine.
+
+**The deploy user** can create the login ids that services need. It cannot read the services' secrets.
+
+**Locally**, `scripts/dev-up.sh` starts Vault in dev mode and fills it with fake values. No real secret is needed to run the project.
+
+**In the repo:** `.env` is git-ignored. `.env.example` has placeholders only.
+
+## Not adopted
+
+- **Auto-unseal with a cloud key service.** More setup and one more cloud dependency. A manual unseal is fine for one server.
+- **Dynamic database passwords from Vault.** Safer, but more moving parts. Static secrets with one user per service are enough.
+- **TLS between services (mTLS).** Certificates for every service and replica. The internal networks already isolate this traffic.
+- **Secrets in `.env` files on the server.** Anyone who can read the file sees every secret.
+
+## Consequences
+
+- After a server restart, services cannot start until someone unseals Vault. This is written in a runbook.
+- A leaked service login only exposes that service's secrets.
+- Losing 3 of the 5 key parts means losing access to every secret.
+- Anyone can clone and run the project with no real secrets.
