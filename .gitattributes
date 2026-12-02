@@ -1,0 +1,18 @@
+# Normalize to LF in the repo so shell scripts and Compose files run in Linux containers
+# even when checked out on Windows (Git Bash).
+* text=auto eol=lf
+
+*.sh   text eol=lf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+
+# Binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.jar  binary
+*.woff binary
+*.woff2 binary

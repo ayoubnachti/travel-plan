@@ -1,0 +1,58 @@
+# ---- Secrets and local env (never commit) ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.pfx
+vault-init*.json
+unseal-keys*
+*.secret
+*.secrets
+
+# ---- Java / Maven ----
+target/
+*.class
+*.log
+hs_err_pid*
+replay_pid*
+.mvn/wrapper/maven-wrapper.jar
+
+# ---- Node / Angular ----
+node_modules/
+dist/
+.angular/
+coverage/
+npm-debug.log*
+yarn-error.log*
+.npm/
+
+# ---- Test outputs ----
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# ---- Ansible ----
+*.retry
+.ansible/
+
+# ---- IDEs ----
+.idea/
+*.iml
+*.iws
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.classpath
+.project
+.settings/
+.factorypath
+*.swp
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+desktop.ini
