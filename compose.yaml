@@ -1,0 +1,79 @@
+name: travel-plan
+
+# Shared settings for every Spring Boot service (hardening + health).
+x-spring-service: &spring-service
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  deploy:
+    resources:
+      limits:
+        memory: 384M
+  healthcheck:
+    # No curl/wget in the JRE image: plain HTTP over bash's /dev/tcp.
+    test:
+      - CMD
+      - bash
+      - -c
+      - >-
+        exec 3<>/dev/tcp/127.0.0.1/$${SERVER_PORT} &&
+        printf 'GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+        grep -q '"status":"UP"' <&3
+    interval: 10s
+    timeout: 3s
+    retries: 3
+    start_period: 60s
+
+services:
+  discovery:
+    <<: *spring-service
+    image: travelplan/discovery:dev
+    build:
+      context: backend/discovery
+      dockerfile: ../Dockerfile
+    environment:
+      SERVER_PORT: 8761
+      EUREKA_HOSTNAME: discovery
+    networks: [app]
+
+  gateway:
+    <<: *spring-service
+    image: travelplan/gateway:dev
+    build:
+      context: backend/gateway
+      dockerfile: ../Dockerfile
+    environment:
+      SERVER_PORT: 8080
+      EUREKA_URL: http://discovery:8761/eureka/
+    depends_on:
+      discovery:
+        condition: service_healthy
+    networks: [edge, app]
+
+  user:
+    <<: *spring-service
+    image: travelplan/user:dev
+    build:
+      context: backend/user
+      dockerfile: ../Dockerfile
+    environment:
+      SERVER_PORT: 8080
+      EUREKA_URL: http://discovery:8761/eureka/
+    depends_on:
+      discovery:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          memory: 384M
+    networks: [app]
+
+networks:
+  edge: {}
+  app: {}
