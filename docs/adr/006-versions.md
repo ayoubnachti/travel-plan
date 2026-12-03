@@ -17,7 +17,7 @@ Every image, framework and tool is pinned to an exact version so builds are repr
 | Spring Boot | `4.2.0` | spring.io/blog 2026-11-19 "Spring Boot 4.2.0 available now" | Latest GA. **Fallback:** 4.1.3 if TP-5 hits an incompatibility |
 | Spring Cloud | `2026.0.0` (Paddington) | spring.io/blog 2026-11-20 | Based on Boot 4.2.0; includes the Gateway CVE fixes. **Fallback:** 2025.1.5 (Oakwood, supports Boot 4.0.x/4.1.x) |
 | Java | 25 | Boot 4.x: first-class Java 25 support | buy-01 stays on 21 |
-| JRE runtime image | `eclipse-temurin:25.0.5_8-jre` | Docker Hub official image (`25-jre`, Ubuntu 26.04 "resolute") | Build stage: `eclipse-temurin:25.0.5_8-jdk` |
+| JRE runtime image | `eclipse-temurin:25.0.5.1_2-jre-noble` | Docker Hub official image (25.0.5.1+2 respin, 2026-11-17) | Build stage: `eclipse-temurin:25.0.5.1_2-jdk-noble`. OS pinned to Ubuntu 24.04 "noble" by decision (the plain tag now follows Ubuntu 26.04) |
 | springdoc-openapi | `3.2.1` | springdoc.org / start.spring.io (built against Boot 4.2) | For TP-35 |
 
 Boot 4.2 behind Caddy: `server.forward-headers-strategy` is deprecated in favour of `server.request.header.forwarded.strategy`, and `X-Forwarded-Prefix` is ignored unless enabled.
@@ -41,8 +41,13 @@ Boot 4.2 behind Caddy: `server.forward-headers-strategy` is deprecated in favour
 | RabbitMQ | `rabbitmq:4.4.1-management` | rabbitmq.com release information (4.4.1, 2026-11-16) | Community support to 2027-07-31; management UI on internal network only |
 | Vault | `hashicorp/vault:2.2.2` | developer.hashicorp.com Vault 2.x release notes (2026-11-11) | ≥ 2.2.1 required (policy cache-key collision fix) |
 | Caddy | `caddy:2.11.7-alpine` | Docker Hub official image | Let's Encrypt issuer pinned in config (ADR-016) |
+| Loki | `grafana/loki:3.7.11` | github.com/grafana/loki releases (v3.7.11, 2026-11-27) | Logs (ADR-012) |
+| Alloy | `grafana/alloy:v1.22.0` | Grafana "What's new" (Alloy v1.22.0, 2026-11-13) | Collector for logs, traces, metrics (ADR-012) |
+| Tempo | `grafana/tempo:3.1.1` | github.com/grafana/tempo releases (v3.1.1, 2026-10-21) | Traces (ADR-012) |
+| Prometheus | `prom/prometheus:v3.13.5` | endoflife.date / prometheus.io release cycle (3.13 LTS, supported to 2027-07-31) | LTS line chosen over the 6-weekly 3.16 |
+| Grafana | `grafana/grafana:13.3.2` | github.com/grafana/grafana releases (13.3.2, 2026-11-24, security fixes) | Dashboards at grafana.ayoubnachti.dev (ADR-012) |
 
-All image tags above verified to exist with `docker manifest inspect` on 2026-12-02.
+All image tags in this ADR verified with `docker manifest inspect` on 2026-12-03: each exists and includes a `linux/arm64` image (the server is arm64).
 
 ### CI and ops
 
