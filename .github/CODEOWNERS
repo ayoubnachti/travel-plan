@@ -1,0 +1,4 @@
+# Auto-requests a review from the other developer on every PR.
+# Not a merge requirement: the ruleset has require_code_owner_review = false.
+# The PR author is never requested, so each PR goes to the other person.
+* @ayoubnachti @Jaouhar-Yossef
