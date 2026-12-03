@@ -1,0 +1,68 @@
+# ADR-021: Container images and Compose layout
+
+- **Status:** Accepted
+- **Date:** 2026-12-02
+- **Deciders:** Ayoub (sign-off), Youssef
+
+## Context
+
+The brief asks for Docker to package every service. All backend services are Spring Boot apps built the same way. Each one runs with two replicas on a server with limited memory (ADR-003).
+
+The containers are hardened: read-only, non-root, no capabilities (ADR-017). So the image must work under these rules. A fresh clone must also start with one command.
+
+## Decision
+
+### One shared Dockerfile
+
+All backend services use one file: `backend/Dockerfile`, with `backend/Dockerfile.dockerignore`. The build context is the service folder:
+
+```
+docker build -f backend/Dockerfile backend/<service>
+```
+
+It has two stages:
+
+1. **Build** (`eclipse-temurin` JDK image): builds the jar with the service's Maven wrapper, using a cache for downloads. Then it splits the jar into layers (`-Djarmode=tools extract --layers`).
+2. **Runtime** (`eclipse-temurin` JRE image): copies the layers. Dependencies come first, so a code change only rebuilds the last layer.
+
+At runtime:
+
+- the app runs as user `app` (uid 10001), never root;
+- the JVM uses at most 75% of the container's memory (`-XX:MaxRAMPercentage=75`);
+- the JVM stops on an out-of-memory error (`-XX:+ExitOnOutOfMemoryError`), so Docker restarts it cleanly.
+
+Image tags in `FROM` are written in full, with no build argument. This way Dependabot can update them (ADR-017). Versions are in ADR-006.
+
+Tests do not run in the image build. CI runs them before (ADR-009).
+
+### Compose at the repo root
+
+- `compose.yaml`: the base file. It publishes no port. A shared block (`x-spring-service`) gives every Spring service the same hardening, memory limit and health check.
+- `compose.dev.yaml`: for local use only. It publishes the gateway and the Eureka page on `127.0.0.1`.
+
+Locally:
+
+```
+docker compose -f compose.yaml -f compose.dev.yaml up -d --wait
+```
+
+On the server, Ansible uses the base file with its own values (ADR-011).
+
+### Health check without curl
+
+The JRE image has no `curl` or `wget`. The health check uses bash instead. It opens a TCP connection with `/dev/tcp`, calls `/actuator/health/readiness` and checks for `"status":"UP"`. A service only counts as healthy when it is ready to take traffic.
+
+## Not adopted
+
+- **One Dockerfile per service.** Six copies of the same file, which would drift apart.
+- **Adding curl to the image.** A bigger image and one more tool an attacker could use.
+- **Health check on the port only.** An open port does not mean the app is ready.
+- **Compose files inside `backend/`.** The stack also includes the frontend, the databases and monitoring, so the root is the natural place.
+- **A build argument for the base image version.** Dependabot cannot update it.
+
+## Consequences
+
+- A change to the Dockerfile applies to every service at once.
+- No port is published by mistake on the server. Only the dev file publishes ports, and only on `127.0.0.1`.
+- Every Spring container stays under its memory limit and restarts cleanly if it runs out.
+- In Compose, a service that changes `deploy` (for example `replicas`) must repeat the memory limit. YAML anchors (`<<:`) do not merge nested keys.

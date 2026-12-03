@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# One command to run Travel-Plan locally from a fresh clone:
+#   1. check prerequisites
+#   2. prepare .env from .env.example (fake dev values)
+#   3. start the dev Vault and seed it (scripts/vault-seed-dev.sh)
+#   4. build and start the whole stack, wait until every container is healthy
+# Safe to re-run. Stop with: docker compose -f compose.yaml -f compose.dev.yaml down
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+die() { printf 'dev-up: ERROR: %s\n' "$*" >&2; exit 1; }
+log() { printf '==> %s\n' "$*"; }
+dc()  { docker compose -f compose.yaml -f compose.dev.yaml "$@"; }
+
+log "Checking prerequisites"
+command -v docker >/dev/null           || die "docker not found: install Docker Desktop (Windows/macOS) or Docker Engine (Linux)"
+docker info >/dev/null 2>&1            || die "Docker daemon not running: start Docker Desktop and retry"
+docker compose version >/dev/null 2>&1 || die "Docker Compose v2 not found (need 'docker compose', not 'docker-compose')"
+command -v openssl >/dev/null          || die "openssl not found"
+
+log "Preparing .env"
+if [ ! -f .env ]; then
+  cp .env.example .env
+  echo "    created .env from .env.example"
+fi
+if grep -q $'\r' .env; then
+  tr -d '\r' < .env > .env.tmp && mv .env.tmp .env
+  echo "    converted .env to LF line endings"
+fi
+# Append keys that .env.example has and .env lacks (e.g. after a git pull).
+while IFS= read -r line; do
+  case "$line" in ''|'#'*) continue ;; esac
+  key="${line%%=*}"
+  if ! grep -q "^${key}=" .env; then
+    [ -n "$(tail -c1 .env)" ] && echo >> .env
+    printf '%s\n' "$line" >> .env
+    echo "    added missing key $key from .env.example"
+  fi
+done < <(tr -d '\r' < .env.example)
+
+log "Starting dev Vault"
+dc up -d --wait vault
+
+log "Seeding dev Vault"
+./scripts/vault-seed-dev.sh
+
+log "Building and starting the stack (first build takes a few minutes)"
+dc up -d --build --wait
+
+cat <<'EOF'
+
+Travel-Plan dev stack is up.
+  Gateway (API)     http://127.0.0.1:8080/api/...
+  Eureka dashboard  http://127.0.0.1:8761
+  Vault (dev mode)  http://127.0.0.1:8200   root token: VAULT_DEV_ROOT_TOKEN in .env
+Routing through the gateway starts about 60-90 s after "healthy" (Eureka refresh cycles).
+  Status: docker compose -f compose.yaml -f compose.dev.yaml ps
+  Stop:   docker compose -f compose.yaml -f compose.dev.yaml down
+EOF
