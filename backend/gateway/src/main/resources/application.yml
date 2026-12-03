@@ -13,6 +13,18 @@ spring:
               uri: lb://user
               predicates:
                 - Path=/api/users/**
+            - id: travel
+              uri: lb://travel
+              predicates:
+                - Path=/api/travels/**
+            - id: booking
+              uri: lb://booking
+              predicates:
+                - Path=/api/bookings/**
+            - id: payment
+              uri: lb://payment
+              predicates:
+                - Path=/api/payment-methods/**,/api/payments/**
 
 server:
   port: ${SERVER_PORT:8080}
