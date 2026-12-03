@@ -31,7 +31,7 @@ TP-6 wraps this (plus the dev Vault) into `scripts/dev-up.sh`.
 |---|---|
 | Gateway (all API traffic) | http://localhost:8080 |
 | Eureka dashboard | http://localhost:8761 |
-| Routing check (temporary) | http://localhost:8080/api/users/ping |
+| Routing check (temporary) | http://localhost:8080/api/{users,travels,bookings,payment-methods}/ping |
 
 Allow about 60–90 s after `--wait` returns before the first routed call succeeds:
 registration, the Eureka server cache and the gateway's registry fetch each refresh
@@ -46,7 +46,7 @@ docker compose -f compose.yaml -f compose.dev.yaml down
 ```bash
 cd backend/<service> && ./mvnw test
 ```
-Tests disable the Eureka client, so no running stack is needed.
+Tests never register with or fetch from Eureka, so no running stack is needed.
 
 Known log warnings and why they're accepted: [docs/ops/known-warnings.md](docs/ops/known-warnings.md).
 
