@@ -1,0 +1,26 @@
+package com.travelplan.travel;
+
+import java.util.Map;
+
+import org.springframework.cloud.client.serviceregistry.Registration;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+// Temporary skeleton endpoint: proves gateway -> Eureka -> travel routing and load balancing.
+// Secured or removed when authentication lands.
+@RestController
+@RequestMapping("/api/travels")
+class PingController {
+
+    private final Registration registration;
+
+    PingController(Registration registration) {
+        this.registration = registration;
+    }
+
+    @GetMapping("/ping")
+    Map<String, String> ping() {
+        return Map.of("service", "travel", "instance", registration.getInstanceId());
+    }
+}

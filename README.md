@@ -34,6 +34,9 @@ faster thanks to the build cache.
 
 | What | URL |
 |---|---|
+| Gateway (all API traffic) | http://localhost:8080 |
+| Eureka dashboard | http://localhost:8761 |
+| Routing check (temporary) | http://localhost:8080/api/{users,travels,bookings,payment-methods}/ping |
 | Gateway (all API traffic) | http://127.0.0.1:8080/api/... |
 | Eureka dashboard | http://127.0.0.1:8761 |
 | Vault (dev) | http://127.0.0.1:8200 |
@@ -61,7 +64,7 @@ The dev Vault is in-memory, so stopping it wipes it. `dev-up.sh` seeds it again 
 ```bash
 cd backend/<service> && ./mvnw test
 ```
-Tests disable the Eureka client, so no running stack is needed.
+Tests never register with or fetch from Eureka, so no running stack is needed.
 
 Known log warnings and why they're accepted: [docs/ops/known-warnings.md](docs/ops/known-warnings.md).
 
