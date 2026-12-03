@@ -8,7 +8,6 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-export MSYS_NO_PATHCONV=1   # Git Bash: never rewrite /paths in docker arguments
 
 die() { printf 'dev-up: ERROR: %s\n' "$*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*"; }

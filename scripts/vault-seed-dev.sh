@@ -63,13 +63,12 @@ done
 if v_root kv get secret/user/jwt >/dev/null 2>&1; then
   log "JWT keypair already present: kept"
 else
-  log "Generating dev JWT RS256 keypair"
-  tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
-  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$tmp/private.pem" 2>/dev/null
-  openssl pkey -in "$tmp/private.pem" -pubout -out "$tmp/public.pem"
-  v_root kv put   secret/user/jwt private_key=- < "$tmp/private.pem" >/dev/null
-  v_root kv patch secret/user/jwt public_key=-  < "$tmp/public.pem"  >/dev/null
+  log "Generating dev JWT RS256 keypair (in memory, never written to disk)"
+  private_key="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048)"
+  public_key="$(printf '%s\n' "$private_key" | openssl pkey -pubout)"
+  printf '%s\n' "$private_key" | v_root kv put   secret/user/jwt private_key=- >/dev/null
+  printf '%s\n' "$public_key"  | v_root kv patch secret/user/jwt public_key=-  >/dev/null
+  unset private_key public_key
 fi
 
 log "Writing .env.vault"
