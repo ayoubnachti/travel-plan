@@ -1,0 +1,57 @@
+# ADR-013: Authentication and authorization
+
+- **Status:** Accepted
+- **Date:** 2026-12-02
+- **Deciders:** Ayoub (sign-off), Youssef
+
+## Context
+
+The brief asks for secure login to the Admin Dashboard, with JWT or OAuth2. The audit checks that:
+
+- every service API is only open to an admin;
+- authentication is solid and access is based on roles.
+
+Phase 2 opens some routes to travel managers and travelers (ADR-001). The design must allow that without a rewrite.
+
+## Decision
+
+**Roles.** Every user has one role: `ADMIN`, `TRAVEL_MANAGER` or `TRAVELER`. In phase 1, every API route needs `ADMIN`, with three exceptions:
+
+- login (it is how you get a token);
+- token refresh (it uses the refresh cookie);
+- payment provider webhooks (protected by the provider's signature, ADR-014).
+
+**Tokens.** The `user` service issues the tokens.
+
+- The access token is a JWT, signed with RS256 (a private key). It lasts 15 minutes. It holds the user id and role.
+- The private key is stored in Vault (ADR-016). Both `user` replicas read the same key, so tokens stay valid across replicas and redeploys.
+- The `user` service publishes its public key on a JWKS endpoint. Other services use it to check tokens. Only `user` can sign tokens.
+- The refresh token is in an `httpOnly` cookie. Each refresh gives a new refresh token and cancels the old one.
+- The Admin SPA keeps the access token in memory only, not in `localStorage`.
+
+**Checks in two places.**
+
+- The gateway checks the token and the role before it routes a request.
+- Every service checks the token again, as an OAuth2 resource server. A request that skips the gateway is still refused.
+
+**Login protection.** Login attempts are rate-limited. An account is locked for a while after too many failed logins.
+
+**What is public.** The gateway only routes `/api/**`. The API docs (`/docs`) need `ADMIN`. Actuator, the Eureka page and the RabbitMQ page are not routed at all.
+
+**First admin.** A seeded ADMIN account exists on a fresh start. The README explains how to log in with it.
+
+**How we show it in the audit:** for each service, no token gives 401, a `TRAVELER` token gives 403, and an `ADMIN` token gives 200. A changed token is refused. An expired token is refreshed. Too many failed logins lock the account.
+
+## Not adopted
+
+- **HS256 (one shared secret).** Every service that can check a token could also create one.
+- **An identity server (Keycloak).** One more heavy service to run and secure. Our needs are simple.
+- **Tokens in `localStorage`.** Any script injected into the page could read them.
+- **Checks at the gateway only.** Anyone who reaches a service directly would get in.
+
+## Consequences
+
+- Phase 2 only has to open routes per role. Tokens and roles stay the same.
+- If `user` is down, nobody can log in or refresh. Requests with a valid access token still work until it expires.
+- After logout, an access token stays valid for up to 15 minutes. This is the cost of short tokens with no lookup on every request.
+- A page refresh needs a call to the refresh endpoint, because the access token is only in memory.
