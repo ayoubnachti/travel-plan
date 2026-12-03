@@ -74,6 +74,63 @@ services:
           memory: 384M
     networks: [app]
 
+  travel:
+    <<: *spring-service
+    image: travelplan/travel:dev
+    build:
+      context: backend/travel
+      dockerfile: ../Dockerfile
+    environment:
+      SERVER_PORT: 8080
+      EUREKA_URL: http://discovery:8761/eureka/
+    depends_on:
+      discovery:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          memory: 384M
+    networks: [app]
+
+  booking:
+    <<: *spring-service
+    image: travelplan/booking:dev
+    build:
+      context: backend/booking
+      dockerfile: ../Dockerfile
+    environment:
+      SERVER_PORT: 8080
+      EUREKA_URL: http://discovery:8761/eureka/
+    depends_on:
+      discovery:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          memory: 384M
+    networks: [app]
+
+  payment:
+    <<: *spring-service
+    image: travelplan/payment:dev
+    build:
+      context: backend/payment
+      dockerfile: ../Dockerfile
+    environment:
+      SERVER_PORT: 8080
+      EUREKA_URL: http://discovery:8761/eureka/
+    depends_on:
+      discovery:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          memory: 384M
+    networks: [app]
+
 networks:
   edge: {}
   app: {}
