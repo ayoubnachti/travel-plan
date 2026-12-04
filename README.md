@@ -34,10 +34,8 @@ faster thanks to the build cache.
 
 | What | URL |
 |---|---|
-| Gateway (all API traffic) | http://localhost:8080 |
-| Eureka dashboard | http://localhost:8761 |
-| Routing check (temporary) | http://localhost:8080/api/{users,travels,bookings,payment-methods}/ping |
 | Gateway (all API traffic) | http://127.0.0.1:8080/api/... |
+| Routing check (temporary) | http://127.0.0.1:8080/api/{users,travels,bookings,payment-methods}/ping |
 | Eureka dashboard | http://127.0.0.1:8761 |
 | Vault (dev) | http://127.0.0.1:8200 |
 
