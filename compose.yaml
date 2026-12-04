@@ -131,6 +131,39 @@ services:
           memory: 384M
     networks: [app, data, obs]
 
+  # PostgreSQL: one server, one database + one user per service (ADR-007).
+  # Databases and users are created by scripts/postgres-provision-dev.sh (dev) / Ansible (server),
+  # with passwords read from Vault. Internal "data" network only, no published port (ADR-017).
+  postgres:
+    image: postgres:18.7
+    restart: unless-stopped
+    user: postgres
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?missing - run ./scripts/dev-up.sh or copy .env.example to .env}
+    volumes:
+      # Postgres 18+ images: the volume is /var/lib/postgresql (data in 18/docker below it).
+      - postgres-data:/var/lib/postgresql
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    healthcheck:
+      # TCP on purpose: during first init the image runs a temporary server on the socket only.
+      test: [ "CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres" ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks: [data]
+
 # Network rules (ADR-017): each container joins only what it needs.
 #   edge  Caddy, gateway, Grafana (the only way in from outside)
 #   app   gateway, services, Eureka (service-to-service HTTP)
@@ -142,3 +175,6 @@ networks:
   data:
     internal: true
   obs: {}
+
+volumes:
+  postgres-data: {}

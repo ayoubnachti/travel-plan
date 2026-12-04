@@ -1,4 +1,4 @@
-# Local development only: publish the gateway, the Eureka dashboard and a dev-mode Vault on loopback.
+# Local development only: publish the gateway, the Eureka dashboard, a dev-mode Vault and PostgreSQL on loopback.
 # Dev Vault is in-memory with a fake root token from .env; server-mode Vault is deployed by Ansible (ADR-016).
 #
 # Why "devhost": "data" is internal, and Docker cannot forward a published port into a container
@@ -39,6 +39,10 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks: [ data, devhost ]
 
 networks:
   devhost: {}
