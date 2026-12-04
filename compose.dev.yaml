@@ -1,5 +1,9 @@
 # Local development only: publish the gateway, the Eureka dashboard and a dev-mode Vault on loopback.
 # Dev Vault is in-memory with a fake root token from .env; server-mode Vault is deployed by Ansible (ADR-016).
+#
+# Why "devhost": "data" is internal, and Docker cannot forward a published port into a container
+# whose only network is internal. Containers on "data" that publish a 127.0.0.1 port here also join
+# "devhost" (a normal bridge). Dev only: on the server this file is not used, so they stay on "data" alone.
 services:
   gateway:
     ports:
@@ -19,7 +23,7 @@ services:
       VAULT_API_ADDR: http://vault:8200
     ports:
       - "127.0.0.1:8200:8200"
-    networks: [ app ]
+    networks: [ data, devhost ]
     restart: unless-stopped
     read_only: true
     tmpfs: [ /tmp ]
@@ -35,3 +39,6 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
+
+networks:
+  devhost: {}

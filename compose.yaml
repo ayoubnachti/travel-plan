@@ -39,7 +39,7 @@ services:
     environment:
       SERVER_PORT: 8761
       EUREKA_HOSTNAME: discovery
-    networks: [app]
+    networks: [app, obs]
 
   gateway:
     <<: *spring-service
@@ -53,7 +53,7 @@ services:
     depends_on:
       discovery:
         condition: service_healthy
-    networks: [edge, app]
+    networks: [edge, app, obs]
 
   user:
     <<: *spring-service
@@ -72,7 +72,7 @@ services:
       resources:
         limits:
           memory: 384M
-    networks: [app]
+    networks: [app, data, obs]
 
   travel:
     <<: *spring-service
@@ -91,7 +91,7 @@ services:
       resources:
         limits:
           memory: 384M
-    networks: [app]
+    networks: [app, data, obs]
 
   booking:
     <<: *spring-service
@@ -110,7 +110,7 @@ services:
       resources:
         limits:
           memory: 384M
-    networks: [app]
+    networks: [app, data, obs]
 
   payment:
     <<: *spring-service
@@ -129,8 +129,16 @@ services:
       resources:
         limits:
           memory: 384M
-    networks: [app]
+    networks: [app, data, obs]
 
+# Network rules (ADR-017): each container joins only what it needs.
+#   edge  Caddy, gateway, Grafana (the only way in from outside)
+#   app   gateway, services, Eureka (service-to-service HTTP)
+#   data  services, PostgreSQL, Neo4j, RabbitMQ, Vault (internal: no internet, gateway not on it)
+#   obs   services, gateway, Eureka, and the TP-32 observability stack
 networks:
   edge: {}
   app: {}
+  data:
+    internal: true
+  obs: {}
