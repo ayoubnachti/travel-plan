@@ -164,6 +164,38 @@ services:
       start_period: 10s
     networks: [data]
 
+  # Neo4j: schema only, no data in phase 1 (ADR-008). Constraints: neo4j/constraints.cypher.
+  # Not read-only: the image entrypoint writes environment settings into conf/neo4j.conf
+  # on every start. Every other hardening rule applies (ADR-017, exceptions in docs/ops/).
+  neo4j:
+    image: neo4j:2026.10.2-community
+    restart: unless-stopped
+    user: "7474:7474"
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?missing - run ./scripts/dev-up.sh or copy .env.example to .env}
+      # Set explicitly: the image defaults the page cache to 512M.
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 256m
+      NEO4J_server_memory_pagecache_size: 64m
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "--spider", "http://127.0.0.1:7474" ]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+    networks: [data]
+
 # Network rules (ADR-017): each container joins only what it needs.
 #   edge  Caddy, gateway, Grafana (the only way in from outside)
 #   app   gateway, services, Eureka (service-to-service HTTP)
@@ -178,3 +210,5 @@ networks:
 
 volumes:
   postgres-data: {}
+  neo4j-data: {}
+  neo4j-logs: {}
