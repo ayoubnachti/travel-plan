@@ -1,6 +1,6 @@
 # ADR-017: Hardening and patching
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-06 in TP-27: RabbitMQ on `data`, `obs` members, dev-only `devhost`)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -21,9 +21,17 @@ Four Docker networks. Each container joins only the ones it needs.
 | Network | Who is on it |
 |---|---|
 | `edge` | Caddy, gateway, Grafana |
-| `app` | gateway, services, Eureka, RabbitMQ |
-| `data` (internal, no internet) | services, PostgreSQL, Neo4j, Vault |
-| `obs` | Alloy, Loki, Tempo, Prometheus, Grafana, services |
+| `app` | gateway, services, Eureka |
+| `data` (internal, no internet) | services, PostgreSQL, Neo4j, RabbitMQ, Vault |
+| `obs` | Alloy, Loki, Tempo, Prometheus, Grafana, services, gateway, Eureka |
+
+The gateway is not on `data`, so it cannot reach any data store.
+
+RabbitMQ is on `data`, not `app` (changed in TP-27). It needs no internet, and only the services use it. On `app`, the gateway and Eureka could reach it too.
+
+**Local development is the one exception.** Docker cannot forward a published port into a container whose only network is internal. So `compose.dev.yaml` adds a normal network, `devhost`, to the data stores that publish a `127.0.0.1` port (Vault, PostgreSQL, Neo4j, the RabbitMQ UI). This file is never used on the server.
+
+On the server, admin UIs are reached through an SSH tunnel to the container. Docker's docs say the host can still reach container IPs on an internal network. We check this on the server in TP-23.
 
 **Only Caddy publishes ports** (80 and 443). Docker skips the `ufw` firewall for published ports, so the safe rule is to publish nothing else. The cloud firewall (OCI security list) only allows 22, 80 and 443.
 
@@ -37,7 +45,7 @@ Four Docker networks. Each container joins only the ones it needs.
 - have a read-only file system, with a small in-memory `/tmp`;
 - have a memory limit.
 
-**Third-party containers** (PostgreSQL, Neo4j, RabbitMQ, Vault, Caddy, monitoring) follow the same rules as far as the image allows. Every exception is listed in `docs/ops/`, with its reason. For example, an image may need one capability back to switch to its own user, or a writable data volume.
+**Third-party containers** (PostgreSQL, Neo4j, RabbitMQ, Vault, Caddy, monitoring) follow the same rules as far as the image allows. Every exception is listed in `docs/ops/`, with its reason. For the data stores, see `docs/ops/data-stores.md`. For example, an image may need one capability back to switch to its own user, or a writable data volume.
 
 ### Patching
 

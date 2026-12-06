@@ -2,7 +2,7 @@
 # Seed the local dev Vault (compose.dev.yaml, dev mode) for Travel-Plan.
 # - one read-only policy per service (vault/policies/<service>.hcl)
 # - one AppRole per service
-# - fake DB credentials and a dev JWT RS256 keypair in KV v2 (mount "secret/")
+# - fake DB and RabbitMQ credentials and a dev JWT RS256 keypair in KV v2 (mount "secret/")
 # - .env.vault (git-ignored): role_id + secret_id per service
 # - proof of least privilege: each AppRole reads only its own path
 # Safe to re-run. Dev only: never point this at a real Vault.
@@ -11,6 +11,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SERVICES=(user travel booking payment)
+# Services that publish or consume events (TP-17) get RabbitMQ credentials.
+RABBITMQ_SERVICES=(user travel booking)
 
 die() { printf 'vault-seed-dev: ERROR: %s\n' "$*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*"; }
@@ -58,6 +60,14 @@ for s in "${SERVICES[@]}"; do
   password="$(env_get "$var")"
   [ -n "$password" ] || die "$var is empty in .env"
   v_root kv put "secret/$s/db" username="${s}_svc" password="$password" >/dev/null
+done
+
+log "Writing fake RabbitMQ credentials"
+for s in "${RABBITMQ_SERVICES[@]}"; do
+  var="$(upper "$s")_RABBITMQ_PASSWORD"
+  password="$(env_get "$var")"
+  [ -n "$password" ] || die "$var is empty in .env"
+  v_root kv put "secret/$s/rabbitmq" username="${s}_svc" password="$password" >/dev/null
 done
 
 if v_root kv get secret/user/jwt >/dev/null 2>&1; then

@@ -7,7 +7,7 @@ All values are fake dev placeholders. Real secrets live only in the server Vault
 
 - Image `hashicorp/vault:2.2.2`, defined only in `compose.dev.yaml`.
 - Dev mode (`server -dev -dev-no-store-token`): in-memory, auto-unsealed, plain HTTP.
-- Published on `127.0.0.1:8200` only, on the `app` network.
+- On the internal `data` network, plus `devhost` so that `127.0.0.1:8200` works from your machine (ADR-017, TP-27).
 - Root token: `VAULT_DEV_ROOT_TOKEN` in `.env`.
 - A restart wipes all data. `dev-up.sh` seeds it again on every run.
 
@@ -24,7 +24,14 @@ KV v2 engine mounted at `secret/`:
 | `secret/travel/db` | `username` (`travel_svc`), `password` (from `.env`) | `travel` AppRole |
 | `secret/booking/db` | `username` (`booking_svc`), `password` (from `.env`) | `booking` AppRole |
 | `secret/payment/db` | `username` (`payment_svc`), `password` (from `.env`) | `payment` AppRole |
+| `secret/user/rabbitmq` | `username` (`user_svc`), `password` (from `.env`) | `user` AppRole |
+| `secret/travel/rabbitmq` | `username` (`travel_svc`), `password` (from `.env`) | `travel` AppRole |
+| `secret/booking/rabbitmq` | `username` (`booking_svc`), `password` (from `.env`) | `booking` AppRole |
 | `secret/user/jwt` | `private_key`, `public_key` (RS256, 2048-bit) | `user` AppRole |
+
+`payment` has no RabbitMQ user: it neither publishes nor consumes events in phase 1.
+The PostgreSQL and RabbitMQ provisioning scripts read these paths, so the database
+and broker passwords always match what the services will fetch.
 
 The JWT keypair is generated in memory with openssl, and only if it is missing.
 Re-runs keep the existing keypair.
@@ -109,7 +116,7 @@ dc exec -T -e VAULT_TOKEN="$ROOT_TOKEN" vault vault policy list
 
 ## Not done yet
 
-No service reads Vault yet. When one does (DB ticket TP-27, auth ticket):
+No service reads Vault yet. When one does (TP-13 for `user`, TP-20 for `travel`, and so on):
 
 - Each container must receive only its own `role_id` and `secret_id`, never the whole
   `.env.vault`.

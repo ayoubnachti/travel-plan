@@ -1,0 +1,124 @@
+# Data stores
+
+PostgreSQL, Neo4j and RabbitMQ, as set up in TP-27. Schemas: [../schema.md](../schema.md).
+Vault: [dev-vault.md](dev-vault.md).
+
+## What runs
+
+| Store | Image | Network | Memory limit | Data |
+|---|---|---|---|---|
+| PostgreSQL | `postgres:18.7` | `data` | 512M | volume `postgres-data` at `/var/lib/postgresql` |
+| Neo4j | `neo4j:2026.10.2-community` | `data` | 1G (heap 256m, page cache 64m) | volumes `neo4j-data`, `neo4j-logs` |
+| RabbitMQ | `rabbitmq:4.4.1-management` | `data` | 512M (watermark 256 MB) | volume `rabbitmq-data` |
+
+`data` is internal: no internet, and the gateway is not on it. Only the services and
+Vault share it (ADR-017).
+
+Notes:
+
+- PostgreSQL 18 images keep data under `/var/lib/postgresql` (in `18/docker`), not
+  `/var/lib/postgresql/data` as before 18. A volume on the old path would be lost on
+  every re-creation.
+- RabbitMQ stores data under its node name `rabbit@<hostname>`. `hostname: rabbitmq`
+  keeps the name, and the data, the same when the container is re-created.
+- RabbitMQ does not reliably see the container memory limit, so
+  `rabbitmq/conf.d/30-travel-plan.conf` sets an absolute watermark.
+
+## Users and passwords
+
+| Store | Admin user | Service users | Passwords |
+|---|---|---|---|
+| PostgreSQL | `postgres` (superuser) | `user_svc`, `travel_svc`, `booking_svc`, `payment_svc` | admin: `.env`; services: Vault `secret/<service>/db` |
+| Neo4j | `neo4j` | none (Community has no roles) | `.env` (`NEO4J_PASSWORD`) |
+| RabbitMQ | `admin` (management UI) | `user_svc`, `travel_svc`, `booking_svc` | admin: `.env`; services: Vault `secret/<service>/rabbitmq` |
+
+In dev, all values in `.env` are fake. On the server, every password comes from Vault.
+
+## Provisioning
+
+`./scripts/dev-up.sh` starts the three stores and waits until they are healthy. Then it
+runs one script per store. Each script can run again at any time: it only creates what
+is missing and sets the passwords again. Passwords go in on stdin or through
+environment variables, never on a command line.
+
+| Script | What it does | What it checks at the end |
+|---|---|---|
+| `postgres-provision-dev.sh` | one database per service, owned by `<service>_svc`; `CONNECT` removed from `PUBLIC` everywhere | each user opens its own database and is refused on the next one |
+| `neo4j-schema-dev.sh` | applies `neo4j/constraints.cypher` | exactly 5 uniqueness constraints exist |
+| `rabbitmq-provision-dev.sh` | vhost `travel-plan`, `admin` user, one user per service, deletes `guest` | each service user logs in, has no tags (no UI) and rights only on `travel-plan`; `guest` is gone |
+
+RabbitMQ service users have full rights on the `travel-plan` vhost for now. TP-17 narrows
+them to the exchanges and queues it creates.
+
+The RabbitMQ image allows `guest/guest` from the network (`loopback_users.guest = false`
+in its default config). Our config sets it back to `true`, and the script deletes `guest`.
+Check: `curl -u guest:guest http://127.0.0.1:15672/api/whoami` returns 401.
+
+On the server, Ansible does the same work (TP-23+).
+
+## Connecting in dev
+
+```bash
+dc() { docker compose -f compose.yaml -f compose.dev.yaml "$@"; }
+```
+
+| Store | From your machine | From the command line |
+|---|---|---|
+| PostgreSQL | `127.0.0.1:5432` (DBeaver, IntelliJ) | `dc exec postgres psql -U postgres` |
+| Neo4j | http://127.0.0.1:7474, connect to `bolt://127.0.0.1:7687` | `dc exec neo4j cypher-shell -u neo4j` |
+| RabbitMQ | http://127.0.0.1:15672, user `admin` | `dc exec rabbitmq rabbitmqctl list_users` |
+
+In the Neo4j Browser, use `bolt://127.0.0.1:7687`, not the default `neo4j://localhost`.
+On Windows, `localhost` can resolve to `::1`, and our ports listen on IPv4 only.
+
+RabbitMQ's AMQP port (5672) is not published in dev. Only the UI is.
+
+Why the dev ports work: `data` is internal, and Docker cannot forward a published port
+into a container whose only network is internal. `compose.dev.yaml` adds the stores that
+publish a port to a second, normal network, `devhost`. This is dev only (ADR-017).
+
+## Hardening
+
+All three run with:
+
+- the image's own non-root user (`postgres`, uid 7474 `neo4j`, uid 999 `rabbitmq`);
+- `cap_drop: ALL`;
+- `no-new-privileges`;
+- a memory limit;
+- no published port in `compose.yaml`.
+
+PostgreSQL and RabbitMQ also have a read-only root filesystem, with tmpfs for the
+paths they write to (`/var/run/postgresql`, `/tmp`, `/var/log/rabbitmq`).
+
+### Exceptions
+
+| Store | Rule not applied | Why |
+|---|---|---|
+| Neo4j | read-only root filesystem | The image's entrypoint (`docker-entrypoint.sh` in 2026.10.2) writes settings from the environment into `conf/neo4j.conf` on every start. A read-only root breaks the start. A tmpfs on `conf/` would hide the default config files. |
+| Neo4j | users with limited rights | Community edition has no roles. Protection is the internal network and one password. |
+
+## Memory (measured in dev, 2026-12-06, idle)
+
+| Container | Used | Limit |
+|---|---|---|
+| PostgreSQL | 30–80 MiB | 512M |
+| Neo4j | 610–660 MiB | 1G |
+| RabbitMQ | 112–118 MiB | 512M |
+| Vault (dev) | 37 MiB | 256M |
+| 10 Spring containers | 180–225 MiB each | 384M each |
+| **Whole dev stack** | **about 3.0 GiB** | |
+
+Neo4j got 1G, not 768M: at 768M it idled at 76%, and the schema script starts
+`cypher-shell` (a second JVM) inside the same container.
+
+Startup: `./scripts/dev-up.sh` took 2 min 13 s from a fresh clone with images already
+built.
+
+## Dev vs server
+
+| | Dev | Server |
+|---|---|---|
+| Ports | `127.0.0.1` via `devhost` | none; admin UIs through an SSH tunnel to the container (TP-23) |
+| Admin passwords | `.env` (fake) | Vault |
+| Provisioning | `scripts/*-dev.sh` from `dev-up.sh` | Ansible (TP-23+) |
+| Backups | none | nightly `pg_dump` (TP-30) |

@@ -39,7 +39,7 @@ services:
     environment:
       SERVER_PORT: 8761
       EUREKA_HOSTNAME: discovery
-    networks: [app]
+    networks: [app, obs]
 
   gateway:
     <<: *spring-service
@@ -53,7 +53,7 @@ services:
     depends_on:
       discovery:
         condition: service_healthy
-    networks: [edge, app]
+    networks: [edge, app, obs]
 
   user:
     <<: *spring-service
@@ -72,7 +72,7 @@ services:
       resources:
         limits:
           memory: 384M
-    networks: [app]
+    networks: [app, data, obs]
 
   travel:
     <<: *spring-service
@@ -91,7 +91,7 @@ services:
       resources:
         limits:
           memory: 384M
-    networks: [app]
+    networks: [app, data, obs]
 
   booking:
     <<: *spring-service
@@ -110,7 +110,7 @@ services:
       resources:
         limits:
           memory: 384M
-    networks: [app]
+    networks: [app, data, obs]
 
   payment:
     <<: *spring-service
@@ -129,8 +129,120 @@ services:
       resources:
         limits:
           memory: 384M
-    networks: [app]
+    networks: [app, data, obs]
 
+  # PostgreSQL: one server, one database + one user per service (ADR-007).
+  # Databases and users are created by scripts/postgres-provision-dev.sh (dev) / Ansible (server),
+  # with passwords read from Vault. Internal "data" network only, no published port (ADR-017).
+  postgres:
+    image: postgres:18.7
+    restart: unless-stopped
+    user: postgres
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?missing - run ./scripts/dev-up.sh or copy .env.example to .env}
+    volumes:
+      # Postgres 18+ images: the volume is /var/lib/postgresql (data in 18/docker below it).
+      - postgres-data:/var/lib/postgresql
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    healthcheck:
+      # TCP on purpose: during first init the image runs a temporary server on the socket only.
+      test: [ "CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres" ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks: [data]
+
+  # Neo4j: schema only, no data in phase 1 (ADR-008). Constraints: neo4j/constraints.cypher.
+  # Not read-only: the image entrypoint writes environment settings into conf/neo4j.conf
+  # on every start. Every other hardening rule applies (ADR-017, exceptions in docs/ops/).
+  neo4j:
+    image: neo4j:2026.10.2-community
+    restart: unless-stopped
+    user: "7474:7474"
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?missing - run ./scripts/dev-up.sh or copy .env.example to .env}
+      # Set explicitly: the image defaults the page cache to 512M.
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 256m
+      NEO4J_server_memory_pagecache_size: 64m
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "--spider", "http://127.0.0.1:7474" ]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+    networks: [data]
+
+  # RabbitMQ: events between services (ADR-005, outbox relay in TP-17). On "data" like the
+  # databases: only the services reach it. Users and vhost: scripts/rabbitmq-provision-dev.sh
+  # (dev) / Ansible (server). Config overrides: rabbitmq/conf.d/30-travel-plan.conf.
+  rabbitmq:
+    image: rabbitmq:4.4.1-management
+    # Data is stored under the node name rabbit@<hostname>: a fixed hostname keeps it
+    # across container re-creation.
+    hostname: rabbitmq
+    restart: unless-stopped
+    user: "999:999"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./rabbitmq/conf.d/30-travel-plan.conf:/etc/rabbitmq/conf.d/30-travel-plan.conf:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/log/rabbitmq
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [data]
+
+# Network rules (ADR-017): each container joins only what it needs.
+#   edge  Caddy, gateway, Grafana (the only way in from outside)
+#   app   gateway, services, Eureka (service-to-service HTTP)
+#   data  services, PostgreSQL, Neo4j, RabbitMQ, Vault (internal: no internet, gateway not on it)
+#   obs   services, gateway, Eureka, and the TP-32 observability stack
 networks:
   edge: {}
   app: {}
+  data:
+    internal: true
+  obs: {}
+
+volumes:
+  postgres-data: {}
+  neo4j-data: {}
+  neo4j-logs: {}
+  rabbitmq-data: {}
