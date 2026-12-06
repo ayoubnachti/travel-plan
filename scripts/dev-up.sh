@@ -5,7 +5,8 @@
 #   3. start the dev Vault and seed it (scripts/vault-seed-dev.sh)
 #   4. start PostgreSQL and create one database + user per service (scripts/postgres-provision-dev.sh)
 #   5. start Neo4j and apply its constraints (scripts/neo4j-schema-dev.sh)
-#   6. build and start the whole stack, wait until every container is healthy
+#   6. start RabbitMQ: vhost, one user per service, guest removed (scripts/rabbitmq-provision-dev.sh)
+#   7. build and start the whole stack, wait until every container is healthy
 # Safe to re-run. Stop with: docker compose -f compose.yaml -f compose.dev.yaml down
 set -euo pipefail
 
@@ -47,14 +48,17 @@ dc up -d --wait vault
 log "Seeding dev Vault"
 ./scripts/vault-seed-dev.sh
 
-log "Starting PostgreSQL and Neo4j"
-dc up -d --wait postgres neo4j
+log "Starting PostgreSQL, Neo4j and RabbitMQ"
+dc up -d --wait postgres neo4j rabbitmq
 
 log "Provisioning PostgreSQL"
 ./scripts/postgres-provision-dev.sh
 
 log "Applying the Neo4j schema"
 ./scripts/neo4j-schema-dev.sh
+
+log "Provisioning RabbitMQ"
+./scripts/rabbitmq-provision-dev.sh
 
 log "Building and starting the stack (first build takes a few minutes)"
 dc up -d --build --wait
@@ -67,6 +71,7 @@ Travel-Plan dev stack is up.
   Vault (dev mode)  http://127.0.0.1:8200   root token: VAULT_DEV_ROOT_TOKEN in .env
   PostgreSQL        127.0.0.1:5432          <service>_db / <service>_svc, passwords in Vault secret/<service>/db
   Neo4j Browser     http://127.0.0.1:7474   connect to bolt://127.0.0.1:7687, user neo4j, NEO4J_PASSWORD in .env
+  RabbitMQ UI       http://127.0.0.1:15672  user admin, RABBITMQ_ADMIN_PASSWORD in .env
 Routing through the gateway starts about 60-90 s after "healthy" (Eureka refresh cycles).
   Status: docker compose -f compose.yaml -f compose.dev.yaml ps
   Stop:   docker compose -f compose.yaml -f compose.dev.yaml down

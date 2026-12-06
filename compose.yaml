@@ -187,13 +187,46 @@ services:
     deploy:
       resources:
         limits:
-          memory: 768M
+          memory: 1G
     healthcheck:
       test: [ "CMD", "wget", "-q", "--spider", "http://127.0.0.1:7474" ]
       interval: 10s
       timeout: 3s
       retries: 12
       start_period: 30s
+    networks: [data]
+
+  # RabbitMQ: events between services (ADR-005, outbox relay in TP-17). On "data" like the
+  # databases: only the services reach it. Users and vhost: scripts/rabbitmq-provision-dev.sh
+  # (dev) / Ansible (server). Config overrides: rabbitmq/conf.d/30-travel-plan.conf.
+  rabbitmq:
+    image: rabbitmq:4.4.1-management
+    # Data is stored under the node name rabbit@<hostname>: a fixed hostname keeps it
+    # across container re-creation.
+    hostname: rabbitmq
+    restart: unless-stopped
+    user: "999:999"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./rabbitmq/conf.d/30-travel-plan.conf:/etc/rabbitmq/conf.d/30-travel-plan.conf:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/log/rabbitmq
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     networks: [data]
 
 # Network rules (ADR-017): each container joins only what it needs.
@@ -212,3 +245,4 @@ volumes:
   postgres-data: {}
   neo4j-data: {}
   neo4j-logs: {}
+  rabbitmq-data: {}
