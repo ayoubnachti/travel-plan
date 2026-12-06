@@ -10,6 +10,9 @@ Infrastructure and admin dashboard for a Travel Management System: Spring Boot m
 | `backend/<service>` | One Maven project per microservice: `gateway`, `discovery`, `user`, `travel`, `booking`, `payment` |
 | `backend/Dockerfile` | Shared image recipe for all Spring services (Temurin 25 JRE, non-root uid 10001, layered jar) |
 | `compose.yaml` / `compose.dev.yaml` | Base stack (no published ports) / local development overrides (loopback ports) |
+| `neo4j/` | Neo4j constraints and indexes (`constraints.cypher`) |
+| `rabbitmq/` | RabbitMQ config overrides |
+| `vault/` | Vault policies, one per service |
 | `frontend/` | Angular admin dashboard |
 | `infra/` | Ansible roles and playbooks |
 | `docs/` | Architecture, ADRs (`docs/adr/`), runbooks |
@@ -28,9 +31,11 @@ Infrastructure and admin dashboard for a Travel Management System: Spring Boot m
 ./scripts/dev-up.sh
 ```
 The script checks the prerequisites, creates `.env` from `.env.example` if it is missing,
-starts and seeds the dev Vault, then builds and starts the stack. It is safe to re-run.
-The first run on a clean machine takes a few minutes (Maven downloads). Later runs are
-faster thanks to the build cache.
+starts and seeds the dev Vault, starts PostgreSQL, Neo4j and RabbitMQ and provisions them
+(one database and one user per service, Neo4j constraints, RabbitMQ vhost and users),
+then builds and starts the stack. It is safe to re-run.
+The first run on a clean machine takes a few minutes (image pulls, Maven downloads).
+With images already built, it takes about 2–3 minutes.
 
 | What | URL |
 |---|---|
@@ -38,8 +43,13 @@ faster thanks to the build cache.
 | Routing check (temporary) | http://127.0.0.1:8080/api/{users,travels,bookings,payment-methods}/ping |
 | Eureka dashboard | http://127.0.0.1:8761 |
 | Vault (dev) | http://127.0.0.1:8200 |
+| PostgreSQL | `127.0.0.1:5432`, `<service>_db` / `<service>_svc` |
+| Neo4j Browser | http://127.0.0.1:7474, connect to `bolt://127.0.0.1:7687` |
+| RabbitMQ UI | http://127.0.0.1:15672, user `admin` |
 
-All ports listen on loopback only.
+All ports listen on loopback only. Passwords: `.env` (admin users) and the dev Vault
+(service users). Details: [docs/ops/data-stores.md](docs/ops/data-stores.md).
+Schemas: [docs/schema.md](docs/schema.md).
 
 ### Smoke test
 Wait about 60–90 s after the services report healthy (Eureka refresh cycles), then:
@@ -57,6 +67,8 @@ Dev Vault details: [docs/ops/dev-vault.md](docs/ops/dev-vault.md).
 docker compose -f compose.yaml -f compose.dev.yaml down
 ```
 The dev Vault is in-memory, so stopping it wipes it. `dev-up.sh` seeds it again on every run.
+PostgreSQL, Neo4j and RabbitMQ keep their data in Docker volumes. To start from empty
+volumes, add `-v` to the command above.
 
 ### Tests
 ```bash

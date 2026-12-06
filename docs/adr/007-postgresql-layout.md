@@ -23,6 +23,13 @@ Everything runs on one shared server, so memory is limited.
 
 Each database user can only use its own database. The passwords live in Vault (ADR-016).
 
+How this is done (TP-27):
+
+- Each user owns its database. `CONNECT` is removed from `PUBLIC` on every database, including `postgres` and `template1`.
+- A script creates the users and databases: `scripts/postgres-provision-dev.sh` in dev, Ansible on the server. It reads the passwords from Vault. It can run on every deploy: it only creates what is missing and sets the passwords again.
+- At the end it checks that each user can open its own database and is refused on another one.
+- Services never use the `postgres` superuser.
+
 **Flyway owns the schema.** Every change is a versioned SQL migration in the service's repo folder. Hibernate only checks the schema (`ddl-auto=validate`). It never changes it.
 
 **Travel details are real tables.** A travel has four child tables: destinations, activities, accommodations and transports. Each has a foreign key to the travel with `ON DELETE CASCADE`. Deleting a travel deletes its details in the same transaction. The duration is a generated column, computed from the dates.
