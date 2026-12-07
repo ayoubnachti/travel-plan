@@ -87,6 +87,25 @@
 					</execution>
 				</executions>
 			</plugin>
+			<plugin>
+			    <groupId>org.jacoco</groupId>
+			    <artifactId>jacoco-maven-plugin</artifactId>
+			    <version>0.8.14</version>
+			    <executions>
+			        <execution>
+			            <goals>
+			                <goal>prepare-agent</goal>
+			            </goals>
+			        </execution>
+			        <execution>
+			            <id>report</id>
+			            <phase>verify</phase>
+			            <goals>
+			                <goal>report</goal>
+			            </goals>
+			        </execution>
+			    </executions>
+			</plugin>
 			<!-- Load Mockito as a Java agent instead of letting it self-attach (warned on JDK 21+) -->
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
