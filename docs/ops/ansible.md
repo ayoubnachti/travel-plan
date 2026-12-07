@@ -1,0 +1,139 @@
+# Ansible
+
+Ansible sets up the server and, from TP-25, deploys Travel-Plan. Decisions: ADR-011 (Ansible)
+and ADR-017 (hardening). Everything lives in `infra/ansible/`.
+
+## What it does today (TP-23)
+
+`site.yml` runs two roles on the OCI server (`oci-demo`):
+
+| Role | What it does |
+|---|---|
+| `common` | Creates the `deploy` user (one key, sudo, locked password). Removes an old key from `ubuntu`. Hardens sshd. Keeps automatic security updates on, with no automatic reboot. |
+| `docker` | Checks that Docker, containerd and the Compose plugin are installed, and keeps them enabled and running. Fails if `deploy` is in the `docker` group. It never installs, upgrades or restarts Docker. |
+
+Nothing in these roles touches buy-01, Jenkins, SonarQube or Caddy.
+
+## Layout
+
+```
+scripts/ansible.sh                      runs Ansible in the pinned container (any OS)
+infra/ansible/
+  image/                                the container: Dockerfile + pinned Python and collections
+  ansible.cfg                           default inventory, roles path, host key checking on
+  inventories/prod/
+    hosts.yml                           one group "oci" with one host "oci-demo"
+    group_vars/oci.yml                  how to connect: user deploy, Python path, pinned host key
+    known_hosts                         the server's public host key (checked by fingerprint)
+    deploy.pub                          the deploy user's public key
+  site.yml                              the playbook: check the server, then the roles
+  roles/
+    common/  defaults/ tasks/ handlers/ templates/
+    docker/  defaults/ tasks/
+```
+
+## Run it
+
+You need Docker and Tailscale on your machine, on Ayoub's tailnet. Windows, Linux and macOS
+all work, because Ansible runs inside a container.
+
+```bash
+ssh deploy@oci-demo true                                          # 1. renew the Tailscale check (see below)
+scripts/ansible.sh ansible-playbook site.yml --check --diff        # 2. dry run: shows what would change
+scripts/ansible.sh ansible-playbook site.yml --diff                # 3. real run
+```
+
+Always do the dry run first, and read the diffs.
+
+Other useful commands:
+
+```bash
+scripts/ansible.sh ansible-inventory --graph --vars               # what Ansible knows about the server
+scripts/ansible.sh ansible oci -m ansible.builtin.ping            # can Ansible log in?
+scripts/ansible.sh ansible-galaxy collection list                 # pinned collections in the image
+```
+
+**Why step 1:** people reach the server through Tailscale SSH. Its policy is in "check" mode:
+every 12 hours Tailscale asks you to confirm in a browser. The container can't open a browser,
+so Ansible would only fail with `UNREACHABLE`. A plain `ssh` from your terminal shows the link
+if one is needed.
+
+### First run on a new server
+
+The `deploy` user doesn't exist yet, so the first run logs in as `ubuntu`:
+
+```bash
+scripts/ansible.sh ansible-playbook site.yml --check --diff -e ansible_user=ubuntu
+scripts/ansible.sh ansible-playbook site.yml --diff -e ansible_user=ubuntu
+```
+
+`-e` (an extra variable) beats the inventory. `-u ubuntu` would not: the inventory value wins
+over `-u`. After this run, always use `deploy` (the default).
+
+## Who can log in, and how
+
+| Way in | Who | Checked by |
+|---|---|---|
+| Tailscale SSH (port 22 on the Tailscale address) | Ayoub's own devices, as any non-root user | Tailscale policy (check mode) |
+| OpenSSH (sshd), from the server itself, its Docker networks or the OCI private network | `deploy` only, with its key | sshd: `AllowUsers deploy`, keys only |
+| Public internet, port 22 | nobody | port closed (tested 2026-12-07) |
+
+Ansible from a laptop uses Tailscale SSH. Jenkins (TP-25) runs in a container on the server,
+which is not on Tailscale, so it uses OpenSSH with the deploy key.
+
+The deploy private key is not in the repo. It goes into a Jenkins credential in TP-25.
+
+## Proof (2026-12-07)
+
+Two full runs of `site.yml`, one after the other, as `deploy`. The first one applied one
+change (`AllowUsers ubuntu deploy` → `AllowUsers deploy`), the second one found nothing to do:
+
+```
+run 1: oci-demo : ok=19   changed=2    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+run 2: oci-demo : ok=17   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+```
+
+`changed=2` in run 1 = the sshd drop-in, then the sshd reload handler. The first run ever
+(bootstrap as `ubuntu`, `common` role only) gave `ok=14 changed=7 failed=0`.
+
+sshd checks after the runs (through Tailscale to `127.0.0.1`, so the request reaches sshd):
+
+```bash
+J=ubuntu@oci-demo
+ssh -J $J -o IdentitiesOnly=yes -i ~/.ssh/travel-plan-deploy deploy@127.0.0.1 'id -un; sudo -n true && echo sudo-ok'
+#   deploy / sudo-ok
+ssh -J $J ubuntu@127.0.0.1 true
+#   Permission denied (publickey)
+```
+
+Also refused: `root`, `ubuntu` with the deploy key, and any password login. No container was
+restarted (buy-01, Jenkins, SonarQube and Caddy kept their uptime).
+
+## The server's host key
+
+`inventories/prod/known_hosts` pins the server's ed25519 public key. Ansible refuses any other
+key (`StrictHostKeyChecking=yes`). It never uses your own `~/.ssh/known_hosts` and never
+"accepts on first use". Tailscale SSH and sshd show the same key.
+
+Fingerprint: `SHA256:7ToCkgCHVGQ6GjE57euMlZ7ycGLeu5CiUccOtiSnHE8`.
+
+If the server is rebuilt, it gets a new key and Ansible stops with
+`Host key verification failed`. That is the point. To update:
+
+```bash
+ssh-keyscan -t ed25519 oci-demo 2>/dev/null > infra/ansible/inventories/prod/known_hosts
+ssh-keygen -lf infra/ansible/inventories/prod/known_hosts
+```
+
+Compare the fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` run **on the
+server**. Commit only if they match.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `UNREACHABLE` or a long hang | Tailscale check expired | `ssh deploy@oci-demo true`, confirm in the browser |
+| `Host key verification failed` | The server key changed (or wrong host) | See "The server's host key" |
+| `config file = None` in `ansible --version` | No `ansible.cfg` found | Run through `scripts/ansible.sh`: it sets `ANSIBLE_CONFIG` (Ansible ignores `ansible.cfg` in a world-writable folder, and a repo mounted from Windows looks like one) |
+| `Bad local forwarding specification` in Git Bash | Git Bash rewrote `host:port` | Prefix the command with `MSYS_NO_PATHCONV=1` |
+| First run fails: `Failed to lookup user deploy` | `deploy` doesn't exist yet | First run with `-e ansible_user=ubuntu` |
