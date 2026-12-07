@@ -1,0 +1,16 @@
+---
+# Connection settings for the OCI server.
+
+# Normal runs log in as deploy (created by the common role).
+# The very first run, before deploy exists, overrides this once:
+#   scripts/ansible.sh ansible-playbook site.yml -e ansible_user=ubuntu
+ansible_user: deploy
+
+# Ubuntu's system Python. Set explicitly so Ansible doesn't guess (and doesn't warn).
+ansible_python_interpreter: /usr/bin/python3
+
+# Trust only the server key pinned in the repo (inventories/prod/known_hosts),
+# never the laptop's ~/.ssh/known_hosts and never "accept on first use".
+ansible_ssh_common_args: >-
+  -o UserKnownHostsFile={{ inventory_dir }}/known_hosts
+  -o StrictHostKeyChecking=yes
