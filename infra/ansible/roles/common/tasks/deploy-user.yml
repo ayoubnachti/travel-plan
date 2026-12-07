@@ -1,0 +1,36 @@
+---
+# The account Ansible and Jenkins log in as. useradd leaves the password locked ("!"),
+# so password login is impossible even if sshd allowed it.
+- name: Create the deploy user
+  ansible.builtin.user:
+    name: "{{ common_deploy_user }}"
+    shell: /bin/bash
+    create_home: true
+  register: common_deploy_user_result
+
+# In a dry run the user isn't really created, so this task would fail on a missing user:
+# skip it only in that one case.
+- name: Allow only the deploy key for the deploy user
+  ansible.posix.authorized_key:
+    user: "{{ common_deploy_user }}"
+    key: "{{ common_deploy_public_key }}"
+    exclusive: true
+  when: not (ansible_check_mode and common_deploy_user_result is changed)
+
+# Full sudo without password: Ansible's become needs it (ADR-017). visudo checks the file
+# before it is put in place, so a typo can't break sudo.
+- name: Give the deploy user sudo without password
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/90-travel-plan-deploy
+    content: "{{ common_deploy_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Remove old keys from the ubuntu account
+  ansible.builtin.lineinfile:
+    path: /home/ubuntu/.ssh/authorized_keys
+    regexp: '\s{{ item | regex_escape }}$'
+    state: absent
+  loop: "{{ common_ubuntu_removed_key_comments }}"

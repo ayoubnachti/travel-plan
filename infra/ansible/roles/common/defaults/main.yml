@@ -1,0 +1,18 @@
+---
+# common role: base hardening of the server (ADR-017). Override in inventory group_vars.
+
+# Automation account (ADR-017): NOPASSWD sudo, no password, key-only, not in the docker group.
+common_deploy_user: deploy
+# Its public key. The private key never enters the repo (Jenkins credential in TP-25).
+common_deploy_public_key: ""
+
+# OpenSSH (sshd): who may log in, and how many key tries per connection.
+# Logins through Tailscale SSH don't use sshd; the Tailscale policy controls them.
+common_ssh_allow_users:
+  - ubuntu
+  - "{{ common_deploy_user }}"
+common_ssh_max_auth_tries: 3
+
+# Old keys to remove from the ubuntu account, matched by their comment (last field).
+common_ubuntu_removed_key_comments:
+  - audit-key

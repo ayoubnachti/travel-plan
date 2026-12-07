@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+# SSH hardening for Travel-Plan (ADR-017). Read before the other files in this folder,
+# so these values win (sshd keeps the first value it reads).
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+MaxAuthTries {{ common_ssh_max_auth_tries }}
+AllowUsers {{ common_ssh_allow_users | join(' ') }}

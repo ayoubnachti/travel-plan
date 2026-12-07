@@ -14,3 +14,6 @@ ansible_python_interpreter: /usr/bin/python3
 ansible_ssh_common_args: >-
   -o UserKnownHostsFile={{ inventory_dir }}/known_hosts
   -o StrictHostKeyChecking=yes
+
+# Public key of the deploy user (common role). The private key stays out of the repo.
+common_deploy_public_key: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/deploy.pub') }}"

@@ -18,4 +18,5 @@
           {{ ansible_facts['distribution_version'] }} on {{ ansible_facts['architecture'] }}.
         quiet: true
 
-  roles: []
+  roles:
+    - common
