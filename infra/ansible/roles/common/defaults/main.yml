@@ -7,9 +7,9 @@ common_deploy_user: deploy
 common_deploy_public_key: ""
 
 # OpenSSH (sshd): who may log in, and how many key tries per connection.
-# Logins through Tailscale SSH don't use sshd; the Tailscale policy controls them.
+# Only deploy (Jenkins in TP-25). People log in through Tailscale SSH, which doesn't use sshd;
+# the Tailscale policy controls it. Port 22 is closed to the internet (ADR-017).
 common_ssh_allow_users:
-  - ubuntu
   - "{{ common_deploy_user }}"
 common_ssh_max_auth_tries: 3
 
