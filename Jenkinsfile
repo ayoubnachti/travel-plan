@@ -9,6 +9,7 @@ pipeline {
         skipDefaultCheckout(true)
         timestamps()
         disableConcurrentBuilds()
+        timeout(time: 45, unit: 'MINUTES')
     }
 
     stages {
@@ -18,26 +19,55 @@ pipeline {
             }
         }
 
+        stage('Secret Scan') {
+            steps {
+                sh '''
+                    if [ -n "$CHANGE_TARGET" ]; then
+                        git fetch --no-tags origin \
+                          "+refs/heads/${CHANGE_TARGET}:refs/remotes/origin/${CHANGE_TARGET}"
+                        RANGE="origin/${CHANGE_TARGET}..HEAD"
+                    else
+                        RANGE="HEAD"
+                    fi
+
+                    gitleaks git \
+                      --no-banner \
+                      --redact \
+                      --log-opts="$RANGE" \
+                      .
+                '''
+            }
+        }
+
         stage('Validate PR') {
             when {
                 changeRequest()
             }
             steps {
                 script {
-                    def branchPattern = '^(feat|fix|docs|chore)/TP-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*$'
+                    if (env.CHANGE_AUTHOR == 'dependabot[bot]' ||
+                        env.CHANGE_BRANCH?.startsWith('dependabot/')) {
+                        echo 'Dependabot PR: naming check skipped.'
+                    } else {
+                        def types = 'feat|fix|docs|chore|test|build|ci|refactor|perf'
 
-                    def titlePattern = '^(feat|fix|docs|chore)\\([a-z0-9-]+\\): TP-[0-9]+ .+$'
+                        def branchPattern =
+                            "^(${types})/TP-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*\$"
 
-                    if (!(env.CHANGE_BRANCH ==~ branchPattern)) {
-                        error "Invalid PR branch name: ${env.CHANGE_BRANCH}"
-                    }
+                        def titlePattern =
+                            "^(${types})(\\([a-z0-9-]+\\))?: TP-[0-9]+ .+\$"
 
-                    if (!env.CHANGE_TITLE ||
-                        !(env.CHANGE_TITLE ==~ titlePattern)) {
-                                error "Invalid PR title: ${env.CHANGE_TITLE}"
+                        if (!(env.CHANGE_BRANCH ==~ branchPattern)) {
+                            error "Invalid PR branch name: ${env.CHANGE_BRANCH}"
                         }
 
-                    echo 'PR branch and title are valid.'
+                        if (!env.CHANGE_TITLE ||
+                            !(env.CHANGE_TITLE ==~ titlePattern)) {
+                            error "Invalid PR title: ${env.CHANGE_TITLE}"
+                        }
+
+                        echo 'PR branch and title are valid.'
+                    }
                 }
             }
         }
@@ -69,11 +99,18 @@ pipeline {
                             returnStdout: true
                         ).trim().readLines()
 
-                        def changedModules = allModules.findAll { module ->
-                            changedFiles.any { file ->
-                                file.startsWith("backend/${module}/")
-                            }
+                        def sharedChanged = changedFiles.any { file ->
+                            file == 'Jenkinsfile' ||
+                            file.startsWith('backend/Dockerfile')
                         }
+
+                        def changedModules = sharedChanged
+                            ? allModules
+                            : allModules.findAll { module ->
+                                changedFiles.any { file ->
+                                    file.startsWith("backend/${module}/")
+                                }
+                            }
 
                         env.CHANGED_MODULES = changedModules.join(',')
 
@@ -89,9 +126,7 @@ pipeline {
         stage('Backend Build and Test') {
             when {
                 expression {
-                    return !env.CHANGED_MODULES?.trim()
-                        ? false
-                        : true
+                    return !!env.CHANGED_MODULES?.trim()
                 }
             }
             steps {
@@ -114,9 +149,16 @@ pipeline {
                                 dir("backend/${moduleName}") {
                                     echo "Building ${moduleName}"
 
-                                    sh '''
-                                        chmod +x mvnw
-                                        ./mvnw -B -ntp clean verify
+                                    sh '''#!/usr/bin/env bash
+                                        set -euo pipefail
+
+                                        ./mvnw -B -ntp clean verify 2>&1 | tee build.log
+
+                                        if grep -E '^\\[WARNING\\]' build.log |
+                                           grep -vFf ../../ci/allowed-warnings.txt; then
+                                            echo "Unapproved Maven warnings detected."
+                                            exit 1
+                                        fi
                                     '''
                                 }
                             }
@@ -193,6 +235,10 @@ pipeline {
                 artifacts: 'backend/*/target/site/jacoco/**',
                 allowEmptyArchive: true
             )
+        }
+
+        cleanup {
+            cleanWs()
         }
     }
 }
