@@ -1,7 +1,7 @@
 # CI server (Jenkins + SonarQube)
 
 This page explains the CI server that builds Travel-Plan: what runs where, who can do what, and how to change, verify, back up and restore it.
-It was set up in TP-8 (2026-12-04).
+It was set up in TP-8 (2026-12-04). TP-54 (2026-12-07) added Gitleaks and the SonarQube quality-gate webhook.
 
 The server is shared with buy-01. Changes must not break buy-01's jobs.
 
@@ -38,6 +38,8 @@ The config will move into this repo (Ansible `ci` role) in TP-29.
 | Pipeline: Multibranch | `842.v3a_b_59b_57b_e6e` | Fix for SECURITY-3729 |
 | Matrix Authorization Strategy | `3.3` | Not in `jenkins.war` since 2.574, must be listed |
 | Backend agent | `jenkins/ssh-agent:9.9.0-jdk21` + JDK 25 from `eclipse-temurin:25.0.5.1_2-jdk-noble` + Docker CLI `docker:29.9.2-cli` | All tags pinned. JDK 21 stays the default for buy-01 |
+| Gitleaks (on `agent-backend`) | `8.30.1` in `/usr/local/bin` | Latest release. Downloaded with `ADD --checksum` against the official checksums file, owned by root |
+| SonarScanner for Maven (used in the Jenkinsfile) | `5.9.0.7382` | Latest release; always call it with the full version, never `sonar:sonar` |
 | SonarQube | `26.5.0.122743` (community branch plugin image) | Kept on 26.5, see TP-9 |
 
 `plugins.txt` pins the direct plugins and the security-critical dependencies. Other dependencies resolve at build time.
@@ -77,6 +79,14 @@ Passwords come from `.env`. Configuration as Code sets them again on every resta
 - Permissions: Commit statuses read and write, Contents read, Metadata read, Pull requests read.
 - Events: Push, Pull request. Webhook `https://jenkins.ayoubnachti.dev/github-webhook/`, signed with a secret (SHA-256).
 
+### SonarQube quality-gate webhook (TP-54)
+
+- Each of the 7 `travel-plan-*` projects has a webhook `jenkins` → `http://jenkins:8080/sonarqube-webhook/` (internal Docker URL) with a secret. buy-01 projects have none.
+- Jenkins checks the signature: the `sonarqube` installation has `webhookSecretId: sonar-webhook-secret`. A Jenkinsfile only calls `waitForQualityGate`, without a secret ID.
+- The credential `sonar-webhook-secret` must be **GLOBAL**: `waitForQualityGate` looks it up in the job's context, so a SYSTEM credential gives "credential could not be found" and the pipeline aborts.
+- `/sonarqube-webhook/` is reachable from the internet through Caddy. The secret stops outsiders from posting a fake gate result.
+- SonarQube rejects webhook URLs that point to loopback addresses (`sonar.validateWebhooks`, on). The Docker address of `jenkins` is accepted by this 26.5 Community build. Newer SonarQube Server versions also block private addresses: check this when upgrading SonarQube.
+
 ## The `travel-plan` job
 
 Multibranch Pipeline, created in the UI (exported config comes with TP-29).
@@ -95,8 +105,14 @@ Names a Jenkinsfile uses:
 ```groovy
 agent { label 'backend' }
 tools { jdk 'jdk25' }          // only on agent-backend
-withSonarQubeEnv(installationName: 'sonarqube', credentialsId: 'sonar-travel-plan') { ... }
+withSonarQubeEnv(installationName: 'sonarqube', credentialsId: 'sonar-travel-plan') {
+  sh './mvnw -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar -Dsonar.projectKey=travel-plan-<service>'
+}
+timeout(time: 5, unit: 'MINUTES') { waitForQualityGate abortPipeline: true }
+sh 'gitleaks git --no-banner --redact .'   // only on agent-backend
 ```
+
+Smoke tests: PR #50 (TP-8: agent, JDK 25, status check) and the TP-54 smoke PR (Gitleaks, Sonar analysis, quality gate through the signed webhook).
 
 ## How to change the configuration
 
@@ -159,7 +175,7 @@ grep '^KEY=' .env | cut -d= -f2-
 Do **not** run `source .env` or `set -a; source .env`: it runs the file as shell code, puts every secret into your shell, and Docker Compose then prefers those old shell values over a changed `.env`.
 Do **not** `cat .env`.
 
-New keys added in TP-8: `JENKINS_YOUSSEF_PASSWORD`, `GITHUB_APP_ID`, `GITHUB_APP_KEY_B64` (PKCS#8 key, base64), `GITHUB_WEBHOOK_SECRET`, `SONAR_TRAVEL_PLAN_TOKEN`, `SONAR_YOUSSEF_PASSWORD`.
+New keys added in TP-8: `JENKINS_YOUSSEF_PASSWORD`, `GITHUB_APP_ID`, `GITHUB_APP_KEY_B64` (PKCS#8 key, base64), `GITHUB_WEBHOOK_SECRET`, `SONAR_TRAVEL_PLAN_TOKEN`, `SONAR_YOUSSEF_PASSWORD`. Added in TP-54: `SONAR_WEBHOOK_SECRET`.
 
 Rotation:
 
@@ -169,6 +185,7 @@ Rotation:
 | Sonar tokens | Generate a new token in Sonar, put it in `.env`, recreate the controller, then revoke the old token |
 | GitHub App key | Generate a new key in the App settings, convert with `openssl pkcs8 -topk8 -nocrypt`, base64 into `.env`, recreate, delete the old key on GitHub |
 | Sonar `admin` password | My Account in Sonar. A password change does **not** revoke tokens |
+| Sonar webhook secret | New value in `.env`, `api/webhooks/update` with the new `secret` on the 7 projects, then recreate the controller |
 
 ## Verify
 
@@ -182,7 +199,11 @@ $DC exec -T jenkins sh -c 'for p in /job/travel-plan/ /job/travel-plan/configure
   echo "$p $(curl -s -o /dev/null -w "%{http_code}" -u "Jaouhar-Yossef:$JENKINS_YOUSSEF_PASSWORD" "http://localhost:8080$p")"; done'
 # CI Sonar token: valid, travel-plan 200, buy-01 read only
 $DC exec -T jenkins sh -c 'curl -s -u "$SONAR_TRAVEL_PLAN_TOKEN:" http://sonarqube:9000/api/authentication/validate'
+# Gitleaks for the build user
+$DC exec -T -u jenkins agent-backend gitleaks version
 ```
+
+Webhook deliveries (needs a Sonar admin token in `T`): `api/webhooks/deliveries?componentKey=travel-plan-user` must show `success: true`, HTTP 200.
 
 The smoke test was PR #50 (closed): it ran on `agent-backend` with JDK 25.0.5.1, `./mvnw -v` reported Java 25, `docker version` worked, and GitHub got the `pr-merge` status.
 
@@ -236,6 +257,9 @@ $DC up -d --no-deps jenkins
 | Global Execute Analysis only for `sonar-administrators` | Every account had it through `sonar-users` |
 | `sonar-users` keeps read only on buy-01 projects | Removes issue and hotspot changes, keeps buy-01 results visible |
 | Admin credentials rotated at the end of TP-8 | The shared admin logins from buy-01 were known to more people |
+| Gitleaks baked into the agent image (TP-54) | The agent uses the host's Docker socket, so `docker run -v $PWD` would mount a host path, not the workspace |
+| Quality-gate webhook per project, with a secret (TP-54) | buy-01 unchanged; the receiving URL is public through Caddy |
+| `sonar-webhook-secret` GLOBAL, not SYSTEM (TP-54) | The pipeline step needs it; anyone who can change a trusted Jenkinsfile can already run code on the agent |
 
 ## Follow-ups
 
