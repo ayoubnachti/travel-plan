@@ -1,0 +1,9 @@
+# Reviewed gitleaks false positives (TP-23, 2026-12-07). One fingerprint per line.
+# Old commits on main can't be rewritten (force push is blocked), so they are ignored here.
+# Add a line only after checking the finding is not a real secret, with the reason above it.
+
+# docs/ops/data-stores.md: RabbitMQ's well-known default guest/guest, shown returning 401 (account deleted).
+96a867889f9234da9efc9b91e9e9e52d394989c3:docs/ops/data-stores.md:curl-auth-user:55
+
+# docs/ops/ci-server.md: "$SONAR_TRAVEL_PLAN_TOKEN:" is a shell variable name, not a token value.
+46b6d340d5e9b7a4061635f397724a3f63ac4ad1:docs/ops/ci-server.md:curl-auth-user:184
