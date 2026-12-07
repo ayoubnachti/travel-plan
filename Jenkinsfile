@@ -24,11 +24,9 @@ pipeline {
             }
             steps {
                 script {
-                    def branchPattern =
-                        /^(feat|fix|docs|chore)\/TP-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*$/
+                    def branchPattern = '^(feat|fix|docs|chore)/TP-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*$'
 
-                    def titlePattern =
-                        /^(feat|fix|docs|chore)\([a-z0-9-]+\): TP-[0-9]+ .+$/
+                    def titlePattern = '^(feat|fix|docs|chore)\\([a-z0-9-]+\\): TP-[0-9]+ .+$'
 
                     if (!(env.CHANGE_BRANCH ==~ branchPattern)) {
                         error "Invalid PR branch name: ${env.CHANGE_BRANCH}"
@@ -36,8 +34,8 @@ pipeline {
 
                     if (!env.CHANGE_TITLE ||
                         !(env.CHANGE_TITLE ==~ titlePattern)) {
-                        error "Invalid PR title: ${env.CHANGE_TITLE}"
-                    }
+                                error "Invalid PR title: ${env.CHANGE_TITLE}"
+                        }
 
                     echo 'PR branch and title are valid.'
                 }
@@ -133,7 +131,7 @@ pipeline {
         stage('SonarQube Analysis and Quality Gate') {
             when {
                 expression {
-                    return env.CHANGED_MODULES?.trim()
+                    return !!env.CHANGED_MODULES?.trim()
                 }
             }
             steps {
