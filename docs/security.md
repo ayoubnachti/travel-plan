@@ -11,23 +11,21 @@ The configuration is stored in `.github/dependabot.yml`.
 
 | Ecosystem | Scope |
 |---|---|
-| Maven | `backend/booking`, `backend/discovery`, `backend/gateway`, `backend/payment`, `backend/travel`, `backend/user` |
-| npm | `frontend` |
-| Docker | Root Compose files, `backend`, `infra/ansible/image`, `infra/ci/sonarqube` |
+| Maven | `backend/*` |
+| Docker Compose | Root Compose files |
+| Docker | `backend`, `infra/ansible/image` |
+| pip | `infra/ansible/image` |
 
 Minor and patch updates are grouped by ecosystem. Dependabot pull requests
-must go through the normal CI checks and code review before merging.
-
-The npm configuration is intended for the Angular application introduced
-in TP-12. It becomes effective once `frontend/package.json` exists.
+use the `chore(deps)` commit-message prefix and must pass normal CI checks
+and code review before merging.
 
 ## Secret protection
 
 - Gitleaks scans pull requests in CI, as defined by ADR-009.
-- GitHub Secret Scanning and Push Protection should be enabled in the
-  repository security settings.
+- GitHub Secret Scanning is enabled for the repository.
+- GitHub Push Protection is enabled for the repository.
 - Push Protection blocks pushes that contain detected secrets.
-- Repository security settings are managed by the repository owner.
 
 Never commit credentials, tokens, private keys, or other secrets.
 Use the approved secret-management process described in

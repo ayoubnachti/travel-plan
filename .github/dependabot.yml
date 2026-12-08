@@ -3,7 +3,8 @@ version: 2
 updates:
   # Maven services
   - package-ecosystem: maven
-    directory: /backend/booking
+    directories:
+      - "/backend/*"
     schedule:
       interval: weekly
     groups:
@@ -13,94 +14,29 @@ updates:
         update-types:
           - minor
           - patch
+    commit-message:
+      prefix: chore
+      include: scope
 
-  - package-ecosystem: maven
-    directory: /backend/discovery
-    schedule:
-      interval: weekly
-    groups:
-      maven-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
-
-  - package-ecosystem: maven
-    directory: /backend/gateway
-    schedule:
-      interval: weekly
-    groups:
-      maven-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
-
-  - package-ecosystem: maven
-    directory: /backend/payment
-    schedule:
-      interval: weekly
-    groups:
-      maven-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
-
-  - package-ecosystem: maven
-    directory: /backend/travel
-    schedule:
-      interval: weekly
-    groups:
-      maven-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
-
-  - package-ecosystem: maven
-    directory: /backend/user
-    schedule:
-      interval: weekly
-    groups:
-      maven-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
-
-  # Angular frontend - directory will be created in TP-12
-  - package-ecosystem: npm
-    directory: /frontend
-    schedule:
-      interval: weekly
-    groups:
-      npm-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
-
-  # Docker Compose files
-  - package-ecosystem: docker
+  # Root Docker Compose files
+  - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "travelplan/*"
     groups:
-      docker-minor-patch:
+      docker-compose-minor-patch:
         patterns:
           - "*"
         update-types:
           - minor
           - patch
+    commit-message:
+      prefix: chore
+      include: scope
 
-  # Dockerfiles
+  # Backend Dockerfile
   - package-ecosystem: docker
     directory: /backend
     schedule:
@@ -112,7 +48,11 @@ updates:
         update-types:
           - minor
           - patch
+    commit-message:
+      prefix: chore
+      include: scope
 
+  # Ansible image Dockerfile
   - package-ecosystem: docker
     directory: /infra/ansible/image
     schedule:
@@ -124,15 +64,22 @@ updates:
         update-types:
           - minor
           - patch
+    commit-message:
+      prefix: chore
+      include: scope
 
-  - package-ecosystem: docker
-    directory: /infra/ci/sonarqube
+  # Ansible Python dependencies
+  - package-ecosystem: pip
+    directory: /infra/ansible/image
     schedule:
       interval: weekly
     groups:
-      docker-minor-patch:
+      pip-minor-patch:
         patterns:
           - "*"
         update-types:
           - minor
           - patch
+    commit-message:
+      prefix: chore
+      include: scope
