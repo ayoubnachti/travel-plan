@@ -21,3 +21,5 @@
   roles:
     - common
     - docker
+    - role: vault
+      tags: [vault]

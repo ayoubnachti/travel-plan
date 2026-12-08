@@ -1,0 +1,254 @@
+---
+# Same policies, AppRoles and KV layout as scripts/vault-seed-dev.sh, as idempotent tasks:
+# read first, write only what is missing or different. Production passwords and the JWT key
+# are generated ON THE SERVER (openssl on the host) and piped into Vault: they never reach
+# the laptop, the Ansible output or a file.
+# Needs an admin token: the root token from the init run, or VAULT_TOKEN on the laptop.
+
+- name: Decide whether the seed can run
+  ansible.builtin.set_fact:
+    vault_seed_ready: >-
+      {{ (vault_running | bool)
+         and (vault_status.initialized | default(false))
+         and not (vault_status.sealed | default(true))
+         and (vault_admin_token | length > 0) }}
+  no_log: true
+
+- name: Explain why the seed is skipped
+  ansible.builtin.debug:
+    msg: >-
+      Vault seed SKIPPED:
+      {{ 'Vault is not running (dry run on a fresh server).' if not vault_running
+         else 'Vault is sealed: run scripts/vault-unseal.sh, then run site.yml again.' if vault_status.sealed
+         else 'VAULT_TOKEN is not set on the laptop (docs/ops/vault-server.md, "Re-run site.yml").' }}
+  when: not vault_seed_ready
+
+- name: Seed Vault
+  when: vault_seed_ready
+  block:
+    # --- engines -------------------------------------------------------------------------------
+    - name: Read the secrets engines
+      community.docker.docker_container_exec:
+        container: "{{ vault_container }}"
+        argv: [vault, secrets, list, -format=json]
+        env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
+      register: vault_engines
+      changed_when: false
+      failed_when: vault_engines.rc != 0
+      check_mode: false
+      no_log: "{{ vault_no_log }}"
+
+    # Dev mode mounts this by itself; server mode does not.
+    - name: Enable KV v2 at secret/
+      community.docker.docker_container_exec:
+        container: "{{ vault_container }}"
+        argv: [vault, secrets, enable, -path=secret, kv-v2]
+        env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
+      register: vault_kv_enable
+      changed_when: true
+      failed_when: vault_kv_enable.rc != 0
+      no_log: "{{ vault_no_log }}"
+      when: "'secret/' not in (vault_engines.stdout | from_json)"
+
+    - name: Read the auth methods
+      community.docker.docker_container_exec:
+        container: "{{ vault_container }}"
+        argv: [vault, auth, list, -format=json]
+        env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
+      register: vault_auths
+      changed_when: false
+      failed_when: vault_auths.rc != 0
+      check_mode: false
+      no_log: "{{ vault_no_log }}"
+
+    - name: Enable AppRole auth
+      community.docker.docker_container_exec:
+        container: "{{ vault_container }}"
+        argv: [vault, auth, enable, approle]
+        env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
+      register: vault_approle_enable
+      changed_when: true
+      failed_when: vault_approle_enable.rc != 0
+      no_log: "{{ vault_no_log }}"
+      when: "'approle/' not in (vault_auths.stdout | from_json)"
+
+    # --- policies (vault/policies/<service>.hcl, shared with dev) ------------------------------
+    - name: Read the policies
+      community.docker.docker_container_exec:
+        container: "{{ vault_container }}"
+        argv: [vault, policy, read, "{{ item }}"]
+        env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
+      loop: "{{ vault_services }}"
+      register: vault_policies
+      changed_when: false
+      failed_when: vault_policies.rc not in [0, 2]
+      check_mode: false
+      no_log: "{{ vault_no_log }}"
+
+    - name: Write the policies that are missing or different
+      community.docker.docker_container_exec:
+        container: "{{ vault_container }}"
+        argv: [vault, policy, write, "{{ item.item }}", "-"]
+        env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
+        stdin: "{{ lookup('ansible.builtin.file', vault_policies_dir ~ '/' ~ item.item ~ '.hcl') }}"
+      loop: "{{ vault_policies.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      register: vault_policy_write
+      changed_when: true
+      failed_when: vault_policy_write.rc != 0
+      no_log: "{{ vault_no_log }}"
+      when: >-
+        item.rc != 0 or
+        (item.stdout | trim) != (lookup('ansible.builtin.file', vault_policies_dir ~ '/' ~ item.item ~ '.hcl') | trim)
+
+    # --- AppRoles (one per service, same lifetimes as dev) -------------------------------------
+    - name: Read the AppRoles
+      community.docker.docker_container_exec:
+        container: "{{ vault_container }}"
+        argv: [vault, read, -format=json, "auth/approle/role/{{ item }}"]
+        env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
+      loop: "{{ vault_services }}"
+      register: vault_roles
+      changed_when: false
+      failed_when: vault_roles.rc not in [0, 2]
+      check_mode: false
+      no_log: "{{ vault_no_log }}"
+
+    - name: Write the AppRoles that are missing or different
+      community.docker.docker_container_exec:
+        container: "{{ vault_container }}"
+        argv:
+          - vault
+          - write
+          - "auth/approle/role/{{ item.item }}"
+          - "token_policies={{ item.item }}"
+          - "token_ttl={{ vault_approle.token_ttl }}"
+          - "token_max_ttl={{ vault_approle.token_max_ttl }}"
+          - "secret_id_ttl={{ vault_approle.secret_id_ttl }}"
+          - "secret_id_num_uses={{ vault_approle.secret_id_num_uses }}"
+        env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
+      loop: "{{ vault_roles.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      register: vault_role_write
+      changed_when: true
+      failed_when: vault_role_write.rc != 0
+      no_log: "{{ vault_no_log }}"
+      when: >-
+        item.rc != 0 or
+        (item.stdout | from_json).data.token_policies != [item.item] or
+        (item.stdout | from_json).data.token_ttl != vault_approle.token_ttl or
+        (item.stdout | from_json).data.token_max_ttl != vault_approle.token_max_ttl or
+        (item.stdout | from_json).data.secret_id_ttl != vault_approle.secret_id_ttl or
+        (item.stdout | from_json).data.secret_id_num_uses != vault_approle.secret_id_num_uses
+
+    # --- secrets: created once, never overwritten --------------------------------------------
+    # "kv metadata get" answers 0 (exists) or 2 (missing) without printing any secret value.
+    - name: Check which secrets exist
+      community.docker.docker_container_exec:
+        container: "{{ vault_container }}"
+        argv: [vault, kv, metadata, get, "{{ item }}"]
+        env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
+      loop: >-
+        {{ (vault_services | map('regex_replace', '^(.*)$', 'secret/\1/db') | list)
+           + (vault_rabbitmq_services | map('regex_replace', '^(.*)$', 'secret/\1/rabbitmq') | list)
+           + ['secret/user/jwt'] }}
+      register: vault_secret_meta
+      changed_when: false
+      failed_when: vault_secret_meta.rc not in [0, 2]
+      check_mode: false
+      no_log: "{{ vault_no_log }}"
+
+    - name: Remember the missing secrets
+      ansible.builtin.set_fact:
+        vault_missing_secrets: "{{ vault_secret_meta.results | selectattr('rc', 'equalto', 2) | map(attribute='item') | list }}"
+
+    # username = <service>_svc (same as dev); password = 48 hex characters from openssl on the server.
+    - name: Create the missing database and RabbitMQ passwords
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          openssl rand -hex 24 | tr -d '\n' \
+            | docker exec -i -e VAULT_TOKEN {{ vault_container }} \
+                vault kv put {{ item }} username={{ item.split('/')[1] }}_svc password=- >/dev/null
+        executable: /bin/bash
+      environment:
+        VAULT_TOKEN: "{{ vault_admin_token }}"
+      loop: "{{ vault_missing_secrets | reject('equalto', 'secret/user/jwt') | list }}"
+      changed_when: true
+      no_log: "{{ vault_no_log }}"
+
+    # RS256 keypair for the user service's JWTs (ADR-013), in memory only, as in dev.
+    - name: Create the JWT signing keypair if missing
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          private_key="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048)"
+          public_key="$(printf '%s\n' "$private_key" | openssl pkey -pubout)"
+          printf '%s\n' "$private_key" \
+            | docker exec -i -e VAULT_TOKEN {{ vault_container }} vault kv put secret/user/jwt private_key=- >/dev/null
+          printf '%s\n' "$public_key" \
+            | docker exec -i -e VAULT_TOKEN {{ vault_container }} vault kv patch secret/user/jwt public_key=- >/dev/null
+        executable: /bin/bash
+      environment:
+        VAULT_TOKEN: "{{ vault_admin_token }}"
+      changed_when: true
+      no_log: "{{ vault_no_log }}"
+      when: "'secret/user/jwt' in vault_missing_secrets"
+
+    # --- proof of least privilege (same check as dev) -----------------------------------------
+    # Each service logs in with a throw-away secret_id (1 use, 2 minutes, destroyed after use),
+    # reads its own secret, and must get "permission denied" on the next service's.
+    # Leaves nothing behind, so it is not counted as a change.
+    - name: Check least privilege (each AppRole reads only its own path)
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          c={{ vault_container }}
+          services=({{ vault_services | join(' ') }})
+          n={{ vault_services | length }}
+          for i in "${!services[@]}"; do
+            s=${services[$i]}
+            other=${services[$(( (i + 1) % n ))]}
+            role_id=$(docker exec -e VAULT_TOKEN "$c" vault read -field=role_id "auth/approle/role/$s/role-id")
+            secret_id=$(docker exec -e VAULT_TOKEN "$c" vault write -f -field=secret_id \
+                          "auth/approle/role/$s/secret-id" ttl=120 num_uses=1)
+            token=$(printf '%s' "$secret_id" | docker exec -i "$c" vault write -field=token \
+                      auth/approle/login role_id="$role_id" secret_id=-)
+            printf '%s' "$secret_id" | docker exec -i -e VAULT_TOKEN "$c" vault write \
+              "auth/approle/role/$s/secret-id/destroy" secret_id=- >/dev/null 2>&1 || true
+            VAULT_TOKEN=$token docker exec -e VAULT_TOKEN "$c" vault kv get -field=username "secret/$s/db" >/dev/null \
+              || { echo "FAIL $s: cannot read its own secret/$s/db"; exit 1; }
+            if out=$(VAULT_TOKEN=$token docker exec -e VAULT_TOKEN "$c" vault kv get "secret/$other/db" 2>&1); then
+              echo "FAIL $s: CAN read secret/$other/db (policy too wide)"; exit 1
+            fi
+            case "$out" in
+              *"permission denied"*) echo "$s: own secret/$s/db read ok | secret/$other/db denied" ;;
+              *) echo "FAIL $s: unexpected error on secret/$other/db"; exit 1 ;;
+            esac
+            VAULT_TOKEN=$token docker exec -e VAULT_TOKEN "$c" vault token revoke -self >/dev/null
+          done
+        executable: /bin/bash
+      environment:
+        VAULT_TOKEN: "{{ vault_admin_token }}"
+      register: vault_proof
+      changed_when: false
+      # Judged by the assert below, so the result lines (no secrets in them) can be shown first.
+      failed_when: false
+      no_log: "{{ vault_no_log }}"
+      tags: [vault_proof]
+
+    - name: Show the least-privilege result
+      ansible.builtin.debug:
+        var: vault_proof.stdout_lines
+      when: vault_proof is not skipped
+      tags: [vault_proof]
+
+    - name: Stop if least privilege is broken
+      ansible.builtin.assert:
+        that: vault_proof.rc == 0
+        fail_msg: "Least-privilege check failed (see the lines above). Debug with -e vault_no_log=false, never in a saved log."
+        quiet: true
+      when: vault_proof is not skipped
+      tags: [vault_proof]
