@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+# Vault server configuration (TP-24). Keys checked against the Vault v2.x docs on 2026-12-08:
+# storage "file" (path), listener "tcp" (address, tls_cert_file, tls_key_file), disable_mlock, api_addr, ui.
+
+# One server, data on a Docker volume. File storage has no high availability (known limit).
+storage "file" {
+  path = "/vault/file"
+}
+
+# TLS is on (tls_disable defaults to false). Self-signed certificate made by Ansible.
+listener "tcp" {
+  address       = "0.0.0.0:8200"
+  tls_cert_file = "/vault/tls/vault.crt"
+  tls_key_file  = "/vault/tls/vault.key"
+}
+
+# The container drops every capability (ADR-017), so it cannot lock memory (IPC_LOCK).
+# The docs ask for an explicit value. See docs/ops/vault-server.md, "Exceptions".
+disable_mlock = true
+
+api_addr = "https://{{ vault_hostname }}:8200"
+ui       = false

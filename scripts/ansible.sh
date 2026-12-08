@@ -42,7 +42,13 @@ cfg=()
 tty=()
 [ -t 0 ] && [ -t 1 ] && tty=(-t)
 
+# Vault admin token for the vault role's seed tasks (docs/ops/vault-server.md), passed only if
+# set on the laptop. "-e NAME" without a value copies it from this shell: it never appears in
+# the docker command line.
+vault=()
+[ -n "${VAULT_TOKEN:-}" ] && vault=(-e VAULT_TOKEN)
+
 MSYS_NO_PATHCONV=1 exec docker run --rm -i "${tty[@]}" \
   -v "$repo:/work" -w /work/infra/ansible \
-  "${cfg[@]}" \
+  "${cfg[@]}" "${vault[@]}" \
   "$image" "$@"

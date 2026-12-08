@@ -1,0 +1,89 @@
+---
+# One self-signed certificate for Vault's listener (ADR-016, amended in TP-24).
+# Services trust this one certificate (TP-25 mounts vault.crt). No CA, no rotation.
+
+# community.crypto runs on the server and needs Python's cryptography package there.
+- name: Install python3-cryptography (needed by community.crypto)
+  ansible.builtin.apt:
+    name: python3-cryptography
+    state: present
+
+- name: Create the Vault folders on the host
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ vault_host_dir }}"
+    - "{{ vault_host_dir }}/config"
+    - "{{ vault_host_dir }}/tls"
+
+# A dry run does not create the folders above, so on a fresh server there is nothing yet
+# to check the key, certificate and config against.
+- name: Check whether the TLS folder exists
+  ansible.builtin.stat:
+    path: "{{ vault_host_dir }}/tls"
+  register: vault_tls_dir
+  check_mode: false
+
+- name: Explain why the key, certificate and config are not checked
+  ansible.builtin.debug:
+    msg: "Dry run on a fresh server: the folders don't exist yet, so the key, certificate and config would all be created."
+  when: not vault_tls_dir.stat.exists
+
+- name: Key, certificate and config
+  when: vault_tls_dir.stat.exists
+  block:
+    # Readable only by the vault user of the container (uid {{ vault_uid }}), never by the group or others.
+    - name: Create the TLS private key
+      community.crypto.openssl_privatekey:
+        path: "{{ vault_host_dir }}/tls/vault.key"
+        type: RSA
+        size: 3072
+        owner: "{{ vault_uid }}"
+        group: root
+        mode: "0400"
+      register: vault_tls_key
+
+    # The request is rebuilt every run (in memory); the certificate below only changes if it no
+    # longer matches the key, the names or the dates.
+    - name: Build the certificate request
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ vault_host_dir }}/tls/vault.key"
+        common_name: "{{ vault_hostname }}"
+        subject_alt_name:
+          - "DNS:{{ vault_hostname }}"
+          - "DNS:localhost"
+          - "IP:127.0.0.1"
+        extended_key_usage:
+          - serverAuth
+      register: vault_csr
+      # The request only lives in memory, so it is never a change on the server (without this the
+      # module always says "changed", and the second run could not reach changed=0).
+      changed_when: false
+      # Dry run on a fresh server: the key does not exist yet, so there is nothing to sign.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Create the self-signed certificate
+      community.crypto.x509_certificate:
+        path: "{{ vault_host_dir }}/tls/vault.crt"
+        csr_content: "{{ vault_csr.csr }}"
+        privatekey_path: "{{ vault_host_dir }}/tls/vault.key"
+        provider: selfsigned
+        selfsigned_not_after: "+{{ vault_cert_days }}d"
+        owner: root
+        group: root
+        mode: "0644"
+      register: vault_tls_cert
+      when: vault_csr.csr is defined
+
+    - name: Write the Vault configuration
+      ansible.builtin.template:
+        src: vault.hcl.j2
+        dest: "{{ vault_host_dir }}/config/vault.hcl"
+        owner: root
+        group: root
+        mode: "0644"
+      register: vault_config_file
