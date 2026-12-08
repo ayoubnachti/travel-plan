@@ -1,0 +1,42 @@
+---
+# vault role: HashiCorp Vault in server mode on the OCI server (ADR-016, TP-24).
+# Runbook: docs/ops/vault-server.md
+
+vault_image: hashicorp/vault:2.2.2   # ADR-006
+vault_container: travel-plan-vault
+# Services reach Vault as https://vault:8200 (network alias, also in the certificate).
+vault_hostname: vault
+# Internal network (no internet). Created here; the app Compose file (TP-25) joins it as external.
+vault_network: travel-plan-data
+vault_volume: travel-plan-vault-data
+vault_memory: 256M
+# uid:gid of the "vault" user inside the image (same as compose.dev.yaml).
+vault_uid: 100
+vault_gid: 1000
+
+# Host folders, mounted read-only into the container.
+vault_host_dir: /opt/travel-plan/vault
+vault_cert_days: 1095   # 3 years, no rotation (known limit, docs/ops/vault-server.md)
+
+# Unseal key split (Shamir): 3 parts, any 2 open Vault (ADR-016, amended in TP-24).
+vault_key_shares: 3
+vault_key_threshold: 2
+
+# Admin token for the seed tasks. Not stored anywhere: read from the laptop's environment
+# (scripts/ansible.sh passes VAULT_TOKEN into the container). On the first run (init) the
+# role uses the root token it just received instead.
+vault_admin_token: "{{ lookup('ansible.builtin.env', 'VAULT_TOKEN') }}"
+
+# Hide every task output that holds a token or key. Set to false only to debug, never in a saved log.
+vault_no_log: true
+
+# Same services, policies and KV layout as scripts/vault-seed-dev.sh.
+vault_services: [user, travel, booking, payment]
+vault_rabbitmq_services: [user, travel, booking]
+vault_policies_dir: "{{ playbook_dir }}/../../vault/policies"
+# AppRole lifetimes: same as dev (TP-6). secret_id never expires, token 1 h, max 24 h.
+vault_approle:
+  token_ttl: 3600
+  token_max_ttl: 86400
+  secret_id_ttl: 0
+  secret_id_num_uses: 0

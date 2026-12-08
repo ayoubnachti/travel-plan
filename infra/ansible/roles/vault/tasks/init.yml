@@ -1,0 +1,74 @@
+---
+# First run only: initialise Vault, show the unseal keys and root token ONCE, unseal.
+# Every task that holds a key or a token uses no_log. The pause below is the only place
+# they appear, on the screen of the person running Ansible. Never pipe this run into a file.
+
+- name: Initialise Vault (3 key parts, 2 needed)
+  community.docker.docker_container_exec:
+    container: "{{ vault_container }}"
+    argv:
+      - vault
+      - operator
+      - init
+      - -key-shares={{ vault_key_shares }}
+      - -key-threshold={{ vault_key_threshold }}
+      - -format=json
+  register: vault_init_raw
+  changed_when: true
+  failed_when: vault_init_raw.rc != 0
+  no_log: true
+  when:
+    - vault_running
+    - not vault_status.initialized
+
+- name: Keep the init result in memory only
+  ansible.builtin.set_fact:
+    vault_init: "{{ vault_init_raw.stdout | from_json }}"
+  no_log: true
+  when: vault_init_raw is not skipped
+
+- name: Show the unseal keys and root token ONCE
+  ansible.builtin.pause:
+    prompt: |
+
+      ==================== VAULT INIT: SHOWN ONCE, NEVER STORED ====================
+      Put these in the password manager NOW. Nobody can show them again.
+      Any {{ vault_key_threshold }} of the {{ vault_key_shares }} unseal keys open Vault after a restart.
+
+      {% for key in vault_init.unseal_keys_b64 %}
+      Unseal key {{ loop.index }}: {{ key }}
+      {% endfor %}
+      Root token:   {{ vault_init.root_token }}
+      ==============================================================================
+      Press Enter once all of it is saved (then clear the terminal: `clear`)
+  when: vault_init_raw is not skipped
+
+- name: Unseal with the first keys (as many as the threshold)
+  community.docker.docker_container_exec:
+    container: "{{ vault_container }}"
+    argv: [vault, write, sys/unseal, key=-]
+    stdin: "{{ item }}"
+    stdin_add_newline: false
+  loop: "{{ vault_init.unseal_keys_b64[:vault_key_threshold] }}"
+  register: vault_unseal_raw
+  changed_when: true
+  failed_when: vault_unseal_raw.rc != 0
+  no_log: true
+  when: vault_init_raw is not skipped
+
+- name: Check Vault is unsealed
+  community.docker.docker_container_exec:
+    container: "{{ vault_container }}"
+    argv: [vault, status, -format=json]
+  register: vault_status_after_init
+  changed_when: false
+  failed_when: vault_status_after_init.rc != 0
+  when: vault_init_raw is not skipped
+
+- name: Update Vault's state after init
+  ansible.builtin.set_fact:
+    vault_status: "{{ vault_status_after_init.stdout | from_json }}"
+    # The seed tasks below use the new root token on this run only (memory, never written).
+    vault_admin_token: "{{ vault_init.root_token }}"
+  no_log: true
+  when: vault_init_raw is not skipped

@@ -1,0 +1,15 @@
+---
+# vault role (TP-24): Vault in server mode, TLS, init once, then the same policies,
+# AppRoles and KV layout as dev. Runbook: docs/ops/vault-server.md
+
+- name: Certificate and configuration
+  ansible.builtin.import_tasks: tls.yml
+
+- name: Container
+  ansible.builtin.import_tasks: container.yml
+
+- name: Initialise and unseal (first run only)
+  ansible.builtin.import_tasks: init.yml
+
+- name: Policies, AppRoles and secrets
+  ansible.builtin.import_tasks: seed.yml

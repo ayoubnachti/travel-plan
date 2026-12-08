@@ -3,14 +3,15 @@
 Ansible sets up the server and, from TP-25, deploys Travel-Plan. Decisions: ADR-011 (Ansible)
 and ADR-017 (hardening). Everything lives in `infra/ansible/`.
 
-## What it does today (TP-23)
+## What it does today (TP-23, TP-24)
 
-`site.yml` runs two roles on the OCI server (`oci-demo`):
+`site.yml` runs three roles on the OCI server (`oci-demo`):
 
 | Role | What it does |
 |---|---|
 | `common` | Creates the `deploy` user (one key, sudo, locked password). Removes an old key from `ubuntu`. Hardens sshd. Keeps automatic security updates on, with no automatic reboot. |
 | `docker` | Checks that Docker, containerd and the Compose plugin are installed, and keeps them enabled and running. Fails if `deploy` is in the `docker` group. It never installs, upgrades or restarts Docker. |
+| `vault` | Runs Vault in server mode (hardened container on the internal `travel-plan-data` network, TLS with a self-signed certificate). Initialises it once, then writes the same policies, AppRoles and secrets as dev. Runbook: [vault-server.md](vault-server.md). |
 
 Nothing in these roles touches buy-01, Jenkins, SonarQube or Caddy.
 
@@ -30,6 +31,7 @@ infra/ansible/
   roles/
     common/  defaults/ tasks/ handlers/ templates/
     docker/  defaults/ tasks/
+    vault/   defaults/ tasks/ templates/
 ```
 
 ## Run it

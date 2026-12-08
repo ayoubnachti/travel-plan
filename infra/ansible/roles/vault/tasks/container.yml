@@ -1,0 +1,108 @@
+---
+# Vault container, hardened with ADR-017's five rules: non-root user, cap_drop ALL,
+# no-new-privileges, read-only file system + tmpfs /tmp, memory limit.
+
+- name: Create the internal data network
+  community.docker.docker_network:
+    name: "{{ vault_network }}"
+    internal: true
+  register: vault_network_result
+
+# A dry run does not create the network, and the container module refuses an unknown network.
+- name: Explain why the container is not checked
+  ansible.builtin.debug:
+    msg: "Dry run on a fresh server: the network doesn't exist yet, so the container would be created."
+  when: ansible_check_mode and vault_network_result is changed  # noqa: no-handler
+
+- name: Create the Vault data volume
+  community.docker.docker_volume:
+    name: "{{ vault_volume }}"
+
+# A restart SEALS Vault. It only happens when the certificate or the configuration changed.
+- name: Run the Vault container
+  community.docker.docker_container:
+    name: "{{ vault_container }}"
+    image: "{{ vault_image }}"
+    # Skip the image's entrypoint script: it changes file owners and capabilities, which the
+    # hardened container can't do and doesn't need.
+    entrypoint: [vault]
+    command: [server, -config=/vault/config/vault.hcl]
+    user: "{{ vault_uid }}:{{ vault_gid }}"
+    env:
+      VAULT_ADDR: https://127.0.0.1:8200
+      VAULT_CACERT: /vault/tls/vault.crt
+    networks:
+      - name: "{{ vault_network }}"
+        aliases: ["{{ vault_hostname }}"]
+    comparisons:
+      networks: strict
+    mounts:
+      - type: volume
+        source: "{{ vault_volume }}"
+        target: /vault/file
+      - type: bind
+        source: "{{ vault_host_dir }}/config"
+        target: /vault/config
+        read_only: true
+      - type: bind
+        source: "{{ vault_host_dir }}/tls"
+        target: /vault/tls
+        read_only: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
+    memory: "{{ vault_memory }}"
+    restart_policy: unless-stopped
+    # Exit code 2 = sealed, so a sealed Vault shows as "unhealthy" in docker ps.
+    healthcheck:
+      test: [CMD, vault, status]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    state: started
+    restart: "{{ (vault_tls_key is changed) or (vault_tls_cert is changed) or (vault_config_file is changed) }}"
+  register: vault_container_result
+  when: not (ansible_check_mode and vault_network_result is changed)
+
+- name: Warn that Vault was restarted and is sealed
+  ansible.builtin.debug:
+    msg: >-
+      Vault was (re)started by this run. If it was already initialised it is now SEALED:
+      run scripts/vault-unseal.sh (docs/ops/vault-server.md).
+  when: vault_container_result is changed  # noqa: no-handler
+
+- name: Read the Vault container state
+  community.docker.docker_container_info:
+    name: "{{ vault_container }}"
+  register: vault_container_info
+
+- name: Remember whether Vault is running
+  ansible.builtin.set_fact:
+    vault_running: "{{ vault_container_info.exists and vault_container_info.container.State.Running }}"
+
+# vault status: 0 = unsealed, 2 = sealed (or not initialised), 1 = error (not listening yet).
+- name: Wait for Vault to answer
+  community.docker.docker_container_exec:
+    container: "{{ vault_container }}"
+    argv: [vault, status, -format=json]
+  register: vault_status_raw
+  until: vault_status_raw.rc in [0, 2]
+  retries: 15
+  delay: 2
+  changed_when: false
+  failed_when: vault_status_raw.rc not in [0, 2]
+  check_mode: false
+  when: vault_running
+
+- name: Remember Vault's state
+  ansible.builtin.set_fact:
+    vault_status: "{{ vault_status_raw.stdout | from_json }}"
+  when: vault_running
+
+- name: Show Vault's state
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Vault is not running yet (dry run on a fresh server): nothing more to check.' if not vault_running
+         else 'Vault initialised=' ~ vault_status.initialized ~ ', sealed=' ~ vault_status.sealed }}

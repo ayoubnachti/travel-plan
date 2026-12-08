@@ -37,6 +37,8 @@ No secret may be in the repo. A fresh clone must still start with one command.
 
 **The deploy user** can create the login ids that services need. It cannot read the services' secrets.
 
+**Amended in TP-24 (2026-12-08), simpler for the deadline:** `file` storage on a Docker volume; one self-signed certificate made by Ansible instead of an internal CA, no rotation; the key is split into **3 parts, any 2** open Vault (not 5/3), all held by Ayoub; the root token is kept offline, not revoked; AppRole lifetimes as in dev. Details and known limits: `docs/ops/vault-server.md`.
+
 **Locally**, `scripts/dev-up.sh` starts Vault in dev mode and fills it with fake values. No real secret is needed to run the project.
 
 **In the repo:** `.env` is git-ignored. `.env.example` has placeholders only.
