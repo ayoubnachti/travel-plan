@@ -82,9 +82,22 @@ exit
 Two runs of `site.yml`, one after the other:
 
 ```
-run 1: (to fill in) failed=0
-run 2: (to fill in) changed=0
+run 1 (2026-12-08, init + seed):              ok=55 changed=15 unreachable=0 failed=0 skipped=3
+run 2 (2026-12-08, with VAULT_TOKEN, re-run): ok=42 changed=0  unreachable=0 failed=0 skipped=16
 ```
+
+Least-privilege lines from run 2:
+
+```
+user: own secret/user/db read ok | secret/travel/db denied
+travel: own secret/travel/db read ok | secret/booking/db denied
+booking: own secret/booking/db read ok | secret/payment/db denied
+payment: own secret/payment/db read ok | secret/user/db denied
+```
+
+Unseal tested the same day: `docker restart travel-plan-vault` → `Sealed true` →
+`scripts/vault-unseal.sh` with 2 keys → `Vault is unsealed.` No other container restarted
+(buy-01, Jenkins, SonarQube and Caddy uptimes unchanged).
 
 The role ends with a least-privilege check: each service logs in with a one-use secret_id, reads its
 own `secret/<service>/db`, and gets "permission denied" on the next service's path.
@@ -93,7 +106,8 @@ own `secret/<service>/db`, and gets "permission denied" on the next service's pa
 
 - **No memory locking** (`disable_mlock = true`). Locking memory needs the `IPC_LOCK` capability, and
   the container drops all of them. Vault's docs ask for an explicit value. Risk: secrets in Vault's
-  memory could be written to swap. Check: `swapon --show` on the server.
+  memory could be written to swap. The server has swap (`/swapfile`, 4 GiB, checked 2026-12-08), so
+  this risk is real and accepted for now: only root can read the swap file.
 - **The image's entrypoint script is skipped** (`entrypoint: vault`). It changes file owners and
   capabilities, which a hardened container can't do. The volume already belongs to the vault user.
 
@@ -108,6 +122,7 @@ own `secret/<service>/db`, and gets "permission denied" on the next service's pa
 - All 3 key parts are held by one person. Losing 2 of them means losing every secret.
 - No Vault audit log and no backup of the Vault volume yet.
 - The TLS key file belongs to uid 100 on the host too (the container's vault user).
+- Memory locking is off and the server has swap (see Exceptions).
 
 ## Explain it in the audit
 
