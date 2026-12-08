@@ -76,6 +76,11 @@ cd backend/<service> && ./mvnw test
 ```
 Tests never register with or fetch from Eureka, so no running stack is needed.
 
+### Java formatting
+Before pushing Java changes, run `./mvnw spotless:apply` from each changed
+`backend/<service>` directory. CI runs `spotless:check` during `mvn verify`
+and fails if formatting is incorrect.
+
 Known log warnings and why they're accepted: [docs/ops/known-warnings.md](docs/ops/known-warnings.md).
 
 ### Server setup (Ansible)
@@ -95,5 +100,5 @@ the server's Tailscale network. How it works, how to run it and how to explain i
 
 ## Team
 
+- Youssef Jaouhar ([@Jaouhar-Yossef](https://github.com/Jaouhar-Yossef))
 - Ayoub Nachti ([@ayoubnachti](https://github.com/ayoubnachti))
-- Youssef

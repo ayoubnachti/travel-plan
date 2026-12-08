@@ -8,7 +8,7 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 2
 
-# Java: 4 spaces until TP-10 picks the Spotless formatter (google-java-format would mean 2)
+# Java: 4 spaces, matching the Eclipse JDT formatter configured by Spotless
 [*.java]
 indent_size = 4
 
