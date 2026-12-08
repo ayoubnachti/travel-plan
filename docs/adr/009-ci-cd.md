@@ -44,7 +44,7 @@ New code needs at least 80% test coverage.
 
 **Every night**, Jenkins runs a full analysis of all modules.
 
-**SonarQube stays on 26.5** with the community branch plugin. PR analysis needs this plugin, and no plugin release supports 26.11 yet. Version 26.5 trusts some compromised root certificates (eMudhra). We remove them with a small derived image in TP-9.
+**SonarQube stays on 26.5** with the community branch plugin. PR analysis needs this plugin, and no plugin release supports 26.11 yet. The image's Temurin 25.0.3 JVM truststore includes the compromised emSign ECC Root CA - G3 certificate. TP-9 removes that certificate in a derived image built from the pinned upstream image digest. AAA Certificate Services is already absent from the base image; the Dockerfile verifies both fingerprints are absent and retains the other emSign roots.
 
 **Jenkins agents:** we decide on 4 December 2026, after measuring memory on the server.
 
