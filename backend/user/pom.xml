@@ -114,6 +114,28 @@
 					<argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Xshare:off</argLine>
 				</configuration>
 			</plugin>
+		<plugin>
+		    <groupId>com.diffplug.spotless</groupId>
+		    <artifactId>spotless-maven-plugin</artifactId>
+		    <version>3.12.0</version>
+		    <configuration>
+		        <java>
+		            <eclipse>
+		                <version>4.41</version>
+		                <file>${project.basedir}/../eclipse-formatter.xml</file>
+		            </eclipse>
+		        </java>
+		    </configuration>
+		    <executions>
+		        <execution>
+		            <id>spotless-check</id>
+		            <phase>verify</phase>
+		            <goals>
+		                <goal>check</goal>
+		            </goals>
+		        </execution>
+		    </executions>
+		</plugin>
 		</plugins>
 	</build>
 
