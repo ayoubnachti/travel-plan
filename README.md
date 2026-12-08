@@ -18,6 +18,8 @@ Infrastructure and admin dashboard for a Travel Management System: Spring Boot m
 | `docs/` | Architecture, ADRs (`docs/adr/`), runbooks |
 | `scripts/` | Developer and ops scripts |
 
+Frontend setup and commands: [Frontend README](frontend/README.md).
+
 ## Getting started
 
 ### Prerequisites

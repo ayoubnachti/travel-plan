@@ -1,6 +1,10 @@
 pipeline {
     agent { label 'backend' }
 
+    tools {
+        jdk 'jdk25'
+    }
+
     options {
         skipDefaultCheckout(true)
         timestamps()
@@ -17,7 +21,7 @@ pipeline {
 
         stage('Secret Scan') {
             steps {
-                sh '''
+                sh '''#!/usr/bin/env bash
                     set -euo pipefail
 
                     if [ -n "$CHANGE_TARGET" ]; then
@@ -131,12 +135,6 @@ pipeline {
         }
 
         stage('Backend Build and Test') {
-            agent {
-                label 'backend'
-            }
-            tools {
-                jdk 'jdk25'
-            }
             when {
                 expression {
                     return !!env.CHANGED_MODULES?.trim()
@@ -184,12 +182,6 @@ pipeline {
         }
 
         stage('SonarQube Analysis and Quality Gate') {
-            agent {
-                label 'backend'
-            }
-            tools {
-                jdk 'jdk25'
-            }
             when {
                 expression {
                     return !!env.CHANGED_MODULES?.trim()
@@ -247,6 +239,7 @@ pipeline {
                 label 'frontend'
             }
             when {
+                beforeAgent true
                 expression {
                     return env.FRONTEND_CHANGED == 'true'
                 }
@@ -255,7 +248,7 @@ pipeline {
                 checkout scm
 
                 dir('frontend') {
-                    sh '''
+                    sh '''#!/usr/bin/env bash
                         set -euo pipefail
 
                         echo "Node.js: $(node --version)"
@@ -275,7 +268,7 @@ pipeline {
                         credentialsId: 'sonar-travel-plan'
                     ) {
                         dir('frontend') {
-                            sh '''
+                            sh '''#!/usr/bin/env bash
                                 set -euo pipefail
 
                                 PR_ARGS=""
@@ -288,12 +281,14 @@ pipeline {
                                     "
                                 fi
 
-                                npx --yes @sonar/scan \
+                                SONAR_SCANNER_SKIP_JRE_PROVISIONING=true \
+                                npx --yes @sonar/scan@5.1.0 \
                                   -Dsonar.projectKey=travel-plan-web \
                                   -Dsonar.sources=src \
                                   -Dsonar.tests=src \
                                   -Dsonar.test.inclusions="**/*.spec.ts" \
                                   -Dsonar.exclusions="**/*.spec.ts" \
+                                  -Dsonar.javascript.lcov.reportPaths=coverage/admin-dashboard/lcov.info \
                                   $PR_ARGS
                             '''
                         }
