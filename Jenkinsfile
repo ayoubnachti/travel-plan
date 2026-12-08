@@ -1,10 +1,6 @@
 pipeline {
     agent { label 'backend' }
 
-    tools {
-        jdk 'jdk25'
-    }
-
     options {
         skipDefaultCheckout(true)
         timestamps()
@@ -22,6 +18,8 @@ pipeline {
         stage('Secret Scan') {
             steps {
                 sh '''
+                    set -euo pipefail
+
                     if [ -n "$CHANGE_TARGET" ]; then
                         git fetch --no-tags origin \
                           "+refs/heads/${CHANGE_TARGET}:refs/remotes/origin/${CHANGE_TARGET}"
@@ -104,6 +102,11 @@ pipeline {
                             file.startsWith('backend/Dockerfile')
                         }
 
+                        def frontendChanged = changedFiles.any { file ->
+                            file.startsWith('frontend/') ||
+                            file == 'Jenkinsfile'
+                        }
+
                         def changedModules = sharedChanged
                             ? allModules
                             : allModules.findAll { module ->
@@ -113,17 +116,27 @@ pipeline {
                             }
 
                         env.CHANGED_MODULES = changedModules.join(',')
+                        env.FRONTEND_CHANGED = frontendChanged.toString()
 
                         echo "Changed backend modules: ${env.CHANGED_MODULES ?: 'none'}"
+                        echo "Frontend changed: ${env.FRONTEND_CHANGED}"
                     } else {
                         env.CHANGED_MODULES = allModules.join(',')
-                        echo 'Non-PR build: checking all backend modules.'
+                        env.FRONTEND_CHANGED = 'true'
+
+                        echo 'Non-PR build: checking all backend and frontend modules.'
                     }
                 }
             }
         }
 
         stage('Backend Build and Test') {
+            agent {
+                label 'backend'
+            }
+            tools {
+                jdk 'jdk25'
+            }
             when {
                 expression {
                     return !!env.CHANGED_MODULES?.trim()
@@ -171,6 +184,12 @@ pipeline {
         }
 
         stage('SonarQube Analysis and Quality Gate') {
+            agent {
+                label 'backend'
+            }
+            tools {
+                jdk 'jdk25'
+            }
             when {
                 expression {
                     return !!env.CHANGED_MODULES?.trim()
@@ -218,6 +237,72 @@ pipeline {
                         timeout(time: 10, unit: 'MINUTES') {
                             waitForQualityGate(abortPipeline: true)
                         }
+                    }
+                }
+            }
+        }
+
+        stage('Frontend CI') {
+            agent {
+                label 'frontend'
+            }
+            when {
+                expression {
+                    return env.FRONTEND_CHANGED == 'true'
+                }
+            }
+            steps {
+                checkout scm
+
+                dir('frontend') {
+                    sh '''
+                        set -euo pipefail
+
+                        echo "Node.js: $(node --version)"
+                        echo "npm: $(npm --version)"
+
+                        npm ci
+                        npm run lint
+                        npm run format:check
+                        npm test -- --watch=false
+                        npm run build
+                    '''
+                }
+
+                script {
+                    withSonarQubeEnv(
+                        installationName: 'sonarqube',
+                        credentialsId: 'sonar-travel-plan'
+                    ) {
+                        dir('frontend') {
+                            sh '''
+                                set -euo pipefail
+
+                                PR_ARGS=""
+
+                                if [ -n "$CHANGE_ID" ]; then
+                                    PR_ARGS="
+                                      -Dsonar.pullrequest.key=$CHANGE_ID
+                                      -Dsonar.pullrequest.branch=$CHANGE_BRANCH
+                                      -Dsonar.pullrequest.base=$CHANGE_TARGET
+                                    "
+                                fi
+
+                                npx --yes @sonar/scan \
+                                  -Dsonar.projectKey=travel-plan-web \
+                                  -Dsonar.sources=src \
+                                  -Dsonar.tests=src \
+                                  -Dsonar.test.inclusions="**/*.spec.ts" \
+                                  -Dsonar.exclusions="**/*.spec.ts" \
+                                  $PR_ARGS
+                            '''
+                        }
+                    }
+
+                    echo 'Waiting for Frontend Quality Gate'
+
+                    timeout(time: 10, unit: 'MINUTES') {
+                        waitForQualityGate(abortPipeline: true)
                     }
                 }
             }
