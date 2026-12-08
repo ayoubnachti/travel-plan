@@ -44,6 +44,62 @@ The config will move into this repo (Ansible `ci` role) in TP-29.
 
 `plugins.txt` pins the direct plugins and the security-critical dependencies. Other dependencies resolve at build time.
 
+## SonarQube truststore (TP-9)
+
+SonarQube uses the `mc1arke/sonarqube-with-community-branch-plugin` image.
+Keep version `26.5.0.122743-community`: the Community Branch Plugin is required
+for pull-request analysis.
+
+The upstream image contains the compromised **emSign ECC Root CA - G3**
+certificate in the JVM `cacerts` truststore. TP-9 builds a derived image from
+the exact upstream image digest and removes only that certificate. The
+**AAA Certificate Services** fingerprint is also checked, but that certificate
+is already absent from the upstream image. Other emSign roots must remain.
+
+Dockerfile: `infra/ci/sonarqube/Dockerfile`.
+
+Build from the Travel-Plan repository root:
+
+```bash
+docker build -f infra/ci/sonarqube/Dockerfile -t travel-plan-sonarqube:local .
+```
+
+The Dockerfile verifies during the build that:
+
+- exactly one certificate was removed;
+- the emSign ECC Root CA - G3 fingerprint is absent;
+- the AAA Certificate Services fingerprint is absent;
+- the emSign ECC Root CA - G1 fingerprint remains present.
+
+Inspect the resulting JVM truststore:
+
+```bash
+docker run --rm --entrypoint sh travel-plan-sonarqube:local -c \
+  'keytool -list -v -cacerts -storepass changeit'
+```
+
+Compare the output with the fingerprints recorded in the Dockerfile. Do not
+remove other emSign roots or modify the OS trust bundle under `/etc/ssl/certs`.
+
+For a runtime smoke test, start the derived image with a test PostgreSQL
+database and check:
+
+```bash
+curl -sS http://localhost:9000/api/system/status
+```
+
+The expected status is `UP`. Also check the SonarQube logs for
+`SonarQube is operational` and `Loaded core extensions: Community Branch Plugin`.
+The web and compute-engine `-javaagent` options for the Community Branch Plugin
+must remain configured; do not override `SONAR_WEB_JAVAADDITIONALOPTS` or
+`SONAR_CE_JAVAADDITIONALOPTS` to set a custom truststore.
+
+**Rebuild when the base image tag or digest changes.** Re-check the upstream
+truststore, update the pinned reference and certificate checks as needed, then
+repeat the build, certificate checks and runtime smoke test before rollout.
+Production backup, image swap, rollback and server verification are owned by
+the server administrator; do not perform them as part of a local build.
+
 ## Access model
 
 ### Jenkins
