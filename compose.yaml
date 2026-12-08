@@ -135,7 +135,7 @@ services:
   # Databases and users are created by scripts/postgres-provision-dev.sh (dev) / Ansible (server),
   # with passwords read from Vault. Internal "data" network only, no published port (ADR-017).
   postgres:
-    image: postgres:18.7
+    image: postgres:19.0
     restart: unless-stopped
     user: postgres
     environment:
