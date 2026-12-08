@@ -24,7 +24,7 @@ cd /home/ubuntu/mr-jenk/jenkins
 DC="docker compose -f docker-compose.yml -f docker-compose.server.yml"
 ```
 
-The config will move into this repo (Ansible `ci` role) in TP-29.
+The server Compose and Jenkins configuration remain in the `nexus` repository until TP-29, when the config will move into this repo (Ansible `ci` role).
 
 ## Versions
 
@@ -61,7 +61,7 @@ Dockerfile: `infra/ci/sonarqube/Dockerfile`.
 Build from the Travel-Plan repository root:
 
 ```bash
-docker build -f infra/ci/sonarqube/Dockerfile -t travel-plan-sonarqube:local .
+docker build -t travel-plan-sonarqube:local infra/ci/sonarqube
 ```
 
 The Dockerfile verifies during the build that:

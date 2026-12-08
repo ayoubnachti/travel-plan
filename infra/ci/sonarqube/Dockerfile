@@ -14,8 +14,14 @@ RUN set -eux; \
     after="$(keytool -list -cacerts -storepass "$password" | awk '/Your keystore contains/{print $4}')"; \
     test "$((before - after))" -eq 1; \
     remaining="$(keytool -list -v -cacerts -storepass "$password")"; \
-    ! printf '%s\n' "$remaining" | grep -F "$g3_fingerprint"; \
-    ! printf '%s\n' "$remaining" | grep -F "$aaa_fingerprint"; \
+    if printf '%s\n' "$remaining" | grep -qF "$g3_fingerprint"; then \
+        echo "ERROR: compromised emSign ECC Root CA - G3 is still present" >&2; \
+        exit 1; \
+    fi; \
+    if printf '%s\n' "$remaining" | grep -qF "$aaa_fingerprint"; then \
+        echo "ERROR: AAA Certificate Services is still present" >&2; \
+        exit 1; \
+    fi; \
     printf '%s\n' "$remaining" | grep -F "$g1_fingerprint"
 
 USER sonarqube
