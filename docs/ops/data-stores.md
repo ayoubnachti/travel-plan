@@ -118,7 +118,28 @@ built.
 
 | | Dev | Server |
 |---|---|---|
-| Ports | `127.0.0.1` via `devhost` | none; admin UIs through an SSH tunnel to the container (TP-23) |
+| Ports | `127.0.0.1` via `devhost` | none; admin UIs through an SSH tunnel to the container (see below) |
 | Admin passwords | `.env` (fake) | Vault |
 | Provisioning | `scripts/*-dev.sh` from `dev-up.sh` | Ansible (TP-23+) |
 | Backups | none | nightly `pg_dump` (TP-30) |
+
+## Admin UIs on the server (SSH tunnel)
+
+On the server no data store publishes a port. To open an admin UI (RabbitMQ, Neo4j Browser,
+Vault), tunnel from your laptop to the container's IP through Tailscale SSH.
+
+1. On the server, find the container's IP:
+   ```bash
+   docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' <container>
+   ```
+2. On your laptop (Git Bash needs `MSYS_NO_PATHCONV=1`, or it rewrites `host:port`):
+   ```bash
+   MSYS_NO_PATHCONV=1 ssh -N -L 15672:<container IP>:15672 ubuntu@oci-demo
+   ```
+3. Open `http://127.0.0.1:15672`. Stop the tunnel with Ctrl+C.
+
+This works although `data` is an internal network. Checked on the server in TP-23 (2026-12-07):
+the server has an address on the network's bridge and can reach the containers. Docker's
+`DOCKER-INTERNAL` rules only drop traffic that comes from another network or leaves to one.
+Test: `caddy:2.11.7-alpine` on a throwaway `--internal` network answered 200 from the server
+and through the tunnel from a laptop.

@@ -1,0 +1,35 @@
+---
+# Security updates install on their own every day (ADR-017). Only Ubuntu and ESM origins are
+# allowed (Ubuntu's default 50unattended-upgrades), so docker-ce / containerd.io from Docker's
+# repo are never upgraded automatically, and Docker and the containers are never restarted by it.
+- name: Install unattended-upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+
+- name: Run the update check and security upgrades daily
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    owner: root
+    group: root
+    mode: "0644"
+
+# Ubuntu's default is already "no reboot"; written down so it is visible and reviewed.
+- name: Never reboot automatically after updates
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52travel-plan-unattended-upgrades
+    content: |
+      // Managed by Ansible (Travel-Plan, common role). ADR-017.
+      Unattended-Upgrade::Automatic-Reboot "false";
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Keep the unattended-upgrades service enabled and running
+  ansible.builtin.systemd_service:
+    name: unattended-upgrades
+    enabled: true
+    state: started

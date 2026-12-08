@@ -1,0 +1,20 @@
+# Python packages for the Ansible control container (infra/ansible/image/Dockerfile).
+# Every package is pinned, including the dependencies of dependencies, so the image is the same
+# for everyone. Resolved 2026-12-07 for Python 3.14 on amd64 and arm64 (same result on both).
+# Top-level: ansible-core (ADR-006), hvac + requests (needed by community.hashi_vault; its docs
+# ask for requests >= 2.29). Everything else is pulled in by those three.
+ansible-core==2.22.1
+hvac==2.4.0
+requests==2.34.2
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+cryptography==51.0.1
+idna==3.21
+jinja2==3.1.6
+markupsafe==3.0.4
+packaging==26.4
+pycparser==3.12
+pyyaml==6.0.4
+resolvelib==1.2.1
+urllib3==2.8.0

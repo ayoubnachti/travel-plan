@@ -78,6 +78,15 @@ Tests never register with or fetch from Eureka, so no running stack is needed.
 
 Known log warnings and why they're accepted: [docs/ops/known-warnings.md](docs/ops/known-warnings.md).
 
+### Server setup (Ansible)
+```bash
+scripts/ansible.sh ansible-playbook site.yml --check --diff   # dry run
+scripts/ansible.sh ansible-playbook site.yml --diff           # real run
+```
+Ansible runs in a pinned container, so it works from Windows too. Needs Docker and access to
+the server's Tailscale network. How it works, how to run it and how to explain it:
+[docs/ops/ansible.md](docs/ops/ansible.md).
+
 ## Contributing
 
 - All work is tracked as issues `TP-<n>` (issue `#n` = `TP-n`).

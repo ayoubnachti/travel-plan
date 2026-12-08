@@ -1,0 +1,23 @@
+---
+# Sets up the whole server. Roles are added ticket by ticket:
+#   TP-23 common, docker -> TP-24 vault -> TP-26 caddy -> TP-25 app (deploy.yml)
+# Always dry-run first:  scripts/ansible.sh ansible-playbook site.yml --check --diff
+- name: Configure the OCI server
+  hosts: oci
+  become: true
+
+  pre_tasks:
+    - name: Stop if this is not the server we expect
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['distribution_version'] is version('26.04', '>=')
+          - ansible_facts['architecture'] == 'aarch64'
+        fail_msg: >-
+          Expected Ubuntu 26.04+ on aarch64, got {{ ansible_facts['distribution'] }}
+          {{ ansible_facts['distribution_version'] }} on {{ ansible_facts['architecture'] }}.
+        quiet: true
+
+  roles:
+    - common
+    - docker

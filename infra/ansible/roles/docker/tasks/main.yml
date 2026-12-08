@@ -1,0 +1,33 @@
+---
+- name: Read the installed packages
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Stop if Docker is not installed as expected
+  ansible.builtin.assert:
+    that: item in ansible_facts.packages
+    fail_msg: "{{ item }} is not installed. This role does not install Docker; install it by hand first."
+    quiet: true
+  loop: "{{ docker_required_packages }}"
+
+# "started" only starts a stopped service; it never restarts a running one.
+- name: Keep containerd and Docker enabled at boot and running
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - containerd
+    - docker
+
+- name: Read the docker group
+  ansible.builtin.getent:
+    database: group
+    key: docker
+
+- name: Stop if a forbidden user is in the docker group (ADR-017)
+  ansible.builtin.assert:
+    that: item not in (ansible_facts.getent_group.docker[2] | split(','))
+    fail_msg: "{{ item }} is in the docker group (root-equivalent). ADR-017: it uses sudo instead."
+    quiet: true
+  loop: "{{ docker_group_forbidden_members }}"

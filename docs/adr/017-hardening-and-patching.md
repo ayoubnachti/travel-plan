@@ -1,6 +1,6 @@
 # ADR-017: Hardening and patching
 
-- **Status:** Accepted (amended 2026-12-06 in TP-27: RabbitMQ on `data`, `obs` members, dev-only `devhost`)
+- **Status:** Accepted (amended 2026-12-06 in TP-27: RabbitMQ on `data`, `obs` members, dev-only `devhost`; amended 2026-12-07 in TP-23: server access, `deploy` user, port 22 closed, tunnel checked)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -31,9 +31,34 @@ RabbitMQ is on `data`, not `app` (changed in TP-27). It needs no internet, and o
 
 **Local development is the one exception.** Docker cannot forward a published port into a container whose only network is internal. So `compose.dev.yaml` adds a normal network, `devhost`, to the data stores that publish a `127.0.0.1` port (Vault, PostgreSQL, Neo4j, the RabbitMQ UI). This file is never used on the server.
 
-On the server, admin UIs are reached through an SSH tunnel to the container. Docker's docs say the host can still reach container IPs on an internal network. We check this on the server in TP-23.
+On the server, admin UIs are reached through an SSH tunnel to the container. **Checked on the server in TP-23:** the server itself can reach a container on an internal network (it has an address on that network's bridge). Docker's `DOCKER-INTERNAL` rules only block traffic that comes from another network or goes out to one. A tunnel from a laptop to the container worked. How to: `docs/ops/data-stores.md`.
 
-**Only Caddy publishes ports** (80 and 443). Docker skips the `ufw` firewall for published ports, so the safe rule is to publish nothing else. The cloud firewall (OCI security list) only allows 22, 80 and 443.
+**Only Caddy publishes ports** (80 and 443). Docker skips the `ufw` firewall for published ports, so the safe rule is to publish nothing else. From the internet, port 22 does not answer (checked 2026-12-07): people reach the server only through Tailscale. TP-37 confirms the open ports with `nmap` and the OCI security list.
+
+### Server access
+
+**People log in through Tailscale SSH only.** The Tailscale policy for the server:
+
+- only Ayoub's own devices (`autogroup:self`);
+- only non-root users (`autogroup:nonroot`; `root` removed in TP-23);
+- "check" mode: Tailscale asks you to sign in again in a browser every 12 hours.
+
+Youssef has no account on the server (ADR-010). His work goes through GitHub, Jenkins and SonarQube.
+
+**The normal SSH server (sshd) is only for `deploy`.** Jenkins uses it in TP-25. Our settings are in `/etc/ssh/sshd_config.d/10-travel-plan.conf`. sshd keeps the first value it reads, and this file is read first, so it wins:
+
+- `AllowUsers deploy`: nobody else, not even `ubuntu`;
+- `PermitRootLogin no`;
+- keys only: no passwords, no keyboard-interactive;
+- `MaxAuthTries 3`.
+
+**The `deploy` user:** one SSH key, a locked password, and sudo without a password. It is **not** in the `docker` group.
+
+- Ansible needs full sudo. It runs its own generated code through `sudo`, so a sudo rule limited to a few commands doesn't work with it.
+- The `docker` group gives root power too. With sudo already there, it adds nothing.
+- So `deploy` is as powerful as root. We say so openly. We protect who can become `deploy`: one key, kept only in Jenkins, and an sshd that the internet can't reach.
+
+The `ubuntu` admin account keeps its sudo. It logs in through Tailscale only. An old key (`audit-key`) was removed from it in TP-23.
 
 ### Containers
 
@@ -50,7 +75,7 @@ On the server, admin UIs are reached through an SSH tunnel to the container. Doc
 ### Patching
 
 - **Dependabot** opens PRs for Maven, npm and Docker image updates. They go through the normal CI and review.
-- **unattended-upgrades** installs Ubuntu security updates on the server.
+- **unattended-upgrades** installs Ubuntu security updates on the server every day. It only takes updates from Ubuntu's own archives. Docker comes from Docker's own archive, so it is never upgraded by itself, and the containers are never restarted by an update. Automatic reboot is off (written down in `/etc/apt/apt.conf.d/52travel-plan-unattended-upgrades`). `needrestart` is not installed, so updates don't restart services either. Docker upgrades are done by hand, in a planned window.
 - All versions are pinned (ADR-006), so updates only come through these PRs.
 
 ### Secrets in git
@@ -63,10 +88,15 @@ On the server, admin UIs are reached through an SSH tunnel to the container. Doc
 - **Relying on `ufw` alone.** Docker bypasses it for published ports.
 - **One flat network for everything.** A compromised gateway could then reach the databases directly.
 - **Floating tags (`latest`, `postgres:18`).** Images would change without a PR or a review.
+- **A limited sudo rule for `deploy`.** Ansible can't work with it (see Server access).
+- **`deploy` in the `docker` group.** Root power without sudo's log, and nothing gained.
+- **`ubuntu` allowed in sshd as a spare way in.** The port is closed to the internet anyway. One less way in to protect.
 
 ## Consequences
 
-- From the internet, only ports 22, 80 and 443 answer. We can show this with `nmap`.
+- From the internet, only ports 80 and 443 answer. We can show this with `nmap` (TP-37).
+- If Tailscale stops working on the server, nobody can SSH in. The way back is the OCI Console (not tested yet).
+- The `deploy` key is as powerful as root. It must stay in Jenkins credentials only (TP-25).
 - Databases cannot be reached from outside, or even from the gateway.
 - Some third-party images cannot follow every rule. Their exceptions are written down, so `docker inspect` matches what we claim.
 - Dependabot PRs need regular review, or they pile up.

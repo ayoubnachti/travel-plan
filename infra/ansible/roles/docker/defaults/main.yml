@@ -1,0 +1,14 @@
+---
+# docker role: Docker is already installed on the server (Docker's apt repo, docker.list).
+# This role checks it and keeps it running. It never installs, upgrades or restarts Docker:
+# a restart would restart buy-01, Jenkins and SonarQube too.
+
+docker_required_packages:
+  - docker-ce
+  - containerd.io
+  - docker-compose-plugin
+
+# Users that must NOT be in the docker group (ADR-017): membership is root-equivalent,
+# and deploy already uses sudo (become) for Docker tasks.
+docker_group_forbidden_members:
+  - "{{ common_deploy_user | default('deploy') }}"

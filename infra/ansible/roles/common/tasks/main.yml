@@ -1,0 +1,16 @@
+---
+- name: Check the role input
+  ansible.builtin.assert:
+    that:
+      - common_deploy_public_key is match('^ssh-ed25519 ')
+    fail_msg: "common_deploy_public_key must be an ssh-ed25519 public key"
+    quiet: true
+
+- name: Deploy user
+  ansible.builtin.import_tasks: deploy-user.yml
+
+- name: SSH hardening
+  ansible.builtin.import_tasks: ssh.yml
+
+- name: Automatic security updates
+  ansible.builtin.import_tasks: updates.yml

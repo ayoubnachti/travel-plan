@@ -1,0 +1,13 @@
+---
+# Our settings go in a drop-in read before the others: sshd keeps the FIRST value it reads
+# for each keyword, and sshd_config includes sshd_config.d/*.conf in name order.
+# "sshd -t -f" checks the new file before it replaces the old one.
+- name: Write the sshd hardening drop-in
+  ansible.builtin.template:
+    src: sshd-travel-plan.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-travel-plan.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: sshd config changed

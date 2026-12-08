@@ -1,0 +1,13 @@
+---
+# Ansible collections baked into the control container. Exact versions, checked on Galaxy 2026-12-07.
+# community.library_inventory_filtering_v1 is a dependency of community.docker (>=1.0.0);
+# it is listed so its version is pinned too.
+collections:
+  - name: community.docker
+    version: "5.4.1"
+  - name: community.library_inventory_filtering_v1
+    version: "1.1.5"
+  - name: community.hashi_vault
+    version: "7.1.0"
+  - name: ansible.posix
+    version: "2.2.2"

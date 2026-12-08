@@ -1,0 +1,14 @@
+---
+# Both run once at the end of the play, only if the sshd drop-in changed, in this order:
+# check the whole config, then reload. sshd re-reads its config; already open sessions keep
+# running (each session is its own process). Tailscale SSH sessions don't use sshd at all.
+- name: Check the full sshd config
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+  listen: sshd config changed
+
+- name: Reload sshd
+  ansible.builtin.systemd_service:
+    name: ssh
+    state: reloaded
+  listen: sshd config changed
