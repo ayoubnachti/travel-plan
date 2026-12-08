@@ -3,7 +3,7 @@
 #   docker build -f backend/Dockerfile -t travelplan/<service>:dev backend/<service>
 
 # ---- build: compile and package with the service's own Maven wrapper ----
-FROM eclipse-temurin:25.0.5.1_2-jdk-noble AS build
+FROM eclipse-temurin:26.0.2.1_1-jdk-noble AS build
 WORKDIR /src
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/root/.m2 sh ./mvnw -B -q package -DskipTests \
   && java -Djarmode=tools -jar application.jar extract --layers --destination extracted
 
 # ---- runtime: JRE only, non-root, layered for cache-friendly pulls ----
-FROM eclipse-temurin:25.0.5.1_2-jre-noble
+FROM eclipse-temurin:26.0.2.1_1-jre-noble
 RUN groupadd --system --gid 10001 app \
   && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /application
