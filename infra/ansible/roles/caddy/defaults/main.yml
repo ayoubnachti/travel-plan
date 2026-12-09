@@ -1,0 +1,36 @@
+---
+# caddy role (TP-26): our site file for the shared Caddy on the server.
+# Caddy itself (container, image, certificates in /data, the main Caddyfile, other sites)
+# is shared host infrastructure and is NOT managed here. Runbook: docs/ops/caddy.md
+
+# The shared Caddy container and the host folder bind-mounted to /etc/caddy.
+caddy_container: caddy
+caddy_host_dir: /home/ubuntu/infra/caddy
+caddy_container_dir: /etc/caddy
+# The main Caddyfile imports every *.caddy file in this folder (one-time manual step, runbook).
+caddy_import_line: import sites/*.caddy
+caddy_sites_subdir: sites
+caddy_site_file: travel-plan.caddy
+# Same owner as the files already in the host folder.
+caddy_file_owner: "1001"
+caddy_file_group: "1001"
+
+# Network shared by Caddy and the gateway replicas (ADR-017 "edge"). Created here;
+# the app Compose file (TP-25) joins it as external.
+caddy_edge_network: travel-plan-edge
+
+caddy_domain: travel.ayoubnachti.dev
+# Pinned issuer: Let's Encrypt production, so Caddy never falls back to another CA (ADR-016).
+caddy_acme_dir: https://acme-v02.api.letsencrypt.org/directory
+caddy_hsts_max_age: 31536000   # 1 year, no preload
+
+# Gateway replicas behind Caddy (ADR-003). Container names follow Compose's
+# <project>-<service>-<n> pattern; TP-25 must use the same project name and replica count.
+caddy_gateway_replicas: 2
+caddy_gateway_container_prefix: travel-plan-gateway
+caddy_gateway_port: 8080
+caddy_gateway_upstreams: >-
+  {{ range(1, caddy_gateway_replicas | int + 1)
+     | map('string')
+     | map('regex_replace', '^(.*)$', caddy_gateway_container_prefix ~ '-\1:' ~ caddy_gateway_port)
+     | list }}

@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+# Travel-Plan site for the shared Caddy (TP-26, docs/ops/caddy.md).
+# Imported by the main Caddyfile with "{{ caddy_import_line }}".
+
+{{ caddy_domain }} {
+	# Certificate from Let's Encrypt only (ADR-016). HTTP -> HTTPS is Caddy's default.
+	tls {
+		issuer acme {
+			dir {{ caddy_acme_dir }}
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age={{ caddy_hsts_max_age }}"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# Two gateways (ADR-003). A failed connection is retried on the other replica for up to 5 s,
+	# and a replica that fails is skipped for 30 s (passive health check).
+	reverse_proxy {{ caddy_gateway_upstreams | join(' ') }} {
+		lb_policy round_robin
+		lb_try_duration 5s
+		fail_duration 30s
+	}
+}

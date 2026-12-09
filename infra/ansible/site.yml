@@ -23,3 +23,6 @@
     - docker
     - role: vault
       tags: [vault]
+    # Only our site file for the shared Caddy, never the Caddy container (docs/ops/caddy.md).
+    - role: caddy
+      tags: [caddy]
