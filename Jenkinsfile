@@ -24,7 +24,8 @@ pipeline {
                 sh '''#!/usr/bin/env bash
                     set -euo pipefail
 
-                    if [ -n "$CHANGE_TARGET" ]; then
+                    # Branch builds (main) have no CHANGE_TARGET: with set -u it must have a default.
+                    if [ -n "${CHANGE_TARGET:-}" ]; then
                         git fetch --no-tags origin \
                           "+refs/heads/${CHANGE_TARGET}:refs/remotes/origin/${CHANGE_TARGET}"
                         RANGE="origin/${CHANGE_TARGET}..HEAD"
@@ -273,7 +274,8 @@ pipeline {
 
                                 PR_ARGS=""
 
-                                if [ -n "$CHANGE_ID" ]; then
+                                # Branch builds (main) have no CHANGE_ID: with set -u it must have a default.
+                                if [ -n "${CHANGE_ID:-}" ]; then
                                     PR_ARGS="
                                       -Dsonar.pullrequest.key=$CHANGE_ID
                                       -Dsonar.pullrequest.branch=$CHANGE_BRANCH

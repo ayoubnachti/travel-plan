@@ -93,6 +93,8 @@ scripts/ansible.sh ansible-playbook site.yml --diff           # real run
 Ansible runs in a pinned container, so it works from Windows too. Needs Docker and access to
 the server's Tailscale network. How it works, how to run it and how to explain it:
 [docs/ops/ansible.md](docs/ops/ansible.md).
+Caddy, the HTTPS entry point (shared with other apps on the server; we own only our site file):
+[docs/ops/caddy.md](docs/ops/caddy.md).
 
 ## Contributing
 

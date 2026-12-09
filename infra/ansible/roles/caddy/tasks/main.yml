@@ -1,0 +1,107 @@
+---
+# caddy role (TP-26): write our site file for the shared Caddy, check it, reload Caddy.
+# Never restarts or recreates the Caddy container: a reload keeps every other site up.
+# Runbook: docs/ops/caddy.md
+
+- name: Create the edge network (Caddy, gateway, Grafana)
+  community.docker.docker_network:
+    name: "{{ caddy_edge_network }}"
+    internal: false
+
+- name: Read the main Caddyfile
+  ansible.builtin.slurp:
+    src: "{{ caddy_host_dir }}/Caddyfile"
+  register: caddy_main_file
+
+- name: Check the sites folder
+  ansible.builtin.stat:
+    path: "{{ caddy_host_dir }}/{{ caddy_sites_subdir }}"
+  register: caddy_sites_dir
+
+# Without the import line our file would be written but never loaded. Both are one-time
+# manual steps on the shared Caddy (docs/ops/caddy.md, "Host setup").
+- name: Stop if the shared Caddy is not set up to import our file
+  ansible.builtin.assert:
+    that:
+      - caddy_sites_dir.stat.isdir | default(false)
+      - caddy_import_line in (caddy_main_file.content | b64decode)
+    fail_msg: >-
+      {{ caddy_host_dir }}/Caddyfile must contain "{{ caddy_import_line }}" and the folder
+      {{ caddy_host_dir }}/{{ caddy_sites_subdir }} must exist. See docs/ops/caddy.md, "Host setup".
+    quiet: true
+
+- name: Write the Travel-Plan site file
+  ansible.builtin.template:
+    src: travel-plan.caddy.j2
+    dest: "{{ caddy_host_dir }}/{{ caddy_sites_subdir }}/{{ caddy_site_file }}"
+    owner: "{{ caddy_file_owner }}"
+    group: "{{ caddy_file_group }}"
+    mode: "0644"
+    backup: true
+  register: caddy_site
+
+# Only when the file changed: validate the whole config (all sites), then reload.
+# If validation fails, put the previous file back so the next reload can't break other sites.
+- name: Check and load the new site file
+  when: caddy_site is changed and not ansible_check_mode
+  block:
+    - name: Validate the whole Caddy config
+      community.docker.docker_container_exec:
+        container: "{{ caddy_container }}"
+        chdir: "{{ caddy_container_dir }}"
+        argv: [caddy, validate, --config, "{{ caddy_container_dir }}/Caddyfile", --adapter, caddyfile]
+      register: caddy_validate
+      changed_when: false
+      failed_when: caddy_validate.rc != 0
+
+    - name: Reload Caddy (no restart)
+      community.docker.docker_container_exec:
+        container: "{{ caddy_container }}"
+        chdir: "{{ caddy_container_dir }}"
+        argv: [caddy, reload, --config, "{{ caddy_container_dir }}/Caddyfile", --adapter, caddyfile]
+      register: caddy_reload
+      changed_when: true
+      failed_when: caddy_reload.rc != 0
+
+    - name: Remove the backup of the previous site file
+      ansible.builtin.file:
+        path: "{{ caddy_site.backup_file }}"
+        state: absent
+      when: caddy_site.backup_file is defined
+
+  rescue:
+    - name: Put the previous site file back
+      ansible.builtin.copy:
+        src: "{{ caddy_site.backup_file }}"
+        dest: "{{ caddy_site.dest }}"
+        remote_src: true
+        mode: preserve
+      when: caddy_site.backup_file is defined
+
+    - name: Remove the new site file (there was no previous one)
+      ansible.builtin.file:
+        path: "{{ caddy_site.dest }}"
+        state: absent
+      when: caddy_site.backup_file is not defined
+
+    - name: Stop with Caddy's error
+      ansible.builtin.fail:
+        msg: >-
+          Caddy rejected the new site file, the previous one was put back and Caddy was not reloaded.
+          {{ (caddy_validate.stderr | default('') or caddy_reload.stderr | default('')) | trim }}
+
+# Caddy joins the edge network by hand (shared container, runbook). Warn, don't fail:
+# until then travel.* answers 502, but the certificate is still issued.
+- name: Read the Caddy container's networks
+  community.docker.docker_container_info:
+    name: "{{ caddy_container }}"
+  register: caddy_info
+
+- name: Warn if Caddy is not on the edge network
+  ansible.builtin.debug:
+    msg: >-
+      Caddy is not on {{ caddy_edge_network }} yet: it can't reach the gateway.
+      Run the "Join the edge network" step in docs/ops/caddy.md.
+  when: >-
+    caddy_info.exists and
+    caddy_edge_network not in (caddy_info.container.NetworkSettings.Networks | default({}))
