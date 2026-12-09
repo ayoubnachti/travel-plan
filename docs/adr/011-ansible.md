@@ -1,6 +1,6 @@
 # ADR-011: Ansible
 
-- **Status:** Accepted (amended 2026-12-07 in TP-23: how Ansible connects, what `common` and `docker` do)
+- **Status:** Accepted (amended 2026-12-07 in TP-23: how Ansible connects, what `common` and `docker` do; amended 2026-12-09 in TP-26: scope of `caddy`)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -35,7 +35,7 @@ We work on Windows. Ansible does not run on Windows as a control node.
 |---|---|
 | `common` | `deploy` user, SSH hardening, automatic security updates (TP-23) |
 | `docker` | Checks Docker and keeps it running. Never installs, upgrades or restarts it, because that would restart every container (TP-23) |
-| `caddy` | Reverse proxy and TLS |
+| `caddy` | Our site file for the shared Caddy: Let's Encrypt issuer, HTTPS headers, gateway upstreams. Validates, then reloads Caddy without a restart (TP-26) |
 | `vault` | Vault server and its config |
 | `app` | Our services, with their Compose files and replica counts |
 | `ci` | Jenkins and SonarQube config (ADR-010) |
@@ -65,3 +65,5 @@ We work on Windows. Ansible does not run on Windows as a control node.
 - The playbooks must be written so a re-run changes nothing. We test this before the audit. First proof: TP-23, `changed=0` on the second run (`docs/ops/ansible.md`).
 - Every few hours, a laptop run needs a fresh Tailscale check: `ssh deploy@oci-demo true` first.
 - How to run it and how to explain it: `docs/ops/ansible.md`.
+
+**Amended in TP-26 (2026-12-09): Caddy is shared host infrastructure.** The Caddy container on the server also serves buy-01, Jenkins and SonarQube, and is run by a separate Compose project (`/home/ubuntu/infra`). Travel-Plan's `caddy` role does not manage the container, its image, its certificates or the main Caddyfile. It writes only our site file, imported by the main Caddyfile, and reloads Caddy. A Travel-Plan run can't restart Caddy or change another site. The one-time host steps (import line, edge network, image pin) are manual and written down in `docs/ops/caddy.md`.

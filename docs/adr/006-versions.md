@@ -40,7 +40,7 @@ Boot 4.2 behind Caddy: `server.forward-headers-strategy` is deprecated in favour
 | Neo4j | `neo4j:2026.10.2-community` | Neo4j Operations Manual, Docker intro (current default) | Debian trixie base, community edition |
 | RabbitMQ | `rabbitmq:4.4.1-management` | rabbitmq.com release information (4.4.1, 2026-11-16) | Community support to 2027-07-31; management UI on internal network only |
 | Vault | `hashicorp/vault:2.2.2` | developer.hashicorp.com Vault 2.x release notes (2026-11-11) | ≥ 2.2.1 required (policy cache-key collision fix) |
-| Caddy | `caddy:2.11.7-alpine` | Docker Hub official image | Let's Encrypt issuer pinned in config (ADR-016) |
+| Caddy | `caddy:2.11.9-alpine` (was `2.11.7-alpine`; changed 2026-12-09, TP-26) | Docker Hub official image; github.com/caddyserver/caddy releases (2.11.9, 2026-11-05, security fixes) | Shared with buy-01 and Jenkins, so pinned in the host's Compose file, not in this repo (ADR-011 amendment, `docs/ops/caddy.md`). Digest pulled on the server: `sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0`. Let's Encrypt issuer pinned in our site file (ADR-016) |
 | Loki | `grafana/loki:3.7.11` | github.com/grafana/loki releases (v3.7.11, 2026-11-27) | Logs (ADR-012) |
 | Alloy | `grafana/alloy:v1.22.0` | Grafana "What's new" (Alloy v1.22.0, 2026-11-13) | Collector for logs, traces, metrics (ADR-012) |
 | Tempo | `grafana/tempo:3.1.1` | github.com/grafana/tempo releases (v3.1.1, 2026-10-21) | Traces (ADR-012) |
