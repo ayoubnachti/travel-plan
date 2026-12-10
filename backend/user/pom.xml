@@ -68,6 +68,11 @@
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- @Valid request bodies → 400 ProblemDetail (ADR-020) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
 		<!-- RS256 signing + JWKS (Nimbus). Not the security starter yet: no endpoint gets locked before step 5 -->
 		<dependency>
 			<groupId>org.springframework.security</groupId>

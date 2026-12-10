@@ -28,6 +28,9 @@ travelplan:
     # PEM text from Vault (secret/user/jwt). Mapped by name: no reliance on underscore relaxed binding.
     private-key: ${vault.jwt.private_key}
     public-key: ${vault.jwt.public_key}
+  auth:
+    refresh-token-ttl: 7d      # login session; each refresh starts a new 7 days (rotation, ADR-013)
+    cookie-secure: true        # browsers accept Secure cookies on http://localhost / 127.0.0.1 too
 
 server:
   port: ${SERVER_PORT:8081}

@@ -1,0 +1,115 @@
+package com.travelplan.user.auth;
+
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.BDDMockito.given;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.travelplan.user.token.AccessToken;
+import jakarta.servlet.http.Cookie;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+@WebMvcTest(controllers = AuthController.class, properties = {"spring.cloud.vault.enabled=false",
+        "spring.config.on-not-found=ignore"})
+@Import({AuthConfig.class, RefreshCookies.class, AuthControllerTest.FixedClock.class})
+class AuthControllerTest {
+
+    static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
+
+    @TestConfiguration
+    static class FixedClock {
+        @Bean
+        Clock clock() {
+            return Clock.fixed(NOW, ZoneOffset.UTC);
+        }
+    }
+
+    @Autowired
+    private MockMvc mvc;
+
+    @MockitoBean
+    private AuthService authService;
+
+    private final Session session = new Session(new AccessToken("access.jwt", NOW.plusSeconds(900)), "raw-refresh",
+            NOW.plusSeconds(7 * 24 * 3600));
+
+    @Test
+    void loginReturnsTheAccessTokenAndSetsTheRefreshCookie() throws Exception {
+        given(authService.login("admin", "secret")).willReturn(session);
+
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"admin\",\"password\":\"secret\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").value("access.jwt"))
+                .andExpect(jsonPath("$.tokenType").value("Bearer")).andExpect(jsonPath("$.expiresIn").value(900))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Set-Cookie",
+                        allOf(containsString("refresh_token=raw-refresh"), containsString("Path=/api/auth"),
+                                containsString("Max-Age=604800"), containsString("Secure"), containsString("HttpOnly"),
+                                containsString("SameSite=Strict"))));
+    }
+
+    @Test
+    void blankFieldsGive400ProblemDetail() throws Exception {
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"\",\"password\":\"\"}")).andExpect(status().isBadRequest())
+                .andExpect(header().string("Content-Type", containsString("application/problem+json")))
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void brokenJsonGives400ProblemDetail() throws Exception {
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{not json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Content-Type", containsString("application/problem+json")));
+    }
+
+    @Test
+    void badCredentialsGive401ProblemDetail() throws Exception {
+        given(authService.login("admin", "wrong")).willThrow(new InvalidCredentialsException());
+
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"admin\",\"password\":\"wrong\"}")).andExpect(status().isUnauthorized())
+                .andExpect(header().string("Content-Type", containsString("application/problem+json")))
+                .andExpect(jsonPath("$.detail").value("Invalid username or password."));
+    }
+
+    @Test
+    void refreshWithTheCookieReturnsANewSession() throws Exception {
+        given(authService.refresh("raw-old")).willReturn(session);
+
+        mvc.perform(post("/api/auth/refresh").cookie(new Cookie("refresh_token", "raw-old"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").value("access.jwt"))
+                .andExpect(header().string("Set-Cookie", containsString("refresh_token=raw-refresh")));
+    }
+
+    @Test
+    void refreshWithoutAValidCookieGives401AndClearsTheCookie() throws Exception {
+        given(authService.refresh(null)).willThrow(new InvalidRefreshTokenException());
+
+        mvc.perform(post("/api/auth/refresh")).andExpect(status().isUnauthorized())
+                .andExpect(header().string("Content-Type", containsString("application/problem+json")))
+                .andExpect(header().string("Set-Cookie",
+                        allOf(containsString("refresh_token="), containsString("Max-Age=0"))));
+    }
+
+    @Test
+    void logoutClearsTheCookie() throws Exception {
+        mvc.perform(post("/api/auth/logout").cookie(new Cookie("refresh_token", "raw-old")))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("Set-Cookie", containsString("Max-Age=0")));
+    }
+}
