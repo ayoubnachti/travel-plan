@@ -304,6 +304,28 @@ pipeline {
                 }
             }
         }
+
+        // TP-25: deploy every green build of main to the server (docs/ops/deploy.md, "Jenkins").
+        // PR builds never deploy. disableConcurrentBuilds() keeps two deploys from overlapping.
+        stage('Deploy') {
+            when {
+                branch 'main'
+            }
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'travel-plan-deploy-ssh',
+                        keyFileVariable: 'DEPLOY_KEY'
+                    ),
+                    string(
+                        credentialsId: 'travel-plan-vault-deploy',
+                        variable: 'VAULT_TOKEN'
+                    )
+                ]) {
+                    sh 'scripts/ci-deploy.sh'
+                }
+            }
+        }
     }
 
     post {

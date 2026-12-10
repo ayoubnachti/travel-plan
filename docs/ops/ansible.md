@@ -85,10 +85,11 @@ over `-u`. After this run, always use `deploy` (the default).
 | OpenSSH (sshd), from the server itself, its Docker networks or the OCI private network | `deploy` only, with its key | sshd: `AllowUsers deploy`, keys only |
 | Public internet, port 22 | nobody | port closed (tested 2026-12-07) |
 
-Ansible from a laptop uses Tailscale SSH. Jenkins (TP-25) runs in a container on the server,
-which is not on Tailscale, so it uses OpenSSH with the deploy key.
+Ansible from a laptop uses Tailscale SSH. Jenkins runs in a container on the server, which is
+not on Tailscale, so it uses OpenSSH with the deploy key, through the Docker host gateway
+(`scripts/ci-deploy.sh`, [deploy.md](deploy.md), "Jenkins").
 
-The deploy private key is not in the repo. It goes into a Jenkins credential in TP-25.
+The deploy private key is not in the repo. It is the Jenkins credential `travel-plan-deploy-ssh`.
 
 ## Proof (2026-12-07)
 
