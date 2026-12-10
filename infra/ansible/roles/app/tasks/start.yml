@@ -64,3 +64,19 @@
   ansible.builtin.debug:
     msg: "{{ app_ping.json | default(app_ping.content | default('')) }}"
   when: app_ping is not skipped
+
+# The admin dashboard: any path that is not /api/* gets the Angular page (Caddy -> web).
+- name: Check the admin dashboard answers through Caddy
+  delegate_to: localhost
+  become: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  ansible.builtin.uri:
+    url: "https://{{ app_public_host }}/"
+    return_content: true
+  register: app_web
+  until: app_web.status == 200 and '<app-root' in app_web.content
+  retries: 12
+  delay: 5
+  check_mode: false
+  when: not app_skip_compose

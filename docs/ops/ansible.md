@@ -13,7 +13,7 @@ and ADR-017 (hardening). Everything lives in `infra/ansible/`.
 | `docker` | Checks that Docker, containerd and the Compose plugin are installed, and keeps them enabled and running. Fails if `deploy` is in the `docker` group. It never installs, upgrades or restarts Docker. |
 | `vault` | Runs Vault in server mode (hardened container on the internal `travel-plan-data` network, TLS with a self-signed certificate). Initialises it once, then writes the same policies, AppRoles and secrets as dev. Runbook: [vault-server.md](vault-server.md). |
 | `caddy` | Writes our site file `travel-plan.caddy` for the shared Caddy (Let's Encrypt issuer, HSTS, two gateway upstreams), validates the whole config and reloads Caddy without a restart. Creates the `travel-plan-edge` network. Never touches the Caddy container or the other sites. Runbook: [caddy.md](caddy.md). |
-| `app` | Checks out one commit, builds the images on the server, writes the Compose file and each service's Vault login, provisions PostgreSQL, RabbitMQ and Neo4j from Vault, starts everything (2 gateways, 2 replicas per service) and checks the public URL. Runbook: [deploy.md](deploy.md). |
+| `app` | Checks out one commit, builds the images on the server, writes the Compose file and each service's Vault login, provisions PostgreSQL, RabbitMQ and Neo4j from Vault, starts everything (2 gateways, 2 replicas per service, the admin dashboard) and checks the public URL and the dashboard. Runbook: [deploy.md](deploy.md). |
 
 Nothing in these roles touches buy-01, Jenkins or SonarQube. The `caddy` role only adds our own site file to the shared Caddy and reloads it.
 

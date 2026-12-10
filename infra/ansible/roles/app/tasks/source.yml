@@ -32,7 +32,7 @@
   ansible.builtin.set_fact:
     app_image_tag: "{{ app_git.after[:12] }}"
     app_images: >-
-      {{ ['discovery', 'gateway'] + app_services }}
+      {{ ['discovery', 'gateway'] + app_services + ['web'] }}
 
 - name: Show what is deployed
   ansible.builtin.debug:

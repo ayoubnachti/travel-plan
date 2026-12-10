@@ -13,7 +13,7 @@ The configuration is stored in `.github/dependabot.yml`.
 |---|---|
 | Maven | `backend/*` |
 | Docker Compose | Root Compose files |
-| Docker | `backend`, `infra/ansible/image` |
+| Docker | `backend`, `frontend` (web image, TP-25), `infra/ansible/image` |
 | pip | `infra/ansible/image` |
 
 Minor and patch updates are grouped by ecosystem. Dependabot pull requests
