@@ -48,7 +48,7 @@ scripts/vault-unseal.sh           # asks for 2 of the 3 keys (hidden), from the 
 ```
 
 The script sends each key over SSH on stdin, so a key never appears on a command line or in a file.
-It ends with `Vault is unsealed.` Then restart the services if they gave up (TP-25 runbook).
+It ends with `Vault is unsealed.` Then re-run `deploy.yml` to bring back any service that gave up ([deploy.md](deploy.md)).
 
 ## Re-run site.yml
 

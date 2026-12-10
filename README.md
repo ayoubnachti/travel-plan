@@ -95,6 +95,8 @@ the server's Tailscale network. How it works, how to run it and how to explain i
 [docs/ops/ansible.md](docs/ops/ansible.md).
 Caddy, the HTTPS entry point (shared with other apps on the server; we own only our site file):
 [docs/ops/caddy.md](docs/ops/caddy.md).
+Deploy the app on the server (`deploy.yml`, live at https://travel.ayoubnachti.dev):
+[docs/ops/deploy.md](docs/ops/deploy.md).
 
 ## Contributing
 

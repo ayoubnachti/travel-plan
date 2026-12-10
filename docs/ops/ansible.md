@@ -3,9 +3,9 @@
 Ansible sets up the server and, from TP-25, deploys Travel-Plan. Decisions: ADR-011 (Ansible)
 and ADR-017 (hardening). Everything lives in `infra/ansible/`.
 
-## What it does today (TP-23, TP-24, TP-26)
+## What it does today (TP-23, TP-24, TP-26, TP-25)
 
-`site.yml` runs four roles on the OCI server (`oci-demo`):
+`site.yml` runs five roles on the OCI server (`oci-demo`). `deploy.yml` runs only `app`:
 
 | Role | What it does |
 |---|---|
@@ -13,6 +13,7 @@ and ADR-017 (hardening). Everything lives in `infra/ansible/`.
 | `docker` | Checks that Docker, containerd and the Compose plugin are installed, and keeps them enabled and running. Fails if `deploy` is in the `docker` group. It never installs, upgrades or restarts Docker. |
 | `vault` | Runs Vault in server mode (hardened container on the internal `travel-plan-data` network, TLS with a self-signed certificate). Initialises it once, then writes the same policies, AppRoles and secrets as dev. Runbook: [vault-server.md](vault-server.md). |
 | `caddy` | Writes our site file `travel-plan.caddy` for the shared Caddy (Let's Encrypt issuer, HSTS, two gateway upstreams), validates the whole config and reloads Caddy without a restart. Creates the `travel-plan-edge` network. Never touches the Caddy container or the other sites. Runbook: [caddy.md](caddy.md). |
+| `app` | Checks out one commit, builds the images on the server, writes the Compose file and each service's Vault login, provisions PostgreSQL, RabbitMQ and Neo4j from Vault, starts everything (2 gateways, 2 replicas per service) and checks the public URL. Runbook: [deploy.md](deploy.md). |
 
 Nothing in these roles touches buy-01, Jenkins or SonarQube. The `caddy` role only adds our own site file to the shared Caddy and reloads it.
 
@@ -25,15 +26,17 @@ infra/ansible/
   ansible.cfg                           default inventory, roles path, host key checking on
   inventories/prod/
     hosts.yml                           one group "oci" with one host "oci-demo"
-    group_vars/oci.yml                  how to connect: user deploy, Python path, pinned host key
+    group_vars/oci.yml                  how to connect (user deploy, Python path, pinned host key), gateway_replicas
     known_hosts                         the server's public host key (checked by fingerprint)
     deploy.pub                          the deploy user's public key
   site.yml                              the playbook: check the server, then the roles
+  deploy.yml                            the app role only (Jenkins, or a deploy by hand)
   roles/
     common/  defaults/ tasks/ handlers/ templates/
     docker/  defaults/ tasks/
     vault/   defaults/ tasks/ templates/
     caddy/   defaults/ tasks/ templates/
+    app/     defaults/ tasks/ templates/
 ```
 
 ## Run it
