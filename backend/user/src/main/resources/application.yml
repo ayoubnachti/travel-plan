@@ -1,10 +1,23 @@
 spring:
   application:
     name: user
+  config:
+    import:
+      # Contextual Vault location: mount "secret", path "user/db" (docs/ops/dev-vault.md).
+      # Keys username/password become spring.datasource.username/password.
+      - vault://secret/user/db?prefix=spring.datasource.
   cloud:
+    vault:
+      fail-fast: true   # no DB login without Vault: stop instead of starting half-configured
     loadbalancer:
       cache:
         enabled: false   # EurekaDiscoveryClient already caches (Spring Cloud LoadBalancer docs)
+  datasource:
+    url: ${USER_DB_URL:jdbc:postgresql://postgres:5432/user_db}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # Flyway changes the schema, Hibernate only checks it (ADR-007)
 
 server:
   port: ${SERVER_PORT:8081}

@@ -119,17 +119,32 @@ List policies:
 dc exec -T -e VAULT_TOKEN="$ROOT_TOKEN" vault vault policy list
 ```
 
-## Not done yet
+## Services that read Vault
 
-No service reads Vault yet. When one does (TP-13 for `user`, TP-20 for `travel`, and so on):
+`user` reads `secret/user/db` at startup (TP-13). Rules for every service:
 
-- Each container must receive only its own `role_id` and `secret_id`, never the whole
-  `.env.vault`.
-- Use Spring Cloud Vault contextual locations, for example:
+- Each container receives only its own `role_id` and `secret_id`, never the whole
+  `.env.vault`. `compose.dev.yaml` maps `<SERVICE>_VAULT_ROLE_ID` / `<SERVICE>_VAULT_SECRET_ID`
+  to `SPRING_CLOUD_VAULT_APPROLE_ROLEID` / `SPRING_CLOUD_VAULT_APPROLE_SECRETID`, the same
+  names the server uses.
+- `dev-up.sh` starts the stack with `--env-file .env --env-file .env.vault`. To rebuild or
+  restart one service by hand, pass the same files, or the service starts without its login
+  and stops (fail-fast):
+  ```bash
+  docker compose --env-file .env --env-file .env.vault -f compose.yaml -f compose.dev.yaml up -d --build user
+  ```
+- Use Spring Cloud Vault contextual locations **with the mount name first**:
   ```yaml
   spring.config.import: vault://secret/user/db?prefix=spring.datasource.
   ```
-  The trailing dot is needed.
+  The trailing dot is needed. `vault:///user/db` (no mount) reads the wrong path and gets 403.
+- No `optional:` prefix, and `spring.cloud.vault.fail-fast: true`: a service never starts
+  without its secrets.
+- Tests without Vault set both `spring.cloud.vault.enabled=false` and
+  `spring.config.on-not-found=ignore`. With Vault disabled, Spring Cloud Vault loads nothing
+  for a `vault://` import (`VaultConfigDataLoader` returns `null`, 5.1.0), and Boot then
+  fails on any import not marked `optional:`. `on-not-found=ignore` is set in tests only, so
+  production keeps the mandatory import.
 - Do not use the default `vault://` location. It reads `secret/<application-name>` and
   profile paths, which the policy denies.
 

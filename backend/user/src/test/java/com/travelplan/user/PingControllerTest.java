@@ -1,0 +1,34 @@
+package com.travelplan.user;
+
+import static org.mockito.BDDMockito.given;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.cloud.client.serviceregistry.Registration;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+// Web slice only: no database, no Vault (the full context needs user_db, checked by dev-up and the deploy).
+// Vault disabled = its imports load nothing; on-not-found=ignore stops Boot failing on the mandatory import.
+@WebMvcTest(controllers = PingController.class, properties = {"spring.cloud.vault.enabled=false",
+        "spring.config.on-not-found=ignore"})
+class PingControllerTest {
+
+    @Autowired
+    private MockMvc mvc;
+
+    @MockitoBean
+    private Registration registration;
+
+    @Test
+    void pingAnswersWithTheInstanceId() throws Exception {
+        given(registration.getInstanceId()).willReturn("user:test-instance");
+
+        mvc.perform(get("/api/users/ping")).andExpect(status().isOk()).andExpect(jsonPath("$.service").value("user"))
+                .andExpect(jsonPath("$.instance").value("user:test-instance"));
+    }
+}

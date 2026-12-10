@@ -19,6 +19,7 @@ Every image, framework and tool is pinned to an exact version so builds are repr
 | Java | 25 | Boot 4.x: first-class Java 25 support | buy-01 stays on 21 |
 | JRE runtime image | `eclipse-temurin:25.0.5.1_2-jre-noble` | Docker Hub official image (25.0.5.1+2 respin, 2026-11-17) | Build stage: `eclipse-temurin:25.0.5.1_2-jdk-noble`. OS pinned to Ubuntu 24.04 "noble" by decision (the plain tag now follows Ubuntu 26.04) |
 | springdoc-openapi | `3.2.1` | springdoc.org / start.spring.io (built against Boot 4.2) | For TP-35 |
+| Lombok | Boot-managed (`${lombok.version}` from the Boot 4.2.0 BOM) | projectlombok.org setup page (Maven, JDK 23+) | Added in TP-13 (`user`) to remove getter/constructor boilerplate. Compile-time only: excluded from the jar. JDK 25 needs Lombok ≥ 1.18.40 and an explicit `annotationProcessorPaths` entry (JDK 23+ no longer runs processors found on the classpath). On JPA entities only `@Getter` + protected `@NoArgsConstructor`: no `@Data`/`@EqualsAndHashCode` (equals/hashCode over lazy relations). `lombok.config` marks generated code `@Generated` so coverage skips it |
 
 Boot 4.2 behind Caddy: `server.forward-headers-strategy` is deprecated in favour of `server.request.header.forwarded.strategy`, and `X-Forwarded-Prefix` is ignored unless enabled.
 
