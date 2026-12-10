@@ -15,6 +15,7 @@ cd "$(dirname "$0")/.."
 die() { printf 'dev-up: ERROR: %s\n' "$*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*"; }
 dc()  { docker compose -f compose.yaml -f compose.dev.yaml "$@"; }
+dc_with_vault() { docker compose --env-file .env --env-file .env.vault -f compose.yaml -f compose.dev.yaml "$@"; }
 
 log "Checking prerequisites"
 command -v docker >/dev/null           || die "docker not found: install Docker Desktop (Windows/macOS) or Docker Engine (Linux)"
@@ -61,7 +62,8 @@ log "Provisioning RabbitMQ"
 ./scripts/rabbitmq-provision-dev.sh
 
 log "Building and starting the stack (first build takes a few minutes)"
-dc up -d --build --wait
+[ -f .env.vault ] || die ".env.vault not found after Vault seeding"
+dc_with_vault up -d --build --wait
 
 cat <<'EOF'
 

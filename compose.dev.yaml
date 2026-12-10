@@ -6,6 +6,14 @@
 # whose only network is internal. Containers on "data" that publish a 127.0.0.1 port here also join
 # "devhost" (a normal bridge). Dev only: on the server this file is not used, so they stay on "data" alone.
 services:
+  travel:
+    environment:
+      SPRING_CLOUD_VAULT_URI: http://vault:8200
+      SPRING_CLOUD_VAULT_AUTHENTICATION: APPROLE
+      SPRING_CLOUD_VAULT_APPROLE_ROLEID: ${TRAVEL_VAULT_ROLE_ID:-}
+      SPRING_CLOUD_VAULT_APPROLE_SECRETID: ${TRAVEL_VAULT_SECRET_ID:-}
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_CLOUD_VAULT: DEBUG
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_VAULT_AUTHENTICATION: DEBUG
   gateway:
     ports:
       - "127.0.0.1:8080:8080"
