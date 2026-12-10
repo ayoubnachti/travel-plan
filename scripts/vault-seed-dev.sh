@@ -59,7 +59,7 @@ for s in "${SERVICES[@]}"; do
   var="$(upper "$s")_DB_PASSWORD"
   password="$(env_get "$var")"
   [ -n "$password" ] || die "$var is empty in .env"
-  v_root kv put "secret/$s/db" spring.datasource.username="${s}_svc" spring.datasource.password="$password" >/dev/null
+  v_root kv put "secret/$s/db" username="${s}_svc" password="$password" >/dev/null
 done
 
 log "Writing fake RabbitMQ credentials"
@@ -67,7 +67,7 @@ for s in "${RABBITMQ_SERVICES[@]}"; do
   var="$(upper "$s")_RABBITMQ_PASSWORD"
   password="$(env_get "$var")"
   [ -n "$password" ] || die "$var is empty in .env"
-  v_root kv put "secret/$s/rabbitmq" spring.rabbitmq.username="${s}_svc" spring.rabbitmq.password="$password" >/dev/null
+  v_root kv put "secret/$s/rabbitmq" username="${s}_svc" password="$password" >/dev/null
 done
 
 if v_root kv get secret/user/jwt >/dev/null 2>&1; then
@@ -107,7 +107,7 @@ for i in "${!SERVICES[@]}"; do
     role_id="$role_id" secret_id="$secret_id" | tr -d '\r')"
   [ -n "$token" ] || die "$s: AppRole login failed"
 
-  v_as "$token" kv get -field=spring.datasource.username "secret/$s/db" >/dev/null \
+  v_as "$token" kv get -field=username "secret/$s/db" >/dev/null \
     || die "$s: cannot read its own secret/$s/db"
 
   if out="$(v_as "$token" kv get "secret/$other/db" 2>&1)"; then
