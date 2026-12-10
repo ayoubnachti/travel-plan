@@ -1,0 +1,175 @@
+---
+# Server version of scripts/postgres-provision-dev.sh, rabbitmq-provision-dev.sh and
+# neo4j-schema-dev.sh. Passwords are read from Vault and piped into the containers on stdin:
+# they never appear on a command line, in a file or in the Ansible output.
+# Runs only with the root token (laptop run). Each script checks first and changes only what is
+# wrong; it prints "CHANGED ..." when it changed something, so a re-run reports changed=0.
+
+- name: Provision
+  when: app_provision | bool and not app_skip_compose and not ansible_check_mode
+  block:
+    # --- PostgreSQL: one database + one owner user per service, no cross-database access ----------
+    - name: Provision PostgreSQL
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          P={{ app_project }}-postgres-1
+          V={{ app_vault_container }}
+          vault() { docker exec -e VAULT_TOKEN "$V" vault "$@"; }
+          psql_admin() { docker exec -i "$P" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"; }
+          psql_as() { docker exec -i -e PGPASSWORD "$P" psql -X -h 127.0.0.1 -U "$1" -d "$2" -tAc 'SELECT current_user'; }
+          services=({{ app_services | join(' ') }})
+
+          for s in "${services[@]}"; do
+            role=${s}_svc; db=${s}_db
+            [ "$(vault kv get -field=username "secret/$s/db")" = "$role" ] \
+              || { echo "FAIL $s: Vault username is not $role"; exit 1; }
+            PGPASSWORD=$(vault kv get -field=password "secret/$s/db"); export PGPASSWORD
+            owner=$(psql_admin -tAc "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$db'")
+            if [ "$owner" = "$role" ] && [ "$(psql_as "$role" "$db" 2>/dev/null)" = "$role" ]; then
+              continue
+            fi
+            # Same SQL as the dev script; the password goes in on stdin.
+            { printf '\\set role %s\n\\set db %s\n\\set pw %s\n' "'$role'" "'$db'" "'$PGPASSWORD'"
+              cat <<'SQL'
+          SELECT format('CREATE ROLE %I LOGIN', :'role')
+           WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'role') \gexec
+          ALTER ROLE :"role" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD :'pw';
+          SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'role')
+           WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
+          ALTER DATABASE :"db" OWNER TO :"role";
+          SQL
+            } | psql_admin
+            echo "CHANGED $db owned by $role"
+          done
+
+          # Nobody may connect to a database just because it exists (PUBLIC has CONNECT by default).
+          open=$(psql_admin -tAc "SELECT count(*) FROM pg_database d,
+                   aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+                   WHERE a.grantee = 0 AND a.privilege_type = 'CONNECT' AND d.datname <> 'template0'")
+          if [ "$open" != 0 ]; then
+            psql_admin >/dev/null <<'SQL'
+          SELECT format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', datname)
+            FROM pg_database WHERE datname <> 'template0' \gexec
+          SQL
+            echo "CHANGED CONNECT revoked from PUBLIC"
+          fi
+
+          # Proof: own database ok, the next service's database refused.
+          n={{ app_services | length }}   # Jinja value: the bash array-length syntax would open a Jinja comment
+          for i in "${!services[@]}"; do
+            s=${services[$i]}; other=${services[$(( (i + 1) % n ))]}
+            PGPASSWORD=$(vault kv get -field=password "secret/$s/db"); export PGPASSWORD
+            [ "$(psql_as "${s}_svc" "${s}_db")" = "${s}_svc" ] || { echo "FAIL $s: cannot open ${s}_db"; exit 1; }
+            if out=$(psql_as "${s}_svc" "${other}_db" 2>&1); then echo "FAIL $s: CAN open ${other}_db"; exit 1; fi
+            case "$out" in
+              *"permission denied for database"*) echo "$s: ${s}_db ok | ${other}_db denied" ;;
+              *) echo "FAIL $s: unexpected error on ${other}_db"; exit 1 ;;
+            esac
+          done
+        executable: /bin/bash
+      environment:
+        VAULT_TOKEN: "{{ app_vault_token }}"
+      register: app_pg
+      changed_when: "'CHANGED' in app_pg.stdout"
+      failed_when: false   # judged below, after the result lines are shown
+      no_log: "{{ app_no_log }}"
+
+    # --- RabbitMQ: vhost, admin (UI), one user per service, guest removed -------------------------
+    - name: Provision RabbitMQ
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          R={{ app_project }}-rabbitmq-1
+          V={{ app_vault_container }}
+          VHOST={{ app_rabbitmq_vhost }}
+          vault() { docker exec -e VAULT_TOKEN "$V" vault "$@"; }
+          rmq() { docker exec -i "$R" rabbitmqctl -q "$@"; }
+          list() { rmq "$@" --no-table-headers; }
+
+          # user password tags configure write read
+          ensure_user() {
+            local u=$1 pw=$2 tags=$3 c=$4 w=$5 r=$6
+            if ! list list_users | cut -f1 | grep -qx "$u"; then
+              printf '%s\n' "$pw" | rmq add_user "$u" >/dev/null; echo "CHANGED user $u added"
+            elif ! printf '%s\n' "$pw" | rmq authenticate_user "$u" >/dev/null 2>&1; then
+              printf '%s\n' "$pw" | rmq change_password "$u" >/dev/null; echo "CHANGED user $u password"
+            fi
+            have=$(list list_users | awk -F'\t' -v u="$u" '$1 == u { print $2 }')
+            if [ "$have" != "[$tags]" ]; then
+              if [ -n "$tags" ]; then rmq set_user_tags "$u" "$tags" >/dev/null; else rmq set_user_tags "$u" >/dev/null; fi
+              echo "CHANGED user $u tags [$tags]"
+            fi
+            want=$(printf '%s\t%s\t%s\t%s' "$VHOST" "$c" "$w" "$r")
+            if [ "$(list list_user_permissions "$u" | grep -F "$VHOST" || true)" != "$want" ]; then
+              rmq set_permissions -p "$VHOST" "$u" "$c" "$w" "$r" >/dev/null; echo "CHANGED user $u rights"
+            fi
+          }
+
+          list list_vhosts name | grep -qx "$VHOST" \
+            || { rmq add_vhost "$VHOST" >/dev/null; echo "CHANGED vhost $VHOST"; }
+
+          ensure_user "$(vault kv get -field=username secret/infra/rabbitmq)" \
+                      "$(vault kv get -field=password secret/infra/rabbitmq)" administrator '.*' '.*' '.*'
+          {% for s in app_rabbitmq_services %}
+          ensure_user {{ s }}_svc "$(vault kv get -field=password secret/{{ s }}/rabbitmq)" '' \
+                      '{{ app_rabbitmq_permissions[s][0] }}' '{{ app_rabbitmq_permissions[s][1] }}' '{{ app_rabbitmq_permissions[s][2] }}'
+          {% endfor %}
+
+          if list list_users | cut -f1 | grep -qx guest; then
+            rmq delete_user guest >/dev/null; echo "CHANGED guest deleted"
+          fi
+          echo "RabbitMQ: vhost $VHOST, admin + {{ app_rabbitmq_services | length }} service users, no guest"
+        executable: /bin/bash
+      environment:
+        VAULT_TOKEN: "{{ app_vault_token }}"
+      register: app_rmq
+      changed_when: "'CHANGED' in app_rmq.stdout"
+      failed_when: false   # judged below, after the result lines are shown
+      no_log: "{{ app_no_log }}"
+
+    # --- Neo4j: constraints and indexes (IF NOT EXISTS, so applying twice changes nothing) ---------
+    - name: Apply the Neo4j schema
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          N={{ app_project }}-neo4j-1
+          NEO4J_PASSWORD=$(docker exec -e VAULT_TOKEN {{ app_vault_container }} \
+                             vault kv get -field=password secret/infra/neo4j); export NEO4J_PASSWORD
+          cypher() { docker exec -i -e NEO4J_USERNAME=neo4j -e NEO4J_PASSWORD "$N" \
+                       cypher-shell -a bolt://127.0.0.1:7687 --format plain "$@"; }
+          count() { cypher 'SHOW INDEXES YIELD name RETURN count(*) AS n;' | tail -n 1; }
+          for _ in $(seq 1 30); do cypher 'RETURN 1;' >/dev/null 2>&1 && break; sleep 2; done
+          before=$(count)
+          tr -d '\r' < {{ app_src_dir }}/neo4j/constraints.cypher | cypher >/dev/null
+          after=$(count)
+          [ "$before" = "$after" ] || echo "CHANGED indexes $before -> $after"
+          found=$(cypher 'SHOW CONSTRAINTS YIELD type WHERE type CONTAINS "UNIQUENESS" RETURN count(*);' | tail -n 1)
+          [ "$found" = {{ app_neo4j_constraints }} ] \
+            || { echo "FAIL expected {{ app_neo4j_constraints }} uniqueness constraints, found $found"; exit 1; }
+          echo "Neo4j: $found uniqueness constraints"
+        executable: /bin/bash
+      environment:
+        VAULT_TOKEN: "{{ app_vault_token }}"
+      register: app_neo4j
+      changed_when: "'CHANGED' in app_neo4j.stdout"
+      failed_when: false   # judged below, after the result lines are shown
+      no_log: "{{ app_no_log }}"
+
+    # The scripts print only names and results, never a password.
+    - name: Show the provisioning results
+      ansible.builtin.debug:
+        msg: "{{ app_pg.stdout_lines + app_rmq.stdout_lines + app_neo4j.stdout_lines }}"
+
+    - name: Stop if a provisioning step failed
+      ansible.builtin.assert:
+        that: item.rc | int == 0
+        fail_msg: >-
+          {{ item.label }} failed (see the lines above). Debug with -e app_no_log=false, never in a saved log.
+        quiet: true
+      loop:
+        - {label: PostgreSQL, rc: "{{ app_pg.rc }}"}
+        - {label: RabbitMQ, rc: "{{ app_rmq.rc }}"}
+        - {label: Neo4j, rc: "{{ app_neo4j.rc }}"}
+      loop_control:
+        label: "{{ item.label }}"

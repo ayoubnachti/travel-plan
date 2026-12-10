@@ -25,8 +25,8 @@ caddy_acme_dir: https://acme-v02.api.letsencrypt.org/directory
 caddy_hsts_max_age: 31536000   # 1 year, no preload
 
 # Gateway replicas behind Caddy (ADR-003). Container names follow Compose's
-# <project>-<service>-<n> pattern; TP-25 must use the same project name and replica count.
-caddy_gateway_replicas: 2
+# <project>-<service>-<n> pattern; the app role (TP-25) uses the same project name and replica count.
+caddy_gateway_replicas: "{{ gateway_replicas }}"   # group_vars, shared with the app role
 caddy_gateway_container_prefix: travel-plan-gateway
 caddy_gateway_port: 8080
 caddy_gateway_upstreams: >-

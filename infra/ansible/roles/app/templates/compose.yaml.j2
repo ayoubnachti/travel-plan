@@ -1,0 +1,236 @@
+# {{ ansible_managed }}
+# Travel-Plan on the server (TP-25). Made by the Ansible app role from
+# roles/app/templates/compose.yaml.j2. Runbook: docs/ops/deploy.md
+#
+# Same services and hardening as the repo's compose.yaml (ADR-017, ADR-021). Differences:
+# - images are built on the server from commit {{ app_image_tag }} (no registry);
+# - data and edge are networks made by the vault and caddy roles (external here);
+# - data store passwords come from root-made files in /run/secrets, not environment variables;
+# - each service logs in to Vault with its own AppRole (vault/<service>.env, root-only on the host).
+# No published ports: Caddy reaches the gateways over the edge network.
+name: {{ app_project }}
+
+x-spring-service: &spring-service
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  healthcheck:
+    # No curl/wget in the JRE image: plain HTTP over bash's /dev/tcp.
+    test:
+      - CMD
+      - bash
+      - -c
+      - >-
+        exec 3<>/dev/tcp/127.0.0.1/$${SERVER_PORT} &&
+        printf 'GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+        grep -q '"status":"UP"' <&3
+    interval: 10s
+    timeout: 3s
+    retries: 3
+    start_period: 60s
+
+# Every Spring service registers its "app" address in Eureka (see app_app_subnet).
+x-spring-env: &spring-env
+  SPRING_PROFILES_ACTIVE: prod
+  SPRING_CLOUD_INETUTILS_PREFERREDNETWORKS: '{{ app_app_subnet_regex }}'
+  EUREKA_URL: http://discovery:8761/eureka/
+
+services:
+  discovery:
+    <<: *spring-service
+    image: {{ app_image_prefix }}discovery:{{ app_image_tag }}
+    build:
+      context: {{ app_src_dir }}/backend/discovery
+      dockerfile: ../Dockerfile
+    environment:
+      <<: *spring-env
+      SERVER_PORT: 8761
+      EUREKA_HOSTNAME: discovery
+    deploy:
+      resources:
+        limits:
+          memory: {{ app_spring_memory }}
+    networks: [app, obs]
+
+  # Names travel-plan-gateway-1..{{ app_gateway_replicas }}: the Caddy site file proxies to these.
+  gateway:
+    <<: *spring-service
+    image: {{ app_image_prefix }}gateway:{{ app_image_tag }}
+    build:
+      context: {{ app_src_dir }}/backend/gateway
+      dockerfile: ../Dockerfile
+    environment:
+      <<: *spring-env
+      SERVER_PORT: 8080
+    depends_on:
+      discovery:
+        condition: service_healthy
+    deploy:
+      replicas: {{ app_gateway_replicas }}
+      resources:
+        limits:
+          memory: {{ app_spring_memory }}
+    networks: [edge, app, obs]
+{% for s in app_services %}
+
+  {{ s }}:
+    <<: *spring-service
+    image: {{ app_image_prefix }}{{ s }}:{{ app_image_tag }}
+    build:
+      context: {{ app_src_dir }}/backend/{{ s }}
+      dockerfile: ../Dockerfile
+    environment:
+      <<: *spring-env
+      SERVER_PORT: 8080
+      # Vault over TLS, trusting its self-signed certificate (Spring Cloud Vault properties).
+      SPRING_CLOUD_VAULT_URI: {{ app_vault_url }}
+      SPRING_CLOUD_VAULT_AUTHENTICATION: APPROLE
+      SPRING_CLOUD_VAULT_SSL_TRUSTSTORE: file:{{ app_vault_ca_container }}
+      SPRING_CLOUD_VAULT_SSL_TRUSTSTORETYPE: PEM
+    # This service's AppRole role_id + secret_id only.
+    env_file:
+      - vault/{{ s }}.env
+    volumes:
+      - type: bind
+        source: {{ app_vault_ca_host }}
+        target: {{ app_vault_ca_container }}
+        read_only: true
+    depends_on:
+      discovery:
+        condition: service_healthy
+    deploy:
+      replicas: {{ app_service_replicas }}
+      resources:
+        limits:
+          memory: {{ app_spring_memory }}
+    networks: [app, data, obs]
+{% endfor %}
+
+  # PostgreSQL: one database + one user per service (ADR-007), made by the app role from Vault.
+  postgres:
+    image: {{ app_postgres_image }}
+    restart: unless-stopped
+    user: postgres
+    environment:
+      # Read only when the volume is empty (first start).
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    healthcheck:
+      test: [ "CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres" ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks: [data]
+
+  # Neo4j: schema only in phase 1 (ADR-008). Not read-only: documented exception (docs/ops/data-stores.md).
+  neo4j:
+    image: {{ app_neo4j_image }}
+    restart: unless-stopped
+    user: "{{ app_neo4j_uid }}:{{ app_neo4j_uid }}"
+    environment:
+      # "neo4j/<password>", read only when the volume is empty (first start).
+      NEO4J_AUTH_FILE: /run/secrets/neo4j_auth
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 256m
+      NEO4J_server_memory_pagecache_size: 64m
+    secrets:
+      - neo4j_auth
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "--spider", "http://127.0.0.1:7474" ]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+    networks: [data]
+
+  # RabbitMQ: users and vhost made by the app role from Vault. Config from the checkout.
+  rabbitmq:
+    image: {{ app_rabbitmq_image }}
+    hostname: rabbitmq
+    restart: unless-stopped
+    user: "999:999"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - type: bind
+        source: {{ app_src_dir }}/rabbitmq/conf.d/30-travel-plan.conf
+        target: /etc/rabbitmq/conf.d/30-travel-plan.conf
+        read_only: true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/log/rabbitmq
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [data]
+
+# Files written by the app role (root-only folder, each file owned by its container's user).
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  neo4j_auth:
+    file: ./secrets/neo4j_auth
+
+# ADR-017: edge = Caddy + gateways; app = service-to-service; data = internal (services, databases,
+# RabbitMQ, Vault); obs = observability (TP-32).
+networks:
+  edge:
+    name: {{ app_edge_network }}
+    external: true
+  app:
+    ipam:
+      config:
+        - subnet: {{ app_app_subnet }}
+  data:
+    name: {{ app_data_network }}
+    external: true
+  obs: {}
+
+volumes:
+  postgres-data: {}
+  neo4j-data: {}
+  neo4j-logs: {}
+  rabbitmq-data: {}

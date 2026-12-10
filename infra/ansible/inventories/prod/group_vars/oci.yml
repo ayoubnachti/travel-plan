@@ -15,5 +15,9 @@ ansible_ssh_common_args: >-
   -o UserKnownHostsFile={{ inventory_dir }}/known_hosts
   -o StrictHostKeyChecking=yes
 
+# Gateway replicas: the caddy role proxies to travel-plan-gateway-1..N and the app role runs N
+# (ADR-003). One variable so the two can't disagree.
+gateway_replicas: 2
+
 # Public key of the deploy user (common role). The private key stays out of the repo.
 common_deploy_public_key: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/deploy.pub') }}"

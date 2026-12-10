@@ -1,0 +1,122 @@
+---
+# Host files the Compose file needs: the Compose file itself, one Vault login file per service,
+# and the data store admin password files. Secrets are created once and then reused, so a re-run
+# changes nothing (a new secret_id on every run would recreate every container).
+
+- name: Write the Compose file
+  ansible.builtin.template:
+    src: compose.yaml.j2
+    dest: "{{ app_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+  register: app_compose_file
+
+# --- which secrets are missing --------------------------------------------------------------------
+- name: Check the Vault login files
+  ansible.builtin.stat:
+    path: "{{ app_dir }}/vault/{{ item }}.env"
+  loop: "{{ app_services }}"
+  register: app_login_files
+
+- name: Check the password files
+  ansible.builtin.stat:
+    path: "{{ app_dir }}/secrets/{{ item }}"
+  loop: [postgres_password, neo4j_auth]
+  register: app_password_files
+
+- name: Remember what is missing
+  ansible.builtin.set_fact:
+    app_missing_logins: "{{ app_login_files.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
+    app_missing_passwords: "{{ app_password_files.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
+
+# A dry run creates nothing, so on a first deploy the containers can't be checked.
+- name: Remember whether the containers can be checked in this run
+  ansible.builtin.set_fact:
+    app_skip_compose: >-
+      {{ ansible_check_mode and (app_git is changed or app_compose_file is changed
+         or app_missing_images | length > 0 or app_missing_logins | length > 0
+         or app_missing_passwords | length > 0) }}
+
+- name: Explain why the containers are not checked
+  ansible.builtin.debug:
+    msg: >-
+      Dry run: the code, the Compose file, an image or a secret file would change first,
+      so Compose can't be checked now. The real run builds and starts what is needed.
+  when: app_skip_compose
+
+- name: Stop if a secret is missing and there is no Vault token
+  ansible.builtin.assert:
+    that: app_vault_token | length > 0
+    fail_msg: >-
+      Missing on the server: {{ (app_missing_logins | map('regex_replace', '$', '.env')) + app_missing_passwords }}.
+      Run from the laptop with the root token (docs/ops/deploy.md, "First deploy").
+    quiet: true
+  when: (app_missing_logins + app_missing_passwords) | length > 0 and not ansible_check_mode
+
+- name: Stop if the password files are missing and this run can't read secrets
+  ansible.builtin.assert:
+    that: app_provision | bool
+    fail_msg: "The password files need a root-token run (docs/ops/deploy.md, \"First deploy\")."
+    quiet: true
+  when: app_missing_passwords | length > 0 and not ansible_check_mode
+
+- name: Check Vault is unsealed
+  community.docker.docker_container_exec:
+    container: "{{ app_vault_container }}"
+    argv: [vault, status, -format=json]
+  register: app_vault_status
+  changed_when: false
+  failed_when: app_vault_status.rc != 0
+  check_mode: false
+  when: (app_missing_logins + app_missing_passwords) | length > 0 or (app_provision | bool)
+
+# --- one Vault login per service -------------------------------------------------------------------
+# role_id + a new secret_id, written straight from Vault into a root-only env file.
+# The env names are Spring Cloud Vault's properties (spring.cloud.vault.app-role.role-id / secret-id).
+- name: Create the missing Vault login files
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      umask 077
+      f={{ app_dir }}/vault/{{ item }}.env
+      role_id=$(docker exec -e VAULT_TOKEN {{ app_vault_container }} \
+                  vault read -field=role_id auth/approle/role/{{ item }}/role-id)
+      secret_id=$(docker exec -e VAULT_TOKEN {{ app_vault_container }} \
+                  vault write -f -field=secret_id auth/approle/role/{{ item }}/secret-id)
+      printf 'SPRING_CLOUD_VAULT_APPROLE_ROLEID=%s\nSPRING_CLOUD_VAULT_APPROLE_SECRETID=%s\n' \
+        "$role_id" "$secret_id" > "$f.tmp"
+      mv "$f.tmp" "$f"
+    executable: /bin/bash
+  environment:
+    VAULT_TOKEN: "{{ app_vault_token }}"
+  loop: "{{ app_missing_logins }}"
+  changed_when: true
+  no_log: "{{ app_no_log }}"
+
+# --- data store admin passwords (secret/infra/*, made by the vault role) ---------------------------
+# Used only when a data store starts on an empty volume. Files owned by the container user,
+# read-only for it (Compose mounts them in /run/secrets/).
+- name: Create the missing password files
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      umask 077
+      f={{ app_dir }}/secrets/{{ item.file }}
+      pw=$(docker exec -e VAULT_TOKEN {{ app_vault_container }} \
+             vault kv get -field=password secret/infra/{{ item.name }})
+      printf '%s%s' '{{ item.prefix }}' "$pw" > "$f.tmp"
+      chown {{ item.uid }}:{{ item.uid }} "$f.tmp"
+      chmod 0400 "$f.tmp"
+      mv "$f.tmp" "$f"
+    executable: /bin/bash
+  environment:
+    VAULT_TOKEN: "{{ app_vault_token }}"
+  loop:
+    - {file: postgres_password, name: postgres, prefix: "", uid: "{{ app_postgres_uid }}"}
+    - {file: neo4j_auth, name: neo4j, prefix: "neo4j/", uid: "{{ app_neo4j_uid }}"}
+  loop_control:
+    label: "{{ item.file }}"
+  when: item.file in app_missing_passwords
+  changed_when: true
+  no_log: "{{ app_no_log }}"
