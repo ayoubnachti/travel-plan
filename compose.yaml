@@ -29,6 +29,12 @@ x-spring-service: &spring-service
     retries: 3
     start_period: 60s
 
+# Every Spring service registers its "app" address in Eureka. A container on app + data + obs has three
+# addresses and Spring takes the first one, which can be the internal "data" one the gateway can't reach
+# (TP-13: gateway connect timeouts to one user replica). Same fix as the server (roles/app, TP-25).
+x-spring-env: &spring-env
+  SPRING_CLOUD_INETUTILS_PREFERREDNETWORKS: '10\.250\.25\.\d+'
+
 services:
   discovery:
     <<: *spring-service
@@ -37,6 +43,7 @@ services:
       context: backend/discovery
       dockerfile: ../Dockerfile
     environment:
+      <<: *spring-env
       SERVER_PORT: 8761
       EUREKA_HOSTNAME: discovery
     networks: [app, obs]
@@ -48,6 +55,7 @@ services:
       context: backend/gateway
       dockerfile: ../Dockerfile
     environment:
+      <<: *spring-env
       SERVER_PORT: 8080
       EUREKA_URL: http://discovery:8761/eureka/
     depends_on:
@@ -62,6 +70,7 @@ services:
       context: backend/user
       dockerfile: ../Dockerfile
     environment:
+      <<: *spring-env
       SERVER_PORT: 8080
       EUREKA_URL: http://discovery:8761/eureka/
     depends_on:
@@ -81,6 +90,7 @@ services:
       context: backend/travel
       dockerfile: ../Dockerfile
     environment:
+      <<: *spring-env
       SERVER_PORT: 8080
       EUREKA_URL: http://discovery:8761/eureka/
     depends_on:
@@ -100,6 +110,7 @@ services:
       context: backend/booking
       dockerfile: ../Dockerfile
     environment:
+      <<: *spring-env
       SERVER_PORT: 8080
       EUREKA_URL: http://discovery:8761/eureka/
     depends_on:
@@ -119,6 +130,7 @@ services:
       context: backend/payment
       dockerfile: ../Dockerfile
     environment:
+      <<: *spring-env
       SERVER_PORT: 8080
       EUREKA_URL: http://discovery:8761/eureka/
     depends_on:
@@ -236,7 +248,10 @@ services:
 #   obs   services, gateway, Eureka, and the TP-32 observability stack
 networks:
   edge: {}
-  app: {}
+  app:
+    ipam:
+      config:
+        - subnet: 10.250.25.0/24   # matches SPRING_CLOUD_INETUTILS_PREFERREDNETWORKS above and the server
   data:
     internal: true
   obs: {}
