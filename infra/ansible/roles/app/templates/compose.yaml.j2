@@ -8,7 +8,8 @@
 # - PostgreSQL and Neo4j admin passwords come from root-made files in /run/secrets, not environment
 #   variables (the RabbitMQ admin is created by the app role's provisioning);
 # - each service logs in to Vault with its own AppRole (vault/<service>.env, root-only on the host).
-# No published ports: Caddy reaches the gateways over the edge network.
+# - the admin dashboard (web) is a static Caddy container, on the edge network only.
+# No published ports: the shared Caddy reaches the gateways and web over the edge network.
 name: {{ app_project }}
 
 x-spring-service: &spring-service
@@ -111,6 +112,35 @@ services:
           memory: {{ app_spring_memory }}
     networks: [app, data, obs]
 {% endfor %}
+
+  # The admin dashboard: static files served by Caddy (ADR-019). The shared Caddy sends every path
+  # except /api/* here. Name travel-plan-web-1: the Caddy site file proxies to it.
+  web:
+    image: {{ app_image_prefix }}web:{{ app_image_tag }}
+    build:
+      context: {{ app_src_dir }}/frontend
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /config
+      - /data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: {{ app_web_memory }}
+    healthcheck:
+      test: [ "CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/" ]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    networks: [edge]
 
   # PostgreSQL: one database + one user per service (ADR-007), made by the app role from Vault.
   postgres:

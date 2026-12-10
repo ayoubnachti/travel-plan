@@ -1,0 +1,18 @@
+# Static file server for the admin dashboard inside the "web" container (ADR-019).
+# TLS, HSTS and the other headers are set by the shared Caddy in front (docs/ops/caddy.md).
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	root * /srv
+	encode gzip
+	# Angular routes (/users, /travels, ...) are not files: send them to index.html.
+	try_files {path} /index.html
+	file_server
+	# Browsers check with the server before reusing a file (ETag, 304 if unchanged), so a new
+	# deploy shows at once. Simpler than matching index.html, which try_files reaches by rewrite.
+	header Cache-Control "no-cache"
+}

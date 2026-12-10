@@ -8,7 +8,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 ## Explain it in the audit
 
 1. Ansible checks out one commit on the server and builds the images there, tagged with that commit. There is no registry.
-2. Compose runs 2 gateways, 2 replicas of each service, Eureka, PostgreSQL, Neo4j and RabbitMQ, all hardened (ADR-017). Nothing publishes a port: only Caddy is reachable from the internet.
+2. Compose runs 2 gateways, 2 replicas of each service, Eureka, PostgreSQL, Neo4j, RabbitMQ and the admin dashboard (`web`), all hardened (ADR-017). Nothing publishes a port: only Caddy is reachable from the internet. Caddy sends `/api/*` to the gateways and everything else to `web`.
 3. Passwords live in Vault. Each service gets only its own Vault login (AppRole) and reads only its own secrets.
 4. The databases are provisioned from Vault: one database and one user per service, and a user can't open another service's database.
 5. A second run changes nothing (`changed=0`). The last task calls the public URL, so a run only passes if the app really answers.
@@ -20,10 +20,10 @@ ADR-011 (Ansible), ADR-003 (replicas).
 |---|---|
 | Playbooks | `deploy.yml` (app role only, used by Jenkins) and `site.yml` (whole server, tag `app`) |
 | Code on the server | `/opt/travel-plan/src`: git checkout of `app_version` (default `main`) |
-| Images | `travel-plan/<service>:<commit, 12 chars>`, built with `docker compose build`, only when missing |
+| Images | `travel-plan/<service>:<commit, 12 chars>` (6 Spring services + `web`), built with `docker compose build`, only when missing |
 | Compose file | `/opt/travel-plan/app/compose.yaml`, from `roles/app/templates/compose.yaml.j2`. Project `travel-plan` |
-| Containers | `travel-plan-discovery-1`, `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment}-1/2`, `travel-plan-{postgres,neo4j,rabbitmq}-1` |
-| Networks | `travel-plan-edge` (Caddy + gateways, made by the caddy role), `travel-plan_app` (fixed subnet `10.250.25.0/24`), `travel-plan-data` (internal, made by the vault role), `travel-plan_obs` |
+| Containers | `travel-plan-discovery-1`, `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment}-1/2`, `travel-plan-{postgres,neo4j,rabbitmq}-1`, `travel-plan-web-1` |
+| Networks | `travel-plan-edge` (Caddy + gateways + web, made by the caddy role), `travel-plan_app` (fixed subnet `10.250.25.0/24`), `travel-plan-data` (internal, made by the vault role), `travel-plan_obs` |
 | Vault logins | `/opt/travel-plan/app/vault/<service>.env` (root only, `0600`): role_id + secret_id of that service only |
 | Data store passwords | `/opt/travel-plan/app/secrets/{postgres_password,neo4j_auth}` (`0400`, owned by the container user), from Vault `secret/infra/*` |
 | Volumes | `travel-plan_postgres-data`, `travel-plan_neo4j-data`, `travel-plan_neo4j-logs`, `travel-plan_rabbitmq-data` |
@@ -41,7 +41,18 @@ The caddy role uses it for its upstreams and the app role for the replicas, so t
    - RabbitMQ: vhost `travel-plan`, `admin` (management UI), `user_svc` / `travel_svc` / `booking_svc` with no tags, `guest` deleted. Rights come from `app_rabbitmq_permissions`.
    - Neo4j: `neo4j/constraints.cypher` (every statement is `IF NOT EXISTS`), then a check of the 5 uniqueness constraints.
 5. **Everything else:** `docker compose up --wait`. Only containers whose configuration changed are recreated.
-6. **Check:** `GET https://travel.ayoubnachti.dev/api/users/ping` from the machine running Ansible, through the internet, Caddy and the gateways.
+6. **Check:** `GET https://travel.ayoubnachti.dev/api/users/ping` from the machine running Ansible, through the internet, Caddy and the gateways. Then `GET /` must return the Angular page (`<app-root>`), through Caddy and `web`.
+
+## Admin dashboard (web)
+
+The Angular app is a static site (ADR-019). `frontend/Dockerfile` builds it with Node `22.23.4`
+(same as CI) and copies `dist/admin-dashboard/browser/` into `caddy:2.11.9-alpine`, the same pinned image
+as the shared Caddy. Inside the container, Caddy (`frontend/Caddyfile`) only serves files on port 8080:
+no admin API, no TLS (the shared Caddy does TLS and the security headers), and every path that is not
+a file gets `index.html`, so Angular routes like `/travels` work on reload. It runs as uid 10001,
+read-only, with no capabilities and a 64 MB limit, on the `edge` network only.
+
+The browser calls the API on the same site (`/api/...`), so there is no CORS to configure.
 
 Each provisioning script checks first and prints `CHANGED ...` only when it fixes something. That is how a re-run reports `changed=0`.
 
@@ -227,7 +238,7 @@ up to 2 minutes (24 tries).
 - **The secret_id is visible in `docker inspect`** (environment variable). Only root and the `docker` group can run it, and both are already root-equivalent (ADR-017).
 - **secret_ids never expire** (same lifetimes as dev, TP-24). Rotate one by deleting `vault/<service>.env` and re-running with the root token.
 - **Data store admin passwords are used only on an empty volume.** Changing them in Vault doesn't change the running databases.
-- **`/actuator/health` is reachable through Caddy** until TP-15 restricts the gateway routes.
+- **One `web` replica.** A restart of `web` means a few seconds without the dashboard; the API is not affected. The files are static, so a second replica is cheap to add later.
 - **The Jenkins agent is root-equivalent on the host.** It has the Docker socket (shared with buy-01). The SSH path keeps the deploy auditable, not isolated.
 - **A collaborator could read the deploy key** by changing the `Jenkinsfile` in a PR (PR builds of origin branches run the PR's `Jenkinsfile`). The key is root on the server, so only people with write access are trusted.
 - **Jenkins can't add a new service.** A new service needs a root-token run from the laptop first (login file, database, RabbitMQ user).
@@ -239,6 +250,7 @@ up to 2 minutes (24 tries).
 |---|---|---|
 | `Missing on the server: [...]. Run from the laptop with the root token` | A login or password file is missing (new service, or a Jenkins run on a fresh server) | First deploy steps above, from the laptop |
 | `Check Vault is unsealed` fails | Vault sealed (reboot or restart) | `scripts/vault-unseal.sh`, then re-run |
+| `Check the admin dashboard answers through Caddy` fails | `web` not healthy, or the Caddy site file still sends `/` to the gateways | `docker ps` (web healthy?), then `site.yml --tags caddy` (the site file is only written by `site.yml`, not `deploy.yml`) |
 | `Check the app answers through Caddy` fails after 12 tries | A service did not register in Eureka, or Caddy can't reach the gateways | `docker ps` (all healthy?), `docker logs travel-plan-gateway-1`, `docker network inspect travel-plan-edge` (Caddy listed?) |
 | Provisioning `FAIL ...` lines | The proof found a problem | Re-run with `-e app_no_log=false` to see the error. That prints passwords: never keep that output |
 | Dry run: "Compose can't be checked now" | New commit, image or secret file | Expected; the real run builds and starts it |

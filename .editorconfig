@@ -19,7 +19,7 @@ indent_size = 4
 trim_trailing_whitespace = false
 
 # Caddyfiles: tabs, like "caddy fmt"
-[*.caddy.j2]
+[{*.caddy.j2,Caddyfile}]
 indent_style = tab
 
 [Makefile]

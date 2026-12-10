@@ -29,6 +29,8 @@ caddy_hsts_max_age: 31536000   # 1 year, no preload
 caddy_gateway_replicas: "{{ gateway_replicas }}"   # group_vars, shared with the app role
 caddy_gateway_container_prefix: travel-plan-gateway
 caddy_gateway_port: 8080
+# The admin dashboard container (app role, ADR-019): every path except /api/* goes there.
+caddy_web_upstream: travel-plan-web-1:8080
 caddy_gateway_upstreams: >-
   {{ range(1, caddy_gateway_replicas | int + 1)
      | map('string')
