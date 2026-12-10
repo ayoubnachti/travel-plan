@@ -1,8 +1,8 @@
 ---
 # Same policies, AppRoles and KV layout as scripts/vault-seed-dev.sh, as idempotent tasks:
-# read first, write only what is missing or different. Production passwords and the JWT key
-# are generated ON THE SERVER (openssl on the host) and piped into Vault: they never reach
-# the laptop, the Ansible output or a file.
+# read first, write only what is missing or different. Production passwords, the seeded ADMIN
+# password and the JWT key are generated ON THE SERVER (openssl on the host) and piped into Vault:
+# they never reach the laptop, the Ansible output or a file.
 # Needs an admin token: the root token from the init run, or VAULT_TOKEN on the laptop.
 
 - name: Decide whether the seed can run
@@ -153,7 +153,7 @@
       loop: >-
         {{ (vault_services | map('regex_replace', '^(.*)$', 'secret/\1/db') | list)
            + (vault_rabbitmq_services | map('regex_replace', '^(.*)$', 'secret/\1/rabbitmq') | list)
-           + ['secret/user/jwt']
+           + ['secret/user/jwt', 'secret/user/admin']
            + (vault_infra_secrets | dict2items | map(attribute='key') | map('regex_replace', '^(.*)$', 'secret/infra/\1') | list) }}
       register: vault_secret_meta
       changed_when: false
@@ -178,9 +178,26 @@
         executable: /bin/bash
       environment:
         VAULT_TOKEN: "{{ vault_admin_token }}"
-      loop: "{{ vault_missing_secrets | reject('equalto', 'secret/user/jwt') | list }}"
+      loop: "{{ vault_missing_secrets | reject('in', ['secret/user/jwt', 'secret/user/admin']) | list }}"
       changed_when: true
       no_log: "{{ vault_no_log }}"
+
+    # Seeded ADMIN of the admin dashboard (ADR-013, TP-13). The user service creates this account
+    # on first start if no ADMIN exists. Same generator as the passwords above (48 hex characters,
+    # under BCrypt's 72-byte limit).
+    - name: Create the seeded ADMIN login if missing
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          openssl rand -hex 24 | tr -d '\n' \
+            | docker exec -i -e VAULT_TOKEN {{ vault_container }} \
+                vault kv put secret/user/admin username={{ vault_user_admin_name }} password=- >/dev/null
+        executable: /bin/bash
+      environment:
+        VAULT_TOKEN: "{{ vault_admin_token }}"
+      changed_when: true
+      no_log: "{{ vault_no_log }}"
+      when: "'secret/user/admin' in vault_missing_secrets"
 
     # RS256 keypair for the user service's JWTs (ADR-013), in memory only, as in dev.
     - name: Create the JWT signing keypair if missing

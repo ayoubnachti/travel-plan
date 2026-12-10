@@ -18,7 +18,8 @@ the payment keys. Decision: ADR-016 (amended in TP-24). The Ansible `vault` role
 | Login for services | One AppRole per service, policy `vault/policies/<service>.hcl` (read its own `secret/<service>/*` only). Token 1 h, max 24 h, secret_id without expiry (same as dev) |
 
 KV v2 layout (same as dev): `secret/<service>/db` for user, travel, booking, payment;
-`secret/<service>/rabbitmq` for user, travel, booking; `secret/user/jwt` (RS256 keypair).
+`secret/<service>/rabbitmq` for user, travel, booking; `secret/user/jwt` (RS256 keypair);
+`secret/user/admin` (login of the seeded ADMIN, username `admin`, TP-13).
 Passwords and the JWT key are generated on the server by `openssl` and piped into Vault; they never
 reach the laptop or the Ansible output. Existing secrets are never overwritten.
 
@@ -75,6 +76,7 @@ docker exec -it travel-plan-vault sh
 read -rs VAULT_TOKEN && export VAULT_TOKEN     # paste the root token (hidden), inside the container
 vault status
 vault policy list
+vault kv get -field=password secret/user/admin   # seeded ADMIN password (admin dashboard login)
 exit
 ```
 

@@ -27,7 +27,8 @@ KV v2 engine mounted at `secret/`:
 | `secret/user/rabbitmq` | `username` (`user_svc`), `password` (from `.env`) | `user` AppRole |
 | `secret/travel/rabbitmq` | `username` (`travel_svc`), `password` (from `.env`) | `travel` AppRole |
 | `secret/booking/rabbitmq` | `username` (`booking_svc`), `password` (from `.env`) | `booking` AppRole |
-| `secret/user/jwt` | `private_key`, `public_key` (RS256, 2048-bit) | `user` AppRole |
+| `secret/user/jwt` | `private_key` (PKCS#8 PEM), `public_key` (X.509 SubjectPublicKeyInfo PEM) (RS256, 2048-bit) | `user` AppRole |
+| `secret/user/admin` | `username` (`admin`), `password` (`USER_ADMIN_PASSWORD` from `.env`) | `user` AppRole |
 
 `payment` has no RabbitMQ user: it neither publishes nor consumes events in phase 1.
 The PostgreSQL and RabbitMQ provisioning scripts read these paths, so the database
@@ -35,6 +36,10 @@ and broker passwords always match what the services will fetch.
 
 The JWT keypair is generated in memory with openssl, and only if it is missing.
 Re-runs keep the existing keypair.
+
+`secret/user/admin` is the login of the seeded ADMIN (ADR-013). The `user` service creates
+that account on first start if no ADMIN exists yet. Changing `USER_ADMIN_PASSWORD` later
+updates Vault on the next `dev-up`, but not an account that already exists.
 
 The script also writes `.env.vault` (git-ignored) with `<SERVICE>_VAULT_ROLE_ID` and
 `<SERVICE>_VAULT_SECRET_ID` for each service.
