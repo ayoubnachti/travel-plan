@@ -230,6 +230,39 @@ The first build's URL check needed 10 of its 12 tries: after the Spring containe
 the gateways still route to the old replicas until their next Eureka refresh. The check now allows
 up to 2 minutes (24 tries).
 
+### Admin dashboard (2026-12-10, branch `feat/TP-25-spa-web`, before merging)
+
+`site.yml --tags caddy,app -e app_version=feat/TP-25-spa-web` from the laptop (the site file is only
+written by `site.yml`):
+
+```
+dry run: oci-demo : ok=20   changed=3    unreachable=0    failed=0    skipped=20   rescued=0    ignored=0
+run 1:   oci-demo : ok=28   changed=7    unreachable=0    failed=0    skipped=12   rescued=0    ignored=0
+run 2:   oci-demo : ok=24   changed=0    unreachable=0    failed=0    skipped=16   rescued=0    ignored=0
+```
+
+Run 1: Caddy validated the whole config and reloaded (no restart), 7 images built (6 services + `web`),
+Spring containers recreated, `web` started. The API check needed 9 retries (~45 s, Eureka refresh), the
+dashboard check passed at once.
+
+```
+$ curl -s https://travel.ayoubnachti.dev/ | grep -o '<app-root></app-root>'
+<app-root></app-root>
+$ curl -s -o /dev/null -w '%{http_code}\n' https://travel.ayoubnachti.dev/travels          # Angular route on reload
+200
+$ curl -s -o /dev/null -w '%{http_code}\n' https://travel.ayoubnachti.dev/actuator/health  # the SPA, not the gateway
+200
+$ curl -sI https://travel.ayoubnachti.dev/ | grep -iE '^(HTTP|strict-transport|server|x-frame|cache-control)'
+HTTP/1.1 200 OK
+Cache-Control: no-cache
+Strict-Transport-Security: max-age=31536000
+X-Frame-Options: DENY
+$ curl -s https://travel.ayoubnachti.dev/api/users/ping
+{"service":"user","instance":"user:26f40921-82c7-4cb2-98b7-3ccdc8c5ad3d"}
+```
+
+No `Server` header, also not from the `web` container's own Caddy (removed by the shared Caddy).
+
 ## Known limits
 
 - **Two Compose files.** The server file is a template in the role; the repo's `compose.yaml` is for dev. The hardening is written twice. A change to one must be copied to the other.
