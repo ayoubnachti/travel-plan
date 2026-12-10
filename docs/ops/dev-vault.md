@@ -138,6 +138,12 @@ dc exec -T -e VAULT_TOKEN="$ROOT_TOKEN" vault vault policy list
   spring.config.import: vault://secret/user/db?prefix=spring.datasource.
   ```
   The trailing dot is needed. `vault:///user/db` (no mount) reads the wrong path and gets 403.
+- **Known bug, worked around:** Spring Cloud Vault 5.1.0 (Spring Cloud 2026.0.0) sends the
+  `?prefix=…` part to Vault as part of the secret path, and the KV v2 client rejects it
+  ("Path segment must not contain control characters"). Upstream fix: spring-cloud-vault
+  gh-1033, commit `15fe504`, not released yet. Each service that uses `?prefix=` carries
+  `PathOnlyVaultConfigDataLocationResolver` + a `META-INF/spring.factories` entry that does
+  the same as the fix. Delete both once Spring Cloud ships it (ADR-006).
 - No `optional:` prefix, and `spring.cloud.vault.fail-fast: true`: a service never starts
   without its secrets.
 - Tests without Vault set both `spring.cloud.vault.enabled=false` and
