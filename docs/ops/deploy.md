@@ -121,7 +121,7 @@ secret_id. Jenkins only needs it when a service's login file is missing (new ser
    VAULT_TOKEN=$JT vault kv get secret/user/db                 # must say: permission denied
    unset VAULT_TOKEN JT; exit
    ```
-3. Jenkins → job `travel-plan` → Credentials → store `travel-plan` (job scope, so other jobs can't use them) → Global:
+3. Jenkins → job `travel-plan` → Credentials → store **Travel Plan CI** (the job's own store, listed under "Stores scoped to Travel Plan CI", so other jobs can't use them) → Global:
    - `travel-plan-deploy-ssh`: SSH Username with private key, username `deploy`, key = `~/.ssh/travel-plan-deploy`.
    - `travel-plan-vault-deploy`: Secret text, the token from step 2.
 
