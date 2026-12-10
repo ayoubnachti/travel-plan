@@ -31,6 +31,8 @@ app_app_subnet_regex: '10\.250\.25\.\d+'
 app_gateway_replicas: "{{ gateway_replicas }}"
 app_service_replicas: 2
 app_spring_memory: 384M
+# The admin dashboard container (static files only).
+app_web_memory: 64M
 # Services with their own Vault AppRole, database, and (for some) RabbitMQ user.
 app_services: [user, travel, booking, payment]
 app_rabbitmq_services: [user, travel, booking]

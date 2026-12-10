@@ -43,7 +43,7 @@ The site file:
 | Issuer | `issuer acme` with `dir https://acme-v02.api.letsencrypt.org/directory` | Let's Encrypt only. Caddy's default can fall back to ZeroSSL; the brief names Let's Encrypt (ADR-016) |
 | HTTP → HTTPS | Caddy's default (308) | |
 | Headers | HSTS `max-age=31536000` (no preload), `X-Content-Type-Options nosniff`, `X-Frame-Options DENY`, `Referrer-Policy strict-origin-when-cross-origin`, `Server` removed | |
-| Upstreams | `travel-plan-gateway-1:8080`, `travel-plan-gateway-2:8080` (from `caddy_gateway_replicas`) | Two gateways (ADR-003). Names follow Compose's `<project>-<service>-<n>`; the app role (TP-25) uses project `travel-plan` and the same `gateway_replicas` |
+| Routes | `/api/*` → `travel-plan-gateway-1:8080`, `travel-plan-gateway-2:8080` (from `caddy_gateway_replicas`); everything else → `travel-plan-web-1:8080` (`caddy_web_upstream`) | Two gateways (ADR-003); the admin dashboard is a static container (ADR-019). Names follow Compose's `<project>-<service>-<n>`; the app role uses project `travel-plan` and the same `gateway_replicas`. Only `/api/*` reaches the gateway, so `/actuator` is not public |
 | Load balancing | `round_robin`, `lb_try_duration 5s`, `fail_duration 30s` | A failed connection is retried on the other gateway for up to 5 s; a gateway that fails is skipped for 30 s |
 
 ## Host setup (done once by hand, 2026-12-09)
@@ -132,4 +132,4 @@ ok=7  changed=0 unreachable=0 failed=0 skipped=4   # no edge-network warning
 2. Our site file is written by Ansible, so it is reviewed in a PR and the same on every run (`changed=0`).
 3. The certificate comes from Let's Encrypt only: the issuer is pinned in the file, and `openssl` shows `O=Let's Encrypt`.
 4. HTTP is redirected to HTTPS, and HSTS tells browsers to never use HTTP for this site again.
-5. Caddy sends requests to two gateways in turn and skips one that fails, so one gateway can die without errors.
+5. Caddy sends `/api/*` to two gateways in turn and skips one that fails, so one gateway can die without errors. Every other path goes to the admin dashboard container.

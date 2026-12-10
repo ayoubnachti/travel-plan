@@ -52,6 +52,22 @@ updates:
       prefix: chore
       include: scope
 
+  # Frontend (web) Dockerfile: Node build image + Caddy runtime image (ADR-019)
+  - package-ecosystem: docker
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      docker-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: chore
+      include: scope
+
   # Ansible image Dockerfile
   - package-ecosystem: docker
     directory: /infra/ansible/image
