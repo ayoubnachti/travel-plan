@@ -10,10 +10,16 @@ ansible_user: deploy
 ansible_python_interpreter: /usr/bin/python3
 
 # Trust only the server key pinned in the repo (inventories/prod/known_hosts),
-# never the laptop's ~/.ssh/known_hosts and never "accept on first use".
+# never the laptop's ~/.ssh/known_hosts and never "accept on first use". HostKeyAlias: the key is
+# checked as "oci-demo" even when Jenkins reaches the same server by another name (scripts/ci-deploy.sh).
 ansible_ssh_common_args: >-
   -o UserKnownHostsFile={{ inventory_dir }}/known_hosts
   -o StrictHostKeyChecking=yes
+  -o HostKeyAlias=oci-demo
+
+# Gateway replicas: the caddy role proxies to travel-plan-gateway-1..N and the app role runs N
+# (ADR-003). One variable so the two can't disagree.
+gateway_replicas: 2
 
 # Public key of the deploy user (common role). The private key stays out of the repo.
 common_deploy_public_key: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/deploy.pub') }}"

@@ -1,0 +1,13 @@
+---
+# Deploy Travel-Plan only: the app role, nothing else on the server (TP-25).
+# Jenkins runs this after a merge to main (docs/ops/deploy.md). By hand, from the laptop:
+#   scripts/ansible.sh ansible-playbook deploy.yml --check --diff
+#   scripts/ansible.sh ansible-playbook deploy.yml --diff
+# Options: -e app_version=<commit>   deploy that commit instead of main
+#          -e app_provision=false    skip the data store provisioning (Jenkins: its token can't read secrets)
+- name: Deploy Travel-Plan
+  hosts: oci
+  become: true
+
+  roles:
+    - app

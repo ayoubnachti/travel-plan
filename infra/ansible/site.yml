@@ -1,6 +1,6 @@
 ---
 # Sets up the whole server. Roles are added ticket by ticket:
-#   TP-23 common, docker -> TP-24 vault -> TP-26 caddy -> TP-25 app (deploy.yml)
+#   TP-23 common, docker -> TP-24 vault -> TP-26 caddy -> TP-25 app (also alone in deploy.yml)
 # Always dry-run first:  scripts/ansible.sh ansible-playbook site.yml --check --diff
 - name: Configure the OCI server
   hosts: oci
@@ -26,3 +26,6 @@
     # Only our site file for the shared Caddy, never the Caddy container (docs/ops/caddy.md).
     - role: caddy
       tags: [caddy]
+    # Build and run the app (TP-25). deploy.yml runs only this role (Jenkins).
+    - role: app
+      tags: [app]

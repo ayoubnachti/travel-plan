@@ -153,7 +153,8 @@
       loop: >-
         {{ (vault_services | map('regex_replace', '^(.*)$', 'secret/\1/db') | list)
            + (vault_rabbitmq_services | map('regex_replace', '^(.*)$', 'secret/\1/rabbitmq') | list)
-           + ['secret/user/jwt'] }}
+           + ['secret/user/jwt']
+           + (vault_infra_secrets | dict2items | map(attribute='key') | map('regex_replace', '^(.*)$', 'secret/infra/\1') | list) }}
       register: vault_secret_meta
       changed_when: false
       failed_when: vault_secret_meta.rc not in [0, 2]
@@ -164,14 +165,16 @@
       ansible.builtin.set_fact:
         vault_missing_secrets: "{{ vault_secret_meta.results | selectattr('rc', 'equalto', 2) | map(attribute='item') | list }}"
 
-    # username = <service>_svc (same as dev); password = 48 hex characters from openssl on the server.
-    - name: Create the missing database and RabbitMQ passwords
+    # username = <service>_svc (same as dev), or the admin name for secret/infra/*;
+    # password = 48 hex characters from openssl on the server.
+    - name: Create the missing passwords (services and data store admins)
       ansible.builtin.shell:
         cmd: |
           set -euo pipefail
           openssl rand -hex 24 | tr -d '\n' \
             | docker exec -i -e VAULT_TOKEN {{ vault_container }} \
-                vault kv put {{ item }} username={{ item.split('/')[1] }}_svc password=- >/dev/null
+                vault kv put {{ item }} username={{ vault_infra_secrets[item.split('/')[2]]
+                  if item.startswith('secret/infra/') else item.split('/')[1] ~ '_svc' }} password=- >/dev/null
         executable: /bin/bash
       environment:
         VAULT_TOKEN: "{{ vault_admin_token }}"

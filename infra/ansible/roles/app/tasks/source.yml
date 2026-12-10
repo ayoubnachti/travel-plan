@@ -1,0 +1,51 @@
+---
+# Check out the commit on the server and build the images it doesn't have yet.
+
+- name: Install git
+  ansible.builtin.apt:
+    name: git
+    state: present
+
+- name: Create the app folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ app_base_dir }}", mode: "0755"}
+    - {path: "{{ app_dir }}", mode: "0755"}
+    - {path: "{{ app_dir }}/vault", mode: "0700"}     # AppRole logins: root only
+    - {path: "{{ app_dir }}/secrets", mode: "0700"}   # data store passwords: root only
+
+# Nobody edits the checkout on the server: force drops any local change.
+- name: Check out the commit to deploy
+  ansible.builtin.git:
+    repo: "{{ app_repo }}"
+    dest: "{{ app_src_dir }}"
+    version: "{{ app_version }}"
+    force: true
+  register: app_git
+
+- name: Remember the image tag (the commit)
+  ansible.builtin.set_fact:
+    app_image_tag: "{{ app_git.after[:12] }}"
+    app_images: >-
+      {{ ['discovery', 'gateway'] + app_services }}
+
+- name: Show what is deployed
+  ansible.builtin.debug:
+    msg: "Deploying {{ app_version }} = commit {{ app_git.after }} (image tag {{ app_image_tag }})"
+
+- name: Read the images of this commit already on the server
+  community.docker.docker_image_info:
+    name: "{{ app_images | map('regex_replace', '^(.*)$', app_image_prefix ~ '\\1:' ~ app_image_tag) | list }}"
+  register: app_image_info
+
+- name: Remember which images are missing
+  ansible.builtin.set_fact:
+    app_missing_images: >-
+      {{ app_images | reject('in', app_image_info.images
+           | map(attribute='RepoTags') | flatten
+           | map('regex_replace', '^' ~ app_image_prefix ~ '([^:]+):.*$', '\1') | list) | list }}

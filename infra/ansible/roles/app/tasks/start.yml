@@ -1,0 +1,64 @@
+---
+# Build what is missing, start the data stores, provision them, start the rest, check health.
+# docker_compose_v2 only recreates a container whose configuration changed, so a re-run
+# with nothing new changes nothing.
+
+- name: Build the missing images on the server
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'compose', '--project-name', app_project, 'build'] + app_missing_images }}"
+    chdir: "{{ app_dir }}"
+  changed_when: true
+  when: app_missing_images | length > 0 and not ansible_check_mode
+
+- name: Start the data stores
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_dir }}"
+    project_name: "{{ app_project }}"   # without it the module would use the folder name "app"
+    services: [postgres, neo4j, rabbitmq]
+    state: present
+    pull: missing
+    build: never
+    wait: true
+    wait_timeout: "{{ app_wait_timeout }}"
+  when: not app_skip_compose
+
+- name: Provision the data stores (same as the dev scripts)
+  ansible.builtin.import_tasks: provision.yml
+
+# Images were built above; "pull: missing" only pulls an image the server doesn't have
+# (never ours: they are always built first).
+- name: Start everything
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_dir }}"
+    project_name: "{{ app_project }}"
+    state: present
+    pull: missing
+    build: never
+    remove_orphans: true
+    wait: true
+    wait_timeout: "{{ app_wait_timeout }}"
+  register: app_compose_up
+  when: not app_skip_compose
+
+# The public URL, through Caddy and the gateways: the proof that the deploy works. Asked from the
+# machine running Ansible (laptop or Jenkins), so it goes over the internet like a real visitor.
+- name: Check the app answers through Caddy
+  delegate_to: localhost
+  become: false
+  vars:
+    # The control container's own Python (group_vars point at the server's /usr/bin/python3).
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  ansible.builtin.uri:
+    url: "https://{{ app_public_host }}/api/users/ping"
+    return_content: true
+  register: app_ping
+  until: app_ping.status == 200
+  retries: 12
+  delay: 5
+  check_mode: false
+  when: not app_skip_compose
+
+- name: Show the answer
+  ansible.builtin.debug:
+    msg: "{{ app_ping.json | default(app_ping.content | default('')) }}"
+  when: app_ping is not skipped

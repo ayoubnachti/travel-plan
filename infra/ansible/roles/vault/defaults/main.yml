@@ -33,6 +33,12 @@ vault_no_log: true
 # Same services, policies and KV layout as scripts/vault-seed-dev.sh.
 vault_services: [user, travel, booking, payment]
 vault_rabbitmq_services: [user, travel, booking]
+# Data store admin accounts (TP-25): secret/infra/<name> with this username and a generated password.
+# No service policy can read secret/infra/*; only root-token runs of the app role use them.
+vault_infra_secrets:
+  postgres: postgres
+  neo4j: neo4j
+  rabbitmq: admin
 vault_policies_dir: "{{ playbook_dir }}/../../vault/policies"
 # AppRole lifetimes: same as dev (TP-6). secret_id never expires, token 1 h, max 24 h.
 vault_approle:

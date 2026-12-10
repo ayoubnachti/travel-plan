@@ -1,6 +1,6 @@
 # ADR-021: Container images and Compose layout
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-10 in TP-25: images and Compose file on the server)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -47,6 +47,14 @@ docker compose -f compose.yaml -f compose.dev.yaml up -d --wait
 ```
 
 On the server, Ansible uses the base file with its own values (ADR-011).
+
+**Amended in TP-25 (2026-12-10): images are built on the server, and the server has its own Compose file.**
+
+- Ansible checks out one commit on the server and builds the images there with `docker compose build`. The tag is the commit. There is no image registry: one more service and its credentials were not worth it for one server.
+- The server Compose file is a template in the Ansible `app` role, not the repo's `compose.yaml`. On the server the `data` and `edge` networks are made by other roles and must be external, and passwords come from files, not `.env`. The same hardening is written in both files.
+- The `app` network has a fixed subnet, and each Spring service registers that address in Eureka. A service is on three networks; without this, Eureka could get an address the gateway can't reach.
+
+Details and known limits: `docs/ops/deploy.md`.
 
 ### Health check without curl
 

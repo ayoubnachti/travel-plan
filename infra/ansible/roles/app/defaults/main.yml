@@ -1,0 +1,73 @@
+---
+# app role (TP-25): build and run Travel-Plan on the server with Docker Compose.
+# Runbook: docs/ops/deploy.md
+
+# Compose project name: containers are named <project>-<service>-<n> (travel-plan-gateway-1, ...).
+app_project: travel-plan
+
+# Code to deploy. The repo is public, so the server clones it without a token.
+# By hand: main. Jenkins passes the commit it built (docs/ops/deploy.md, "Jenkins").
+app_repo: https://github.com/ayoubnachti/travel-plan.git
+app_version: main
+
+# Host folders (all owned by root).
+app_base_dir: /opt/travel-plan
+app_src_dir: "{{ app_base_dir }}/src"   # git checkout: build contexts, RabbitMQ config, Neo4j schema
+app_dir: "{{ app_base_dir }}/app"       # compose.yaml, vault/<service>.env, secrets/
+
+# Images are built on the server from the checkout and tagged with the commit (no registry).
+app_image_prefix: travel-plan/
+
+# Networks made by other roles: Compose joins them as external.
+app_data_network: travel-plan-data   # vault role (internal: no internet)
+app_edge_network: travel-plan-edge   # caddy role
+# The "app" network gets a fixed subnet, and the Spring services register THIS address in Eureka.
+# A service is on app, data and obs; without this, Eureka may get its data address, which the
+# gateway can't reach (it is not on data). Must not overlap another network on the host.
+app_app_subnet: 10.250.25.0/24
+app_app_subnet_regex: '10\.250\.25\.\d+'
+
+# Replicas. The gateway count is shared with the caddy role (one variable in group_vars).
+app_gateway_replicas: "{{ gateway_replicas }}"
+app_service_replicas: 2
+app_spring_memory: 384M
+# Services with their own Vault AppRole, database, and (for some) RabbitMQ user.
+app_services: [user, travel, booking, payment]
+app_rabbitmq_services: [user, travel, booking]
+
+# Data stores (ADR-006). Container users: their password files must belong to these uids, because
+# Compose can't change the owner of a file secret.
+app_postgres_image: postgres:18.7
+app_postgres_uid: 999
+app_neo4j_image: neo4j:2026.10.2-community
+app_neo4j_uid: 7474
+app_rabbitmq_image: rabbitmq:4.4.1-management
+app_rabbitmq_vhost: travel-plan
+# RabbitMQ rights per service user on the vhost: configure, write, read.
+# TP-17 narrows them: keep this in step with scripts/rabbitmq-provision-dev.sh.
+app_rabbitmq_permissions:
+  user: [".*", ".*", ".*"]
+  travel: [".*", ".*", ".*"]
+  booking: [".*", ".*", ".*"]
+app_neo4j_constraints: 5
+
+# Vault (TP-24). Services trust its self-signed certificate.
+app_vault_container: travel-plan-vault
+app_vault_url: https://vault:8200
+app_vault_ca_host: "{{ app_base_dir }}/vault/tls/vault.crt"
+app_vault_ca_container: /etc/travel-plan/vault-ca.crt
+
+# Vault token, read from the laptop's environment (scripts/ansible.sh passes VAULT_TOKEN).
+# Only the root token is used: it creates missing login and password files and provisions the
+# data stores. Without it (Jenkins) those steps are skipped, and a missing file stops the run.
+app_vault_token: "{{ lookup('ansible.builtin.env', 'VAULT_TOKEN') }}"
+app_provision: "{{ app_vault_token | length > 0 }}"
+
+# Hide every task output that holds a token or a password. false only to debug, never in a saved log.
+app_no_log: true
+
+# Public URL checked at the end of every deploy (Caddy -> gateway -> user).
+app_public_host: travel.ayoubnachti.dev
+
+# How long to wait for all containers to be healthy (first start builds 6 images first).
+app_wait_timeout: 600

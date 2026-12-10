@@ -1,0 +1,13 @@
+---
+# app role (TP-25): deploy Travel-Plan with Docker Compose. Runbook: docs/ops/deploy.md
+# Order: code and images -> host files -> data stores -> provisioning (root-token runs only)
+#        -> everything else -> health check through Caddy.
+
+- name: Code and images
+  ansible.builtin.import_tasks: source.yml
+
+- name: Host files (Compose file, Vault logins, password files)
+  ansible.builtin.import_tasks: files.yml
+
+- name: Data stores, provisioning, services
+  ansible.builtin.import_tasks: start.yml
