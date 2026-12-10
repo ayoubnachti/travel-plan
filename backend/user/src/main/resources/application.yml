@@ -6,6 +6,8 @@ spring:
       # Contextual Vault location: mount "secret", path "user/db" (docs/ops/dev-vault.md).
       # Keys username/password become spring.datasource.username/password.
       - vault://secret/user/db?prefix=spring.datasource.
+      # JWT signing keypair (ADR-013): keys private_key / public_key, mapped below.
+      - vault://secret/user/jwt?prefix=vault.jwt.
   cloud:
     vault:
       fail-fast: true   # no DB login without Vault: stop instead of starting half-configured
@@ -18,6 +20,14 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate   # Flyway changes the schema, Hibernate only checks it (ADR-007)
+
+travelplan:
+  jwt:
+    issuer: travel-plan-user
+    access-token-ttl: 15m   # ADR-013
+    # PEM text from Vault (secret/user/jwt). Mapped by name: no reliance on underscore relaxed binding.
+    private-key: ${vault.jwt.private_key}
+    public-key: ${vault.jwt.public_key}
 
 server:
   port: ${SERVER_PORT:8081}

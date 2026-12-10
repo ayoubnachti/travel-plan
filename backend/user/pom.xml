@@ -68,6 +68,11 @@
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- RS256 signing + JWKS (Nimbus). Not the security starter yet: no endpoint gets locked before step 5 -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-oauth2-jose</artifactId>
+		</dependency>
 		<!-- Compile-time only: getters/constructors generated, nothing at runtime (version from the Boot BOM) -->
 		<dependency>
 			<groupId>org.projectlombok</groupId>
