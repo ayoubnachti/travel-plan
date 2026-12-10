@@ -139,7 +139,9 @@ MSYS_NO_PATHCONV=1 ssh -L 15672:<address>:15672 ubuntu@oci-demo     # then http:
 
 The `admin` password is in Vault at `secret/infra/rabbitmq` (read it inside the Vault container with the root token).
 
-## Proof (2026-12-10, commit `1540478`)
+## Proof
+
+### Laptop runs (2026-12-10, commit `1540478`)
 
 Dry run: `ok=59 changed=3 failed=0` (folders, checkout, Compose file; containers not checked yet).
 
@@ -188,11 +190,40 @@ X-Frame-Options: DENY
 rabbitmq) plus `travel-plan-vault`, all healthy. buy-01 (2 weeks), Jenkins (2 days),
 SonarQube (7 weeks), Caddy (2 months) and Vault (41 hours) kept their uptime: nothing else was restarted.
 
+### Jenkins runs (2026-12-10, merge commit `d9acc2d`)
+
+Before merging, the Vault policy run was checked twice (`site.yml --tags vault`): `changed=0`.
+
+First `main` build after the merge (new commit: new checkout, Compose file, 6 images, Spring containers recreated):
+
+```
+==> Deploying commit d9acc2d8bfb3f990f071f088e0da4f29e3e4aada
+TASK [Gathering Facts]                                          ok: [oci-demo]     <- SSH via host.docker.internal, deploy key, pinned host key
+TASK [app : Stop if a secret is missing and there is no Vault token]   skipping    <- no Vault token, login files already there
+TASK [app : Create the missing Vault login files]               skipping
+TASK [app : Check the app answers through Caddy]                ok: [oci-demo -> localhost]   (after 10 retries, ~55 s)
+    instance: user:da7990bb-8d23-4dd6-8338-e5be7762a97f
+oci-demo : ok=18   changed=4    unreachable=0    failed=0    skipped=11   rescued=0    ignored=0
+```
+
+Second build of the same commit (Build Now): nothing to do, the URL answered at once, 20 s for the stage:
+
+```
+    instance: user:930d6e83-3d5a-486a-9e3f-b4a99ab3fe98
+oci-demo : ok=17   changed=0    unreachable=0    failed=0    skipped=12   rescued=0    ignored=0
+```
+
+The two builds answered from the two different `user` replicas.
+
+The first build's URL check needed 10 of its 12 tries: after the Spring containers are recreated,
+the gateways still route to the old replicas until their next Eureka refresh. The check now allows
+up to 2 minutes (24 tries).
+
 ## Known limits
 
 - **Two Compose files.** The server file is a template in the role; the repo's `compose.yaml` is for dev. The hardening is written twice. A change to one must be copied to the other.
 - **Images are built on the server.** No registry, so a build uses the shared server's CPU, and old images stay until pruned by hand (`docker image prune` for `travel-plan/*`).
-- **Short outage on a new commit.** All Spring containers are recreated at once (no rolling update).
+- **Short outage on a new commit.** All Spring containers are recreated at once (no rolling update), and the gateways need their next Eureka refresh to find the new replicas: about 1 minute of errors (measured ~55 s, 2026-12-10). TP-28 (retries, faster refresh) can shorten it.
 - **The secret_id is visible in `docker inspect`** (environment variable). Only root and the `docker` group can run it, and both are already root-equivalent (ADR-017).
 - **secret_ids never expire** (same lifetimes as dev, TP-24). Rotate one by deleting `vault/<service>.env` and re-running with the root token.
 - **Data store admin passwords are used only on an empty volume.** Changing them in Vault doesn't change the running databases.

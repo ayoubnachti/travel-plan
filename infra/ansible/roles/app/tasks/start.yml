@@ -53,7 +53,9 @@
     return_content: true
   register: app_ping
   until: app_ping.status == 200
-  retries: 12
+  # Up to 2 minutes: after a new commit the gateways keep the old replicas' addresses until
+  # their next Eureka refresh (measured: ~55 s on 2026-12-10, docs/ops/deploy.md, Proof).
+  retries: 24
   delay: 5
   check_mode: false
   when: not app_skip_compose
