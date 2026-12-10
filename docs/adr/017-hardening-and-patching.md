@@ -45,7 +45,7 @@ On the server, admin UIs are reached through an SSH tunnel to the container. **C
 
 Youssef has no account on the server (ADR-010). His work goes through GitHub, Jenkins and SonarQube.
 
-**The normal SSH server (sshd) is only for `deploy`.** Jenkins uses it in TP-25. Our settings are in `/etc/ssh/sshd_config.d/10-travel-plan.conf`. sshd keeps the first value it reads, and this file is read first, so it wins:
+**The normal SSH server (sshd) is only for `deploy`.** Jenkins uses it to deploy (`docs/ops/deploy.md`). Our settings are in `/etc/ssh/sshd_config.d/10-travel-plan.conf`. sshd keeps the first value it reads, and this file is read first, so it wins:
 
 - `AllowUsers deploy`: nobody else, not even `ubuntu`;
 - `PermitRootLogin no`;
@@ -96,7 +96,7 @@ The `ubuntu` admin account keeps its sudo. It logs in through Tailscale only. An
 
 - From the internet, only ports 80 and 443 answer. We can show this with `nmap` (TP-37).
 - If Tailscale stops working on the server, nobody can SSH in. The way back is the OCI Console (not tested yet).
-- The `deploy` key is as powerful as root. It must stay in Jenkins credentials only (TP-25).
+- The `deploy` key is as powerful as root. It is the Jenkins credential `travel-plan-deploy-ssh`, in the job's own store.
 - Databases cannot be reached from outside, or even from the gateway.
 - Some third-party images cannot follow every rule. Their exceptions are written down, so `docker inspect` matches what we claim.
 - Dependabot PRs need regular review, or they pile up.

@@ -12,7 +12,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 3. Passwords live in Vault. Each service gets only its own Vault login (AppRole) and reads only its own secrets.
 4. The databases are provisioned from Vault: one database and one user per service, and a user can't open another service's database.
 5. A second run changes nothing (`changed=0`). The last task calls the public URL, so a run only passes if the app really answers.
-6. Jenkins deploys every green build of `main` with the same playbook. Its Vault token can create login ids but can't read any secret.
+6. Jenkins deploys every green build of `main` with the same playbook. It holds only the deploy SSH key, no Vault token: creating a Vault login is the same as using it, so only the root token does that.
 
 ## What runs
 
@@ -99,34 +99,25 @@ It calls `scripts/ci-deploy.sh`, which runs `deploy.yml` in the same pinned Ansi
 | SSH key | none (Tailscale) | Jenkins credential `travel-plan-deploy-ssh` |
 | Host key | `known_hosts`, checked as `oci-demo` | same file, `HostKeyAlias=oci-demo` |
 | Files | repo mounted into the container | `infra/ansible` + key sent on stdin (`tar`): the agent's workspace is in a Docker volume the host can't mount by path |
-| Vault token | root token, only when needed | credential `travel-plan-vault-deploy`, policy `jenkins-deploy` |
+| Vault token | root token, only when needed | none |
 | Provisioning | yes (with the root token) | no (`-e app_provision=false`) |
 | Commit | `main` or `-e app_version=...` | the commit Jenkins built |
 
-`vault/policies/jenkins-deploy.hcl` allows exactly two things: read a service's role_id and create a
-secret_id. Jenkins only needs it when a service's login file is missing (new service). Reading
-`secret/...` is denied.
+**Why Jenkins has no Vault token.** A first version gave Jenkins a token that could read role_ids and
+create secret_ids, to make the login of a new service. With AppRole, a role_id plus a fresh secret_id
+*is* that service's login, so the token could read every service's secrets (found in the pre-PR review,
+removed before merging; the token was revoked and the policy deleted). Jenkins doesn't need it: the
+login files stay on the server, and a new service also needs its database and RabbitMQ user, which only
+a root-token run makes. A Jenkins deploy with a missing file stops with "run from the laptop with the
+root token".
 
 ### One-time setup (done 2026-12-10)
 
-1. Write the `jenkins-deploy` policy: `site.yml --tags vault` with the root token (dry run first).
-2. Create the token inside the Vault container (root token), and check it:
-   ```bash
-   ssh ubuntu@oci-demo
-   docker exec -it travel-plan-vault sh
-   read -rs VAULT_TOKEN && export VAULT_TOKEN                  # root token (hidden)
-   vault token create -policy=jenkins-deploy -orphan -ttl=768h -display-name=jenkins-deploy -field=token
-   read -rs JT                                                 # paste the new token (hidden)
-   VAULT_TOKEN=$JT vault read -field=role_id auth/approle/role/user/role-id >/dev/null && echo "role-id: ok"
-   VAULT_TOKEN=$JT vault kv get secret/user/db                 # must say: permission denied
-   unset VAULT_TOKEN JT; exit
-   ```
-3. Jenkins → job `travel-plan` → Credentials → store **Travel Plan CI** (the job's own store, listed under "Stores scoped to Travel Plan CI", so other jobs can't use them) → Global:
-   - `travel-plan-deploy-ssh`: SSH Username with private key, username `deploy`, key = `~/.ssh/travel-plan-deploy`.
-   - `travel-plan-vault-deploy`: Secret text, the token from step 2.
+Jenkins → job `travel-plan` (shown as **Travel Plan CI**: the job's id is `travel-plan`, its display
+name is "Travel Plan CI") → Credentials → store **Travel Plan CI** (the job's own store, listed under
+"Stores scoped to Travel Plan CI", so other jobs can't use it) → Global → Add Credentials:
 
-The token lives 32 days (768 h, Vault's default maximum). Before it expires, repeat step 2 and
-update the credential.
+- `travel-plan-deploy-ssh`: SSH Username with private key, username `deploy`, key = `~/.ssh/travel-plan-deploy`, no passphrase.
 
 ## After a server reboot
 
@@ -193,7 +184,8 @@ X-Content-Type-Options: nosniff
 X-Frame-Options: DENY
 ```
 
-`docker ps`: 17 `travel-plan-*` containers, all healthy. buy-01 (2 weeks), Jenkins (2 days),
+`docker ps`: 14 app containers (discovery, 2 gateways, 2 × user/travel/booking/payment, postgres, neo4j,
+rabbitmq) plus `travel-plan-vault`, all healthy. buy-01 (2 weeks), Jenkins (2 days),
 SonarQube (7 weeks), Caddy (2 months) and Vault (41 hours) kept their uptime: nothing else was restarted.
 
 ## Known limits
@@ -205,19 +197,19 @@ SonarQube (7 weeks), Caddy (2 months) and Vault (41 hours) kept their uptime: no
 - **secret_ids never expire** (same lifetimes as dev, TP-24). Rotate one by deleting `vault/<service>.env` and re-running with the root token.
 - **Data store admin passwords are used only on an empty volume.** Changing them in Vault doesn't change the running databases.
 - **`/actuator/health` is reachable through Caddy** until TP-15 restricts the gateway routes.
-- **The Jenkins agent is root-equivalent on the host.** It has the Docker socket (shared with buy-01). The SSH path and the narrow Vault token keep the deploy auditable, not isolated.
-- **A collaborator could read the deploy credentials** by changing the `Jenkinsfile` in a PR (PR builds of origin branches run the PR's `Jenkinsfile`). Only people with write access are trusted.
-- **The Jenkins Vault token expires after 32 days** and is replaced by hand (Jenkins section).
+- **The Jenkins agent is root-equivalent on the host.** It has the Docker socket (shared with buy-01). The SSH path keeps the deploy auditable, not isolated.
+- **A collaborator could read the deploy key** by changing the `Jenkinsfile` in a PR (PR builds of origin branches run the PR's `Jenkinsfile`). The key is root on the server, so only people with write access are trusted.
+- **Jenkins can't add a new service.** A new service needs a root-token run from the laptop first (login file, database, RabbitMQ user).
+- **Jenkins and laptop deploys can overlap.** `disableConcurrentBuilds()` only stops two Jenkins builds. Don't deploy by hand while a `main` build is running.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Missing on the server: [...]. Run from the laptop with the root token` | A secret file is missing and no `VAULT_TOKEN` | First deploy steps above |
+| `Missing on the server: [...]. Run from the laptop with the root token` | A login or password file is missing (new service, or a Jenkins run on a fresh server) | First deploy steps above, from the laptop |
 | `Check Vault is unsealed` fails | Vault sealed (reboot or restart) | `scripts/vault-unseal.sh`, then re-run |
 | `Check the app answers through Caddy` fails after 12 tries | A service did not register in Eureka, or Caddy can't reach the gateways | `docker ps` (all healthy?), `docker logs travel-plan-gateway-1`, `docker network inspect travel-plan-edge` (Caddy listed?) |
 | Provisioning `FAIL ...` lines | The proof found a problem | Re-run with `-e app_no_log=false` to see the error. That prints passwords: never keep that output |
 | Dry run: "Compose can't be checked now" | New commit, image or secret file | Expected; the real run builds and starts it |
 | Jenkins Deploy: `Host key verification failed` | Server key changed, or `HostKeyAlias` missing | See ansible.md, "The server's host key" |
 | Jenkins Deploy: `Permission denied (publickey)` | Wrong key or username in `travel-plan-deploy-ssh` | Username must be `deploy`, key `travel-plan-deploy` |
-| Jenkins Deploy: `permission denied` from Vault | Token expired (32 days) | Jenkins section, step 2 |

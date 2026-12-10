@@ -39,9 +39,6 @@ vault_infra_secrets:
   postgres: postgres
   neo4j: neo4j
   rabbitmq: admin
-# Policies that are not a service (no AppRole): jenkins-deploy = the Jenkins deploy token (TP-25),
-# which can create login ids but read no secret (ADR-016).
-vault_extra_policies: [jenkins-deploy]
 vault_policies_dir: "{{ playbook_dir }}/../../vault/policies"
 # AppRole lifetimes: same as dev (TP-6). secret_id never expires, token 1 h, max 24 h.
 vault_approle:

@@ -14,7 +14,7 @@ the payment keys. Decision: ADR-016 (amended in TP-24). The Ansible `vault` role
 | TLS | One self-signed certificate made by Ansible: `/opt/travel-plan/vault/tls/vault.crt` (names `vault`, `localhost`, `127.0.0.1`, valid 3 years). Services trust this file |
 | Config | `/opt/travel-plan/vault/config/vault.hcl` (from `roles/vault/templates/vault.hcl.j2`) |
 | Unseal | 3 key parts, any 2 open Vault. All parts and the root token are in Ayoub's password manager, never on the server or in the repo |
-| Jenkins | Token with policy `jenkins-deploy` (`vault/policies/jenkins-deploy.hcl`): read role_ids, create secret_ids, no secret. 32 days. Setup: [deploy.md](deploy.md), "Jenkins" |
+| Jenkins | No Vault access. Creating a secret_id is the same as logging in as that service, so only root-token runs create service logins (ADR-016, amended in TP-25; [deploy.md](deploy.md), "Jenkins") |
 | Login for services | One AppRole per service, policy `vault/policies/<service>.hcl` (read its own `secret/<service>/*` only). Token 1 h, max 24 h, secret_id without expiry (same as dev) |
 
 KV v2 layout (same as dev): `secret/<service>/db` for user, travel, booking, payment;

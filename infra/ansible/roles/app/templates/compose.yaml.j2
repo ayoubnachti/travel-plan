@@ -5,7 +5,8 @@
 # Same services and hardening as the repo's compose.yaml (ADR-017, ADR-021). Differences:
 # - images are built on the server from commit {{ app_image_tag }} (no registry);
 # - data and edge are networks made by the vault and caddy roles (external here);
-# - data store passwords come from root-made files in /run/secrets, not environment variables;
+# - PostgreSQL and Neo4j admin passwords come from root-made files in /run/secrets, not environment
+#   variables (the RabbitMQ admin is created by the app role's provisioning);
 # - each service logs in to Vault with its own AppRole (vault/<service>.env, root-only on the host).
 # No published ports: Caddy reaches the gateways over the edge network.
 name: {{ app_project }}

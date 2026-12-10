@@ -6,7 +6,7 @@
 app_project: travel-plan
 
 # Code to deploy. The repo is public, so the server clones it without a token.
-# By hand: main. Jenkins (step 2) passes the commit it built: -e app_version=<sha>.
+# By hand: main. Jenkins passes the commit it built (docs/ops/deploy.md, "Jenkins").
 app_repo: https://github.com/ayoubnachti/travel-plan.git
 app_version: main
 
@@ -58,8 +58,8 @@ app_vault_ca_host: "{{ app_base_dir }}/vault/tls/vault.crt"
 app_vault_ca_container: /etc/travel-plan/vault-ca.crt
 
 # Vault token, read from the laptop's environment (scripts/ansible.sh passes VAULT_TOKEN).
-# - Root token (laptop run): creates missing login files and password files, provisions the data stores.
-# - Jenkins deploy token (step 2): can only create login ids, so Jenkins runs with -e app_provision=false.
+# Only the root token is used: it creates missing login and password files and provisions the
+# data stores. Without it (Jenkins) those steps are skipped, and a missing file stops the run.
 app_vault_token: "{{ lookup('ansible.builtin.env', 'VAULT_TOKEN') }}"
 app_provision: "{{ app_vault_token | length > 0 }}"
 

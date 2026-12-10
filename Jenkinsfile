@@ -306,7 +306,9 @@ pipeline {
         }
 
         // TP-25: deploy every green build of main to the server (docs/ops/deploy.md, "Jenkins").
-        // PR builds never deploy. disableConcurrentBuilds() keeps two deploys from overlapping.
+        // PR builds never deploy. disableConcurrentBuilds() stops two Jenkins builds overlapping
+        // (not a deploy run by hand from a laptop at the same time: known limit in deploy.md).
+        // Jenkins has no Vault access: it only needs the deploy SSH key.
         stage('Deploy') {
             when {
                 branch 'main'
@@ -316,10 +318,6 @@ pipeline {
                     sshUserPrivateKey(
                         credentialsId: 'travel-plan-deploy-ssh',
                         keyFileVariable: 'DEPLOY_KEY'
-                    ),
-                    string(
-                        credentialsId: 'travel-plan-vault-deploy',
-                        variable: 'VAULT_TOKEN'
                     )
                 ]) {
                     sh 'scripts/ci-deploy.sh'

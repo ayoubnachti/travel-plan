@@ -78,7 +78,7 @@
         container: "{{ vault_container }}"
         argv: [vault, policy, read, "{{ item }}"]
         env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
-      loop: "{{ vault_services + vault_extra_policies }}"
+      loop: "{{ vault_services }}"
       register: vault_policies
       changed_when: false
       failed_when: vault_policies.rc not in [0, 2]

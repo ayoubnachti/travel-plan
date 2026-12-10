@@ -3,11 +3,11 @@
 
 # Automation account (ADR-017): NOPASSWD sudo, no password, key-only, not in the docker group.
 common_deploy_user: deploy
-# Its public key. The private key never enters the repo (Jenkins credential in TP-25).
+# Its public key. The private key never enters the repo: it is the Jenkins credential travel-plan-deploy-ssh.
 common_deploy_public_key: ""
 
 # OpenSSH (sshd): who may log in, and how many key tries per connection.
-# Only deploy (Jenkins in TP-25). People log in through Tailscale SSH, which doesn't use sshd;
+# Only deploy (Jenkins deploys, docs/ops/deploy.md). People log in through Tailscale SSH, which doesn't use sshd;
 # the Tailscale policy controls it. Port 22 is closed to the internet (ADR-017).
 common_ssh_allow_users:
   - "{{ common_deploy_user }}"
