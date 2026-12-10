@@ -106,7 +106,7 @@ It calls `scripts/ci-deploy.sh`, which runs `deploy.yml` in the same pinned Ansi
 **Why Jenkins has no Vault token.** A first version gave Jenkins a token that could read role_ids and
 create secret_ids, to make the login of a new service. With AppRole, a role_id plus a fresh secret_id
 *is* that service's login, so the token could read every service's secrets (found in the pre-PR review,
-removed before merging; the token was revoked and the policy deleted). Jenkins doesn't need it: the
+removed before merging: the token was revoked, the policy deleted and the Jenkins credential `travel-plan-vault-deploy` deleted). Jenkins doesn't need it: the
 login files stay on the server, and a new service also needs its database and RabbitMQ user, which only
 a root-token run makes. A Jenkins deploy with a missing file stops with "run from the laptop with the
 root token".

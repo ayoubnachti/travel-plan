@@ -1,6 +1,6 @@
 # ADR-016: TLS and secrets
 
-- **Status:** Accepted (amended 2026-12-08 in TP-24: Vault setup; amended 2026-12-10 in TP-25: how services get their login)
+- **Status:** Accepted (amended 2026-12-08 in TP-24: Vault setup; amended 2026-12-10 in TP-25: how services get their login; deploy user has no Vault access)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -35,7 +35,7 @@ No secret may be in the repo. A fresh clone must still start with one command.
 
 **What is stored:** database passwords, API keys (Stripe, PayPal), the private key that signs the JWTs (ADR-013), the Grafana admin password. They are static secrets in the KV v2 engine.
 
-**The deploy user** can create the login ids that services need. It cannot read the services' secrets.
+**The deploy user** can create the login ids that services need. It cannot read the services' secrets. (Replaced in TP-25, see below: the deploy user has no Vault access.)
 
 **Amended in TP-24 (2026-12-08), simpler for the deadline:** `file` storage on a Docker volume; one self-signed certificate made by Ansible instead of an internal CA, no rotation; the key is split into **3 parts, any 2** open Vault (not 5/3), all held by Ayoub; the root token is kept offline, not revoked; AppRole lifetimes as in dev. Details and known limits: `docs/ops/vault-server.md`.
 
