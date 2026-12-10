@@ -1,26 +1,22 @@
 spring:
   config:
     import:
-      - vault:///travel/db
-      - vault:///travel/rabbitmq
+      - optional:vault://secret/travel/db?prefix=spring.datasource.
+      - optional:vault://secret/travel/rabbitmq?prefix=spring.rabbitmq.
 
   application:
     name: travel
 
   cloud:
     vault:
-      uri: ${SPRING_CLOUD_VAULT_URI:http://localhost:8200}
-      authentication: ${SPRING_CLOUD_VAULT_AUTHENTICATION:APPROLE}
-      app-role:
-        role-id: ${SPRING_CLOUD_VAULT_APPROLE_ROLEID}
-        secret-id: ${SPRING_CLOUD_VAULT_APPROLE_SECRETID}
+      fail-fast: true
 
     loadbalancer:
       cache:
         enabled: false
 
 server:
-  port: ${SERVER_PORT:8080}
+  port: 8082
 
 eureka:
   client:
