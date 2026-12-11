@@ -20,7 +20,7 @@ import org.springframework.web.util.UriComponentsBuilder;
  * Cloud 2026.0.0).
  * <p>
  * 5.1.0 sends the whole import, query included
- * ({@code secret/user/db?prefix=spring.datasource.}), to Vault as the secret
+ * ({@code secret/travel/db?prefix=spring.datasource.}), to Vault as the secret
  * path, and Spring Vault's KV v2 client rejects it. The upstream fix (commit
  * 15fe504, "Consider only the Vault path for backend metadata from config data
  * imports") is on main but not released. This resolver does the same: Vault

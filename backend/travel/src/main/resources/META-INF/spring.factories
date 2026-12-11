@@ -1,1 +1,4 @@
-org.springframework.boot.context.config.ConfigDataLocationResolver=com.travelplan.travel.vault.PathOnlyVaultConfigDataLocationResolver
+# Workaround for spring-cloud-vault gh-1033 (see PathOnlyVaultConfigDataLocationResolver).
+# Ordered before Spring Cloud Vault's own resolver. Delete when Spring Cloud ships the fix.
+org.springframework.boot.context.config.ConfigDataLocationResolver=\
+com.travelplan.travel.vault.PathOnlyVaultConfigDataLocationResolver
