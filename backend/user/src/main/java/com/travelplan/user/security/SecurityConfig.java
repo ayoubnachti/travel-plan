@@ -36,9 +36,8 @@ public class SecurityConfig {
                         .permitAll().requestMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll()
                         // Container health check. Actuator is not routed by Caddy or the gateway.
                         .requestMatchers("/actuator/health/**", "/actuator/health").permitAll()
-                        // Temporary: the deploy check calls it without a token (deploy.md). Locked in
-                        // #15.
-                        .requestMatchers(HttpMethod.GET, "/api/users/ping").permitAll().anyRequest().hasRole("ADMIN"))
+                        // Phase 1: everything else needs ADMIN (ping included since #15).
+                        .anyRequest().hasRole("ADMIN"))
                 .oauth2ResourceServer(oauth -> oauth.bearerTokenResolver(bearerTokenResolver())
                         .jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))
                         .authenticationEntryPoint(problems).accessDeniedHandler(problems))
