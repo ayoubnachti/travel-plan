@@ -1,8 +1,8 @@
 spring:
   config:
     import:
-      - optional:vault://secret/travel/db?prefix=spring.datasource.
-      - optional:vault://secret/travel/rabbitmq?prefix=spring.rabbitmq.
+      - vault://secret/travel/db?prefix=spring.datasource.
+      - vault://secret/travel/rabbitmq?prefix=spring.rabbitmq.
 
   application:
     name: travel
@@ -13,10 +13,10 @@ spring:
 
     loadbalancer:
       cache:
-        enabled: false
+        enabled: false   # EurekaDiscoveryClient already caches (Spring Cloud LoadBalancer docs)
 
 server:
-  port: 8082
+  port: ${SERVER_PORT:8082}
 
 eureka:
   client:

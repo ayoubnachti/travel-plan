@@ -1,0 +1,1 @@
+org.springframework.boot.context.config.ConfigDataLocationResolver=com.travelplan.travel.vault.PathOnlyVaultConfigDataLocationResolver
