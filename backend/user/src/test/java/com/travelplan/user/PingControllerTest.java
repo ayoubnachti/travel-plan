@@ -23,7 +23,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @Import(TestSecurity.class)
 @WebMvcTest(controllers = PingController.class, properties = {"spring.cloud.vault.enabled=false",
         "spring.config.on-not-found=ignore",
-        // The forced-500 test logs a stack trace on purpose; keep it out of the build log.
+        // The forced-500 test logs a stack trace on purpose; keep it out of the build
+        // log.
         "logging.level.com.travelplan.user.web.ApiExceptionHandler=OFF"})
 class PingControllerTest {
 
