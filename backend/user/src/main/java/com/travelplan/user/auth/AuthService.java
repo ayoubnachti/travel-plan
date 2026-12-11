@@ -102,9 +102,10 @@ public class AuthService {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        Instant expiresAt = clock.instant().plus(properties.refreshTokenTtl());
+        Instant now = clock.instant();
+        Instant expiresAt = now.plus(properties.refreshTokenTtl());
         refreshTokens.save(new RefreshToken(user, hash(raw), expiresAt));
-        return new Session(accessTokenIssuer.issue(user), raw, expiresAt);
+        return new Session(accessTokenIssuer.issue(user), raw, expiresAt, now);
     }
 
     /**

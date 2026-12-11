@@ -3,7 +3,6 @@ package com.travelplan.user.auth;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import java.time.Clock;
 import java.time.Duration;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -28,12 +27,10 @@ class AuthController {
 
     private final AuthService authService;
     private final RefreshCookies cookies;
-    private final Clock clock;
 
-    AuthController(AuthService authService, RefreshCookies cookies, Clock clock) {
+    AuthController(AuthService authService, RefreshCookies cookies) {
         this.authService = authService;
         this.cookies = cookies;
-        this.clock = clock;
     }
 
     record LoginRequest(@NotBlank @Size(max = 50) String username, @NotBlank @Size(max = 72) String password) {
@@ -68,10 +65,12 @@ class AuthController {
     }
 
     private ResponseEntity<TokenResponse> respond(Session session) {
-        long expiresIn = Duration.between(clock.instant(), session.accessToken().expiresAt()).toSeconds();
+        // Measured from the session's own "now": no second clock read, so no 899 /
+        // 604799.
+        long expiresIn = Duration.between(session.issuedAt(), session.accessToken().expiresAt()).toSeconds();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE,
-                        cookies.create(session.refreshToken(), session.refreshTokenExpiresAt(), clock.instant())
+                        cookies.create(session.refreshToken(), session.refreshTokenExpiresAt(), session.issuedAt())
                                 .toString())
                 .body(new TokenResponse(session.accessToken().value(), "Bearer", expiresIn));
     }

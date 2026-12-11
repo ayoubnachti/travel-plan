@@ -45,7 +45,7 @@
 			<groupId>org.springframework.cloud</groupId>
 			<artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
 		</dependency>
-		<!-- Secrets from Vault (ADR-016): DB login now, JWT key and seeded ADMIN in later steps -->
+		<!-- Secrets from Vault (ADR-016): DB login, JWT keypair, seeded ADMIN login -->
 		<dependency>
 			<groupId>org.springframework.cloud</groupId>
 			<artifactId>spring-cloud-starter-vault-config</artifactId>

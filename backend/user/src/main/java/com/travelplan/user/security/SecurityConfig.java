@@ -12,6 +12,8 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -37,9 +39,9 @@ public class SecurityConfig {
                         // Temporary: the deploy check calls it without a token (deploy.md). Locked in
                         // #15.
                         .requestMatchers(HttpMethod.GET, "/api/users/ping").permitAll().anyRequest().hasRole("ADMIN"))
-                .oauth2ResourceServer(
-                        oauth -> oauth.jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))
-                                .authenticationEntryPoint(problems).accessDeniedHandler(problems))
+                .oauth2ResourceServer(oauth -> oauth.bearerTokenResolver(bearerTokenResolver())
+                        .jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))
+                        .authenticationEntryPoint(problems).accessDeniedHandler(problems))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(problems).accessDeniedHandler(problems))
                 .httpBasic(basic -> basic.disable()).formLogin(form -> form.disable())
                 .logout(logout -> logout.disable());
@@ -55,6 +57,22 @@ public class SecurityConfig {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(jwtPublicKey).build();
         decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(properties.issuer()));
         return decoder;
+    }
+
+    /**
+     * Reads the Bearer header everywhere except the open token routes. A client
+     * calling /api/auth/refresh usually still sends its expired access token; it
+     * must reach the refresh endpoint instead of getting a 401 for that token.
+     */
+    static BearerTokenResolver bearerTokenResolver() {
+        DefaultBearerTokenResolver header = new DefaultBearerTokenResolver();
+        return request -> {
+            String path = request.getRequestURI().substring(request.getContextPath().length());
+            if (path.startsWith("/api/auth/") || path.startsWith("/.well-known/")) {
+                return null;
+            }
+            return header.resolve(request);
+        };
     }
 
     /** Claim {@code role: ADMIN} becomes authority {@code ROLE_ADMIN}. */

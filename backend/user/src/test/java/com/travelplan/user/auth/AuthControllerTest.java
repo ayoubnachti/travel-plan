@@ -11,14 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.travelplan.user.security.TestSecurity;
 import com.travelplan.user.token.AccessToken;
 import jakarta.servlet.http.Cookie;
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -26,18 +22,10 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = AuthController.class, properties = {"spring.cloud.vault.enabled=false",
         "spring.config.on-not-found=ignore"})
-@Import({AuthConfig.class, RefreshCookies.class, AuthControllerTest.FixedClock.class, TestSecurity.class})
+@Import({AuthConfig.class, RefreshCookies.class, TestSecurity.class})
 class AuthControllerTest {
 
     static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
-
-    @TestConfiguration
-    static class FixedClock {
-        @Bean
-        Clock clock() {
-            return Clock.fixed(NOW, ZoneOffset.UTC);
-        }
-    }
 
     @Autowired
     private MockMvc mvc;
@@ -46,7 +34,7 @@ class AuthControllerTest {
     private AuthService authService;
 
     private final Session session = new Session(new AccessToken("access.jwt", NOW.plusSeconds(900)), "raw-refresh",
-            NOW.plusSeconds(7 * 24 * 3600));
+            NOW.plusSeconds(7 * 24 * 3600), NOW);
 
     @Test
     void loginReturnsTheAccessTokenAndSetsTheRefreshCookie() throws Exception {
@@ -112,5 +100,23 @@ class AuthControllerTest {
         mvc.perform(post("/api/auth/logout").cookie(new Cookie("refresh_token", "raw-old")))
                 .andExpect(status().isNoContent())
                 .andExpect(header().string("Set-Cookie", containsString("Max-Age=0")));
+    }
+
+    @Test
+    void refreshIgnoresAnExpiredBearerHeader() throws Exception {
+        given(authService.refresh("raw-old")).willReturn(session);
+        String expired = TestSecurity.token("ADMIN", TestSecurity.ISSUER, NOW.minusSeconds(3600), TestSecurity.keys());
+
+        mvc.perform(post("/api/auth/refresh").cookie(new Cookie("refresh_token", "raw-old")).header("Authorization",
+                "Bearer " + expired)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").value("access.jwt"));
+    }
+
+    @Test
+    void logoutIgnoresAnExpiredBearerHeader() throws Exception {
+        String expired = TestSecurity.token("ADMIN", TestSecurity.ISSUER, NOW.minusSeconds(3600), TestSecurity.keys());
+
+        mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + expired))
+                .andExpect(status().isNoContent());
     }
 }

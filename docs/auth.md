@@ -10,8 +10,9 @@ lockout: #14.
    key (RS256) that only it can read from Vault (`secret/user/jwt`).
 2. Login gives a 15-minute **access token** (a JWT with the user id and role) and a 7-day
    **refresh token** in an `HttpOnly` cookie. The browser's JavaScript never sees the refresh token.
-3. Every request carries the access token. Each service checks the signature, the expiry and the
-   issuer. Every API needs the `ADMIN` role in phase 1: no token is 401, another role is 403.
+3. Every request carries the access token. The service checks the signature, the expiry and the
+   issuer (today `user`; the other services in #15). Every API needs the `ADMIN` role in phase 1:
+   no token is 401, another role is 403.
 4. When the access token expires, the client calls `/api/auth/refresh`: the used refresh token is
    revoked and a new one is issued (rotation). If an already-used refresh token comes back, it was
    stolen: every session of that user is revoked.
@@ -30,8 +31,10 @@ All behind the gateway at `https://travel.ayoubnachti.dev` (dev: `http://127.0.0
 | `GET /api/users/ping` | open (temporary) | | 200 instance id | used by the deploy check; locked in #15 |
 | `GET /.well-known/jwks.json` | internal only | | 200 public key (JWK Set) | not routed by Caddy or the gateway |
 
-Every error body is `application/problem+json` (RFC 9457). A 401 also has a
-`WWW-Authenticate: Bearer` header.
+Every error body is `application/problem+json` (RFC 9457). A 401 from a protected API also has a
+`WWW-Authenticate: Bearer` header (the 401s of login and refresh don't: they aren't about a Bearer
+token). The open `/api/auth/*` routes ignore any `Authorization` header, so a client can send its
+expired access token along with a refresh call without being refused.
 
 ## Tokens
 
@@ -50,7 +53,8 @@ depend on the signing key.
 
 **Both `user` replicas** read the same key from Vault, so a token from one replica is valid on the
 other, and the `kid` is the same on both. Two refreshes of the same token at the same moment can't
-both succeed: the row is locked (`SELECT ... FOR UPDATE`).
+both succeed: the row is locked (`SELECT ... FOR UPDATE`), and the second one is treated as reuse
+(see Known limits).
 
 ## Seeded ADMIN
 
@@ -66,5 +70,10 @@ the password. Changing the password in Vault later doesn't change the existing a
 - **`/api/users/ping` is open** until #15 changes the deploy check to a token-free health route.
 - **No login rate limit or lockout yet:** #14.
 - **No password change endpoint yet:** users CRUD is #16.
+- **Two refreshes of the same token at once end every session of that user.** The second request
+  waits for the row lock, then finds a revoked token, which looks like reuse of a stolen token. Two
+  browser tabs refreshing at the same moment can cause it: the user logs in again. The frontend
+  avoids it by running one refresh at a time (one shared in-flight request). A grace window was not
+  added: it would let a stolen token be replayed within that window.
 - **Expired refresh rows are not deleted.** They are tiny and revoked/expired rows can't be used;
   a cleanup job can come later.

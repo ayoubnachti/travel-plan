@@ -1,7 +1,11 @@
 package com.travelplan.user;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -33,5 +37,16 @@ class PingControllerTest {
 
         mvc.perform(get("/api/users/ping")).andExpect(status().isOk()).andExpect(jsonPath("$.service").value("user"))
                 .andExpect(jsonPath("$.instance").value("user:test-instance"));
+    }
+
+    @Test
+    void unexpectedErrorGives500ProblemDetailWithoutInternals() throws Exception {
+        given(registration.getInstanceId()).willThrow(new IllegalStateException("db password is hunter2"));
+
+        mvc.perform(get("/api/users/ping")).andExpect(status().isInternalServerError())
+                .andExpect(header().string("Content-Type", containsString("application/problem+json")))
+                .andExpect(jsonPath("$.detail").value("Unexpected error."))
+                .andExpect(content().string(not(containsString("hunter2"))))
+                .andExpect(content().string(not(containsString("IllegalStateException"))));
     }
 }

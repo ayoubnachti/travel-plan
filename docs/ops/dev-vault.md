@@ -121,7 +121,8 @@ dc exec -T -e VAULT_TOKEN="$ROOT_TOKEN" vault vault policy list
 
 ## Services that read Vault
 
-`user` reads `secret/user/db` at startup (TP-13). Rules for every service:
+`user` reads `secret/user/db`, `secret/user/jwt` and `secret/user/admin` at startup (TP-13). Rules
+for every service:
 
 - Each container receives only its own `role_id` and `secret_id`, never the whole
   `.env.vault`. `compose.dev.yaml` maps `<SERVICE>_VAULT_ROLE_ID` / `<SERVICE>_VAULT_SECRET_ID`

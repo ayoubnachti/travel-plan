@@ -51,6 +51,7 @@ class AuthServiceTest {
 
         assertThat(session.accessToken().value()).isEqualTo("access.jwt");
         assertThat(session.refreshTokenExpiresAt()).isEqualTo(now.plus(Duration.ofDays(7)));
+        assertThat(session.issuedAt()).isEqualTo(now);
         RefreshToken saved = savedToken();
         assertThat(saved.getTokenHash()).hasSize(64).isEqualTo(AuthService.hash(session.refreshToken()))
                 .isNotEqualTo(session.refreshToken());
