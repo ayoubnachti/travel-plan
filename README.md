@@ -42,7 +42,7 @@ With images already built, it takes about 2–3 minutes.
 | What | URL |
 |---|---|
 | Gateway (all API traffic) | http://127.0.0.1:8080/api/... |
-| Routing check (temporary) | http://127.0.0.1:8080/api/{users,travels,bookings,payment-methods}/ping |
+| Routing check (ADMIN token) | http://127.0.0.1:8080/api/{users,travels,bookings,payment-methods}/ping |
 | Eureka dashboard | http://127.0.0.1:8761 |
 | Vault (dev) | http://127.0.0.1:8200 |
 | PostgreSQL | `127.0.0.1:5432`, `<service>_db` / `<service>_svc` |
@@ -54,12 +54,15 @@ All ports listen on loopback only. Passwords: `.env` (admin users) and the dev V
 Schemas: [docs/schema.md](docs/schema.md).
 
 ### Smoke test
-Wait about 60–90 s after the services report healthy (Eureka refresh cycles), then:
+Wait about 60–90 s after the services report healthy (Eureka refresh cycles), then log in as the
+seeded ADMIN ("Log in" below) and call a ping route with the token (every API needs ADMIN):
 ```bash
-curl http://127.0.0.1:8080/api/users/ping
+curl -s http://127.0.0.1:8080/api/users/ping -H 'Authorization: Bearer <accessToken>'
 # {"instance":"user:<uuid>","service":"user"}
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/travels/ping   # no token
+# 401
 ```
-Run it again: the answer alternates between the 2 user replicas.
+Run the first one again: the answer alternates between the 2 user replicas.
 
 `.env` and `.env.vault` hold fake dev values only and are git-ignored.
 Dev Vault details: [docs/ops/dev-vault.md](docs/ops/dev-vault.md).

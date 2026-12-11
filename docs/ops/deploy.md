@@ -41,7 +41,7 @@ The caddy role uses it for its upstreams and the app role for the replicas, so t
    - RabbitMQ: vhost `travel-plan`, `admin` (management UI), `user_svc` / `travel_svc` / `booking_svc` with no tags, `guest` deleted. Rights come from `app_rabbitmq_permissions`.
    - Neo4j: `neo4j/constraints.cypher` (every statement is `IF NOT EXISTS`), then a check of the 5 uniqueness constraints.
 5. **Everything else:** `docker compose up --wait`. Only containers whose configuration changed are recreated.
-6. **Check:** `GET https://travel.ayoubnachti.dev/api/users/ping` from the machine running Ansible, through the internet, Caddy and the gateways. Then `GET /` must return the Angular page (`<app-root>`), through Caddy and `web`.
+6. **Check:** `POST https://travel.ayoubnachti.dev/api/auth/refresh` without a cookie, from the machine running Ansible, through the internet, Caddy and the gateways; it must answer 401 ProblemDetail, which only `user` gives (every other API needs an ADMIN token since TP-15, docs/auth.md). The proof outputs below that use `/api/users/ping` without a token predate TP-15. Then `GET /` must return the Angular page (`<app-root>`), through Caddy and `web`.
 
 ## Admin dashboard (web)
 

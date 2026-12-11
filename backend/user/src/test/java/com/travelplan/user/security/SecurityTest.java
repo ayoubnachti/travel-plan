@@ -85,9 +85,14 @@ class SecurityTest {
     }
 
     @Test
-    void pingStaysOpenForTheDeployCheck() throws Exception {
+    void pingNeedsAnAdminToken() throws Exception {
         given(registration.getInstanceId()).willReturn("user:test");
-        mvc.perform(get("/api/users/ping")).andExpect(status().isOk());
+        expectProblem(mvc.perform(get("/api/users/ping")), 401);
+        expectProblem(
+                mvc.perform(get("/api/users/ping").header("Authorization", "Bearer " + TestSecurity.token("TRAVELER"))),
+                403);
+        mvc.perform(get("/api/users/ping").header("Authorization", "Bearer " + TestSecurity.token("ADMIN")))
+                .andExpect(status().isOk());
     }
 
     private ResultActions me(String token) throws Exception {
