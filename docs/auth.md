@@ -122,8 +122,10 @@ the password. Changing the password in Vault later doesn't change the existing a
 - **No login rate limit or lockout.** Cut on 2026-12-11 (#14 closed, not planned). Passwords are
   BCrypt hashes and the seeded ADMIN password is 48 random characters, but nothing slows down
   repeated guesses. ADR-013 planned it.
-- **The gateway waits up to ~30 s for the JWKS fetch** if `user` hangs (default timeouts); the
-  services give up after 2 s. Only the first request after start or a cache expiry fetches the key.
+- **A JWKS fetch can wait up to ~30 s** if `user` hangs (Spring's default client timeouts, in the
+  gateway and every service). Only the first request after start or a cache expiry fetches the key.
+  Shorter timeouts need a custom `RestTemplate`, which is deprecated for removal (CI refuses the
+  warning).
 - **Service-to-service HTTP calls** (booking → travel in #18) must forward the caller's
   `Authorization` header, or they get 401.
 - **No password change endpoint yet:** users CRUD is #16.
