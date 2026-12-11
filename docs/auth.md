@@ -84,6 +84,30 @@ both succeed: the row is locked (`SELECT ... FOR UPDATE`), and the second one is
   token 401. A new controller is ADMIN-only without extra code; its tests send
   `TestSecurity.token("ADMIN")`.
 
+### Proof (dev stack, 2026-12-11)
+
+Fresh `scripts/dev-up.sh`, 2 replicas of every service, logged in as the seeded ADMIN:
+
+```
+$ for p in users travels bookings payment-methods; do ...; done   # no token / ADMIN token
+users            none=401 admin=200
+travels          none=401 admin=200
+bookings         none=401 admin=200
+payment-methods  none=401 admin=200
+$ curl -s -X POST http://127.0.0.1:8080/api/auth/refresh          # the deploy check: answered by user
+{"detail":"The session has expired. Please log in again.","status":401,"title":"Unauthorized"}
+$ curl -s -H "Authorization: Bearer ${TOKEN}x" http://127.0.0.1:8080/api/travels/ping   # changed token
+{"type":"about:blank","title":"Unauthorized","status":401,"detail":"Missing, invalid or expired access token."}
+$ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/actuator/env            # gateway actuator
+401
+$ docker stop travel-plan-user-1    # one user replica down: the key is cached
+$ for i in 1 2 3 4; do curl ... -H "Authorization: Bearer $TOKEN" .../api/travels/ping; done
+200 200 200 200
+```
+
+A live 403 needs a non-ADMIN account, which comes with users CRUD (#16); until then the 403 is
+proven by each service's `SecurityTest`.
+
 ## Seeded ADMIN
 
 On start, if no `ADMIN` account exists, `user` creates `admin` with the password from Vault
