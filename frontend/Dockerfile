@@ -4,7 +4,7 @@
 #   docker build -t travel-plan/web:dev frontend
 
 # ---- build: the same Node version as CI (ADR-006) ----
-FROM node:22.23.4-trixie-slim AS build
+FROM node:26.14.0-trixie-slim AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
