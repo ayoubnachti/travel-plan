@@ -23,6 +23,41 @@ Rules:
 
 The tables of each database are added here by the ticket that creates them.
 
+### `user_db` (TP-13)
+
+Migrations: `backend/user/src/main/resources/db/migration`.
+
+```mermaid
+erDiagram
+    users ||--o{ refresh_tokens : "has"
+    users {
+        uuid id PK
+        varchar username UK "lower case only"
+        varchar password_hash "BCrypt"
+        varchar role "ADMIN | TRAVEL_MANAGER | TRAVELER"
+        timestamptz created_at
+        timestamptz updated_at
+        bigint version "optimistic locking"
+    }
+    refresh_tokens {
+        uuid id PK
+        uuid user_id FK
+        varchar token_hash UK "SHA-256, hex"
+        timestamptz expires_at
+        timestamptz revoked_at "null = not revoked"
+        timestamptz created_at
+    }
+```
+
+| Table | Why it looks like this |
+|---|---|
+| `users` | One row per account. `role` is text with a CHECK, not a PostgreSQL enum: JPA maps it with `@Enumerated(STRING)`, and adding a role later is one CHECK change. `username` is unique and must be lower case, so `Admin` and `admin` can't both exist. Only a BCrypt hash of the password is stored. |
+| `refresh_tokens` | Only a SHA-256 hash of each refresh token is stored: a copy of the database gives no usable token. Each refresh revokes the old row and adds a new one (rotation, ADR-013). |
+
+| Delete | Effect |
+|---|---|
+| a user | its refresh tokens are deleted (`ON DELETE CASCADE`). Bookings are cancelled by the `user.deleted` event (ADR-005, later ticket). |
+
 ## Neo4j
 
 ### Why a graph, and why it is empty now

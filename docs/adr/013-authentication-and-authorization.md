@@ -1,6 +1,6 @@
 # ADR-013: Authentication and authorization
 
-- **Status:** Accepted
+- **Status:** Accepted (implemented in TP-13 for the `user` service: [docs/auth.md](../auth.md). Refresh token lifetime set to 7 days; reuse of a revoked refresh token revokes every session of that user)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 

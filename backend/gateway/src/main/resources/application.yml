@@ -12,7 +12,8 @@ spring:
             - id: user
               uri: lb://user
               predicates:
-                - Path=/api/users/**
+                # /api/auth/**: login, refresh, logout (TP-13, ADR-013), served by the user service
+                - Path=/api/users/**,/api/auth/**
             - id: travel
               uri: lb://travel
               predicates:

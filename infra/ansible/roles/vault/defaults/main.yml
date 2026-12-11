@@ -39,6 +39,9 @@ vault_infra_secrets:
   postgres: postgres
   neo4j: neo4j
   rabbitmq: admin
+# Seeded ADMIN of the admin dashboard (TP-13, ADR-013): secret/user/admin with this username and a
+# generated password. Read by the user service only (its policy covers secret/user/*).
+vault_user_admin_name: admin
 vault_policies_dir: "{{ playbook_dir }}/../../vault/policies"
 # AppRole lifetimes: same as dev (TP-6). secret_id never expires, token 1 h, max 24 h.
 vault_approle:

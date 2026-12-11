@@ -53,6 +53,14 @@ services:
     ports:
       - "127.0.0.1:15672:15672"   # management UI (AMQP 5672 stays internal)
     networks: [ data, devhost ]
+  # Services that read Vault (TP-13): same variable names as on the server (roles/app compose template),
+  # plain HTTP to the dev Vault. Only this service's own AppRole pair, from .env.vault (dev-up passes it).
+  user:
+    environment:
+      SPRING_CLOUD_VAULT_URI: http://vault:8200
+      SPRING_CLOUD_VAULT_AUTHENTICATION: APPROLE
+      SPRING_CLOUD_VAULT_APPROLE_ROLEID: ${USER_VAULT_ROLE_ID:-}
+      SPRING_CLOUD_VAULT_APPROLE_SECRETID: ${USER_VAULT_SECRET_ID:-}
 
 networks:
   devhost: {}
