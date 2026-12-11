@@ -1,7 +1,16 @@
 spring:
+  config:
+    import:
+      - vault://secret/travel/db?prefix=spring.datasource.
+      - vault://secret/travel/rabbitmq?prefix=spring.rabbitmq.
+
   application:
     name: travel
+
   cloud:
+    vault:
+      fail-fast: true
+
     loadbalancer:
       cache:
         enabled: false   # EurekaDiscoveryClient already caches (Spring Cloud LoadBalancer docs)
