@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.travelplan.user.security.TestSecurity;
 import com.travelplan.user.token.AccessToken;
 import jakarta.servlet.http.Cookie;
 import java.time.Clock;
@@ -25,7 +26,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = AuthController.class, properties = {"spring.cloud.vault.enabled=false",
         "spring.config.on-not-found=ignore"})
-@Import({AuthConfig.class, RefreshCookies.class, AuthControllerTest.FixedClock.class})
+@Import({AuthConfig.class, RefreshCookies.class, AuthControllerTest.FixedClock.class, TestSecurity.class})
 class AuthControllerTest {
 
     static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
