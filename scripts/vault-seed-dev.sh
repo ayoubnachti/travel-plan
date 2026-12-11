@@ -2,7 +2,8 @@
 # Seed the local dev Vault (compose.dev.yaml, dev mode) for Travel-Plan.
 # - one read-only policy per service (vault/policies/<service>.hcl)
 # - one AppRole per service
-# - fake DB and RabbitMQ credentials and a dev JWT RS256 keypair in KV v2 (mount "secret/")
+# - fake DB and RabbitMQ credentials, the seeded ADMIN login and a dev JWT RS256 keypair
+#   in KV v2 (mount "secret/")
 # - .env.vault (git-ignored): role_id + secret_id per service
 # - proof of least privilege: each AppRole reads only its own path
 # Safe to re-run. Dev only: never point this at a real Vault.
@@ -69,6 +70,12 @@ for s in "${RABBITMQ_SERVICES[@]}"; do
   [ -n "$password" ] || die "$var is empty in .env"
   v_root kv put "secret/$s/rabbitmq" username="${s}_svc" password="$password" >/dev/null
 done
+
+log "Writing the seeded ADMIN login"
+password="$(env_get USER_ADMIN_PASSWORD)"
+[ -n "$password" ] || die "USER_ADMIN_PASSWORD is empty in .env"
+v_root kv put secret/user/admin username=admin password="$password" >/dev/null
+unset password
 
 if v_root kv get secret/user/jwt >/dev/null 2>&1; then
   log "JWT keypair already present: kept"

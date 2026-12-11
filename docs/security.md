@@ -20,6 +20,10 @@ Minor and patch updates are grouped by ecosystem. Dependabot pull requests
 use the `chore(deps)` commit-message prefix and must pass normal CI checks
 and code review before merging.
 
+## Authentication
+
+Login, tokens, roles and their known limits: [auth.md](auth.md) (ADR-013).
+
 ## Secret protection
 
 - Gitleaks scans pull requests in CI, as defined by ADR-009.

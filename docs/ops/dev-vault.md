@@ -27,7 +27,8 @@ KV v2 engine mounted at `secret/`:
 | `secret/user/rabbitmq` | `username` (`user_svc`), `password` (from `.env`) | `user` AppRole |
 | `secret/travel/rabbitmq` | `username` (`travel_svc`), `password` (from `.env`) | `travel` AppRole |
 | `secret/booking/rabbitmq` | `username` (`booking_svc`), `password` (from `.env`) | `booking` AppRole |
-| `secret/user/jwt` | `private_key`, `public_key` (RS256, 2048-bit) | `user` AppRole |
+| `secret/user/jwt` | `private_key` (PKCS#8 PEM), `public_key` (X.509 SubjectPublicKeyInfo PEM) (RS256, 2048-bit) | `user` AppRole |
+| `secret/user/admin` | `username` (`admin`), `password` (`USER_ADMIN_PASSWORD` from `.env`) | `user` AppRole |
 
 `payment` has no RabbitMQ user: it neither publishes nor consumes events in phase 1.
 The PostgreSQL and RabbitMQ provisioning scripts read these paths, so the database
@@ -35,6 +36,10 @@ and broker passwords always match what the services will fetch.
 
 The JWT keypair is generated in memory with openssl, and only if it is missing.
 Re-runs keep the existing keypair.
+
+`secret/user/admin` is the login of the seeded ADMIN (ADR-013). The `user` service creates
+that account on first start if no ADMIN exists yet. Changing `USER_ADMIN_PASSWORD` later
+updates Vault on the next `dev-up`, but not an account that already exists.
 
 The script also writes `.env.vault` (git-ignored) with `<SERVICE>_VAULT_ROLE_ID` and
 `<SERVICE>_VAULT_SECRET_ID` for each service.
@@ -114,17 +119,39 @@ List policies:
 dc exec -T -e VAULT_TOKEN="$ROOT_TOKEN" vault vault policy list
 ```
 
-## Not done yet
+## Services that read Vault
 
-No service reads Vault yet. When one does (TP-13 for `user`, TP-20 for `travel`, and so on):
+`user` reads `secret/user/db`, `secret/user/jwt` and `secret/user/admin` at startup (TP-13). Rules
+for every service:
 
-- Each container must receive only its own `role_id` and `secret_id`, never the whole
-  `.env.vault`.
-- Use Spring Cloud Vault contextual locations, for example:
+- Each container receives only its own `role_id` and `secret_id`, never the whole
+  `.env.vault`. `compose.dev.yaml` maps `<SERVICE>_VAULT_ROLE_ID` / `<SERVICE>_VAULT_SECRET_ID`
+  to `SPRING_CLOUD_VAULT_APPROLE_ROLEID` / `SPRING_CLOUD_VAULT_APPROLE_SECRETID`, the same
+  names the server uses.
+- `dev-up.sh` starts the stack with `--env-file .env --env-file .env.vault`. To rebuild or
+  restart one service by hand, pass the same files, or the service starts without its login
+  and stops (fail-fast):
+  ```bash
+  docker compose --env-file .env --env-file .env.vault -f compose.yaml -f compose.dev.yaml up -d --build user
+  ```
+- Use Spring Cloud Vault contextual locations **with the mount name first**:
   ```yaml
   spring.config.import: vault://secret/user/db?prefix=spring.datasource.
   ```
-  The trailing dot is needed.
+  The trailing dot is needed. `vault:///user/db` (no mount) reads the wrong path and gets 403.
+- **Known bug, worked around:** Spring Cloud Vault 5.1.0 (Spring Cloud 2026.0.0) sends the
+  `?prefix=…` part to Vault as part of the secret path, and the KV v2 client rejects it
+  ("Path segment must not contain control characters"). Upstream fix: spring-cloud-vault
+  gh-1033, commit `15fe504`, not released yet. Each service that uses `?prefix=` carries
+  `PathOnlyVaultConfigDataLocationResolver` + a `META-INF/spring.factories` entry that does
+  the same as the fix. Delete both once Spring Cloud ships it (ADR-006).
+- No `optional:` prefix, and `spring.cloud.vault.fail-fast: true`: a service never starts
+  without its secrets.
+- Tests without Vault set both `spring.cloud.vault.enabled=false` and
+  `spring.config.on-not-found=ignore`. With Vault disabled, Spring Cloud Vault loads nothing
+  for a `vault://` import (`VaultConfigDataLoader` returns `null`, 5.1.0), and Boot then
+  fails on any import not marked `optional:`. `on-not-found=ignore` is set in tests only, so
+  production keeps the mandatory import.
 - Do not use the default `vault://` location. It reads `secret/<application-name>` and
   profile paths, which the policy denies.
 

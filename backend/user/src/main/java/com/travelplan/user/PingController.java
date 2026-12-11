@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 // Secured or removed when authentication lands.
 @RestController
 @RequestMapping("/api/users")
-class PingController {
+public class PingController {
 
     private final Registration registration;
 

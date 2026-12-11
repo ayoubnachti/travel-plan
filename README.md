@@ -64,6 +64,31 @@ Run it again: the answer alternates between the 2 user replicas.
 `.env` and `.env.vault` hold fake dev values only and are git-ignored.
 Dev Vault details: [docs/ops/dev-vault.md](docs/ops/dev-vault.md).
 
+### Log in
+
+A seeded ADMIN account exists on a fresh start (ADR-013). Username `admin`; the password comes
+from Vault `secret/user/admin`:
+
+- **Dev:** `USER_ADMIN_PASSWORD` in `.env` (dev-up puts it into the dev Vault).
+- **Server:** generated on the server and never written to the repo. Read it with the root token
+  (steps in [docs/ops/vault-server.md](docs/ops/vault-server.md), "Admin commands by hand"):
+  ```bash
+  ssh ubuntu@oci-demo
+  docker exec -it travel-plan-vault sh
+  read -rs VAULT_TOKEN && export VAULT_TOKEN   # paste the root token (hidden), inside the container
+  vault kv get -field=password secret/user/admin
+  ```
+
+```bash
+curl -s http://127.0.0.1:8080/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<password>"}'
+# {"accessToken":"eyJ...","tokenType":"Bearer","expiresIn":900}   + refresh cookie
+curl -s http://127.0.0.1:8080/api/users/me -H 'Authorization: Bearer <accessToken>'
+# {"id":"...","username":"admin","role":"ADMIN"}
+```
+
+Endpoints, tokens, cookie and known limits: [docs/auth.md](docs/auth.md).
+
 ### Stop
 ```bash
 docker compose -f compose.yaml -f compose.dev.yaml down
