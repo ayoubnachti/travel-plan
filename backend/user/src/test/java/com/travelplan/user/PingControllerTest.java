@@ -34,11 +34,14 @@ class PingControllerTest {
     @MockitoBean
     private Registration registration;
 
+    private static final String ADMIN = "Bearer " + TestSecurity.token("ADMIN");
+
     @Test
     void pingAnswersWithTheInstanceId() throws Exception {
         given(registration.getInstanceId()).willReturn("user:test-instance");
 
-        mvc.perform(get("/api/users/ping")).andExpect(status().isOk()).andExpect(jsonPath("$.service").value("user"))
+        mvc.perform(get("/api/users/ping").header("Authorization", ADMIN)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.service").value("user"))
                 .andExpect(jsonPath("$.instance").value("user:test-instance"));
     }
 
@@ -46,7 +49,7 @@ class PingControllerTest {
     void unexpectedErrorGives500ProblemDetailWithoutInternals() throws Exception {
         given(registration.getInstanceId()).willThrow(new IllegalStateException("db password is hunter2"));
 
-        mvc.perform(get("/api/users/ping")).andExpect(status().isInternalServerError())
+        mvc.perform(get("/api/users/ping").header("Authorization", ADMIN)).andExpect(status().isInternalServerError())
                 .andExpect(header().string("Content-Type", containsString("application/problem+json")))
                 .andExpect(jsonPath("$.detail").value("Unexpected error."))
                 .andExpect(content().string(not(containsString("hunter2"))))

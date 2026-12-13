@@ -6,6 +6,13 @@ spring:
       cache:
         enabled: false   # EurekaDiscoveryClient already caches (Spring Cloud LoadBalancer docs)
 
+travelplan:
+  jwt:
+    issuer: travel-plan-user   # must match the user service (ADR-013)
+    # user's public key (JWK Set), inside the Docker network only: Caddy and the gateway never route it.
+    # Docker DNS name "user" = both replicas; the key is cached, so one replica down doesn't matter.
+    jwks-uri: ${USER_JWKS_URI:http://user:8080/.well-known/jwks.json}
+
 server:
   port: ${SERVER_PORT:8083}
 

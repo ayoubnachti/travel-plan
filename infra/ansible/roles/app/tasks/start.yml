@@ -42,6 +42,9 @@
 
 # The public URL, through Caddy and the gateways: the proof that the deploy works. Asked from the
 # machine running Ansible (laptop or Jenkins), so it goes over the internet like a real visitor.
+# Every API needs an ADMIN token (TP-15) and the deploy has none, so it calls the open refresh route
+# without a cookie: only the user service answers that with 401 ProblemDetail (the gateway lets the
+# route through). 401 = Caddy -> gateway -> user works; 502/503 = something in between is not up.
 - name: Check the app answers through Caddy
   delegate_to: localhost
   become: false
@@ -49,10 +52,14 @@
     # The control container's own Python (group_vars point at the server's /usr/bin/python3).
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
   ansible.builtin.uri:
-    url: "https://{{ app_public_host }}/api/users/ping"
+    url: "https://{{ app_public_host }}/api/auth/refresh"
+    method: POST
+    status_code: 401
     return_content: true
   register: app_ping
-  until: app_ping.status == 200
+  until: >-
+    app_ping.status == 401 and
+    'application/problem+json' in (app_ping.content_type | default(''))
   # Up to 2 minutes: after a new commit the gateways keep the old replicas' addresses until
   # their next Eureka refresh (measured: ~55 s on 2026-12-10, docs/ops/deploy.md, Proof).
   retries: 24
