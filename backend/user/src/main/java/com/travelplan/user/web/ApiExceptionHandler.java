@@ -1,10 +1,15 @@
 package com.travelplan.user.web;
 
+import com.travelplan.user.account.InvalidPasswordException;
+import com.travelplan.user.account.UserConflictException;
+import com.travelplan.user.account.UserNotFoundException;
 import com.travelplan.user.auth.InvalidCredentialsException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
@@ -22,6 +27,39 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     ProblemDetail invalidCredentials(InvalidCredentialsException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, e.getMessage());
+    }
+
+    @ExceptionHandler(UserNotFoundException.class)
+    ProblemDetail notFound(UserNotFoundException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(UserConflictException.class)
+    ProblemDetail conflict(UserConflictException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+    }
+
+    @ExceptionHandler(InvalidPasswordException.class)
+    ProblemDetail invalidPassword(InvalidPasswordException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    /**
+     * A unique constraint hit after the service's own duplicate check: the other
+     * replica created the same username or email in between.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ProblemDetail dataConflict(DataIntegrityViolationException e) {
+        log.info("Constraint violation answered with 409: {}", e.getMostSpecificCause().getMessage());
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "The username or email is already used by another account.");
+    }
+
+    /** Two edits of the same user at once (@Version): the second one loses. */
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    ProblemDetail editConflict(ObjectOptimisticLockingFailureException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "This user was changed by another request. Reload it and try again.");
     }
 
     /** A real bug: logged with its stack trace, answered without it. */
