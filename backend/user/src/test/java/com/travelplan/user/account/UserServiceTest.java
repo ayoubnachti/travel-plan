@@ -61,8 +61,10 @@ class UserServiceTest {
     void duplicateUsernameIs409() {
         given(users.existsByUsername("traveler1")).willReturn(true);
 
-        assertThatThrownBy(() -> service.create(createRequest("Traveler1", "new@example.com")))
-                .isInstanceOf(UserConflictException.class).hasMessageContaining("traveler1");
+        CreateUserRequest request = createRequest("Traveler1", "new@example.com");
+
+        assertThatThrownBy(() -> service.create(request)).isInstanceOf(UserConflictException.class)
+                .hasMessageContaining("traveler1");
         verify(users, never()).saveAndFlush(any());
     }
 
@@ -70,19 +72,20 @@ class UserServiceTest {
     void duplicateEmailIs409() {
         given(users.existsByEmail("t1@example.com")).willReturn(true);
 
-        assertThatThrownBy(() -> service.create(createRequest("someone", "T1@example.com")))
-                .isInstanceOf(UserConflictException.class).hasMessageContaining("t1@example.com");
+        CreateUserRequest request = createRequest("someone", "T1@example.com");
+
+        assertThatThrownBy(() -> service.create(request)).isInstanceOf(UserConflictException.class)
+                .hasMessageContaining("t1@example.com");
         verify(users, never()).saveAndFlush(any());
     }
 
     @Test
     void passwordOver72BytesIsRejectedBeforeHashing() {
         // 40 characters, 80 bytes in UTF-8: passes @Size, too long for BCrypt.
-        String password = "\u00e9".repeat(40);
+        CreateUserRequest request = new CreateUserRequest("someone", "s@example.com", "Some One", "\u00e9".repeat(40),
+                Role.TRAVELER);
 
-        assertThatThrownBy(() -> service
-                .create(new CreateUserRequest("someone", "s@example.com", "Some One", password, Role.TRAVELER)))
-                .isInstanceOf(InvalidPasswordException.class);
+        assertThatThrownBy(() -> service.create(request)).isInstanceOf(InvalidPasswordException.class);
         verify(users, never()).saveAndFlush(any());
     }
 
@@ -128,9 +131,10 @@ class UserServiceTest {
         given(users.findById(traveler.getId())).willReturn(Optional.of(traveler));
         given(users.existsByEmailAndIdNot("admin@travel-plan.local", traveler.getId())).willReturn(true);
 
-        assertThatThrownBy(() -> service.update(traveler.getId(),
-                new UpdateUserRequest("admin@travel-plan.local", "X", null, Role.TRAVELER)))
-                .isInstanceOf(UserConflictException.class);
+        UUID id = traveler.getId();
+        UpdateUserRequest request = new UpdateUserRequest("admin@travel-plan.local", "X", null, Role.TRAVELER);
+
+        assertThatThrownBy(() -> service.update(id, request)).isInstanceOf(UserConflictException.class);
         verify(users, never()).saveAndFlush(any());
     }
 
@@ -139,9 +143,12 @@ class UserServiceTest {
         given(users.findById(admin.getId())).willReturn(Optional.of(admin));
         given(users.findByRoleForUpdate(Role.ADMIN)).willReturn(List.of(admin));
 
-        assertThatThrownBy(() -> service.update(admin.getId(),
-                new UpdateUserRequest("admin@travel-plan.local", "Administrator", null, Role.TRAVELER)))
-                .isInstanceOf(UserConflictException.class).hasMessageContaining("last ADMIN");
+        UUID id = admin.getId();
+        UpdateUserRequest request = new UpdateUserRequest("admin@travel-plan.local", "Administrator", null,
+                Role.TRAVELER);
+
+        assertThatThrownBy(() -> service.update(id, request)).isInstanceOf(UserConflictException.class)
+                .hasMessageContaining("last ADMIN");
         assertThat(admin.getRole()).isEqualTo(Role.ADMIN);
     }
 
@@ -160,7 +167,9 @@ class UserServiceTest {
 
     @Test
     void deletingYourOwnAccountIs409() {
-        assertThatThrownBy(() -> service.delete(admin.getId(), admin.getId())).isInstanceOf(UserConflictException.class)
+        UUID id = admin.getId();
+
+        assertThatThrownBy(() -> service.delete(id, id)).isInstanceOf(UserConflictException.class)
                 .hasMessageContaining("own account");
         verify(users, never()).delete(any());
     }
@@ -170,8 +179,11 @@ class UserServiceTest {
         given(users.findById(admin.getId())).willReturn(Optional.of(admin));
         given(users.findByRoleForUpdate(Role.ADMIN)).willReturn(List.of(admin));
 
-        assertThatThrownBy(() -> service.delete(admin.getId(), UUID.randomUUID()))
-                .isInstanceOf(UserConflictException.class).hasMessageContaining("last ADMIN");
+        UUID id = admin.getId();
+        UUID caller = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.delete(id, caller)).isInstanceOf(UserConflictException.class)
+                .hasMessageContaining("last ADMIN");
         verify(users, never()).delete(any());
     }
 
@@ -200,7 +212,9 @@ class UserServiceTest {
         UUID id = UUID.randomUUID();
         given(users.findById(id)).willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.delete(id, admin.getId())).isInstanceOf(UserNotFoundException.class);
+        UUID caller = admin.getId();
+
+        assertThatThrownBy(() -> service.delete(id, caller)).isInstanceOf(UserNotFoundException.class);
     }
 
     private static CreateUserRequest createRequest(String username, String email) {

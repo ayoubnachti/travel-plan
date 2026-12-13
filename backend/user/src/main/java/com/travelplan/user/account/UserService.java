@@ -56,7 +56,7 @@ class UserService {
 
     @Transactional(readOnly = true)
     public User get(UUID id) {
-        return users.findById(id).orElseThrow(() -> new UserNotFoundException(id));
+        return find(id);
     }
 
     /**
@@ -67,7 +67,7 @@ class UserService {
      */
     @Transactional
     public User update(UUID id, UpdateUserRequest request) {
-        User user = get(id);
+        User user = find(id);
         String email = normalizeEmail(request.email());
         if (users.existsByEmailAndIdNot(email, id)) {
             throw new UserConflictException("Email '" + email + "' is already used by another account.");
@@ -96,12 +96,20 @@ class UserService {
         if (id.equals(currentUserId)) {
             throw new UserConflictException("You can't delete your own account.");
         }
-        User user = get(id);
+        User user = find(id);
         if (user.getRole() == Role.ADMIN) {
             requireAnotherAdmin(id, "The last ADMIN can't be deleted.");
         }
         users.delete(user);
         users.flush();
+    }
+
+    /**
+     * Plain lookup for the methods of this class: calling get() through
+     * {@code this} would skip Spring's transaction proxy anyway.
+     */
+    private User find(UUID id) {
+        return users.findById(id).orElseThrow(() -> new UserNotFoundException(id));
     }
 
     /** Locks the ADMIN rows, then checks one other ADMIN remains. */
