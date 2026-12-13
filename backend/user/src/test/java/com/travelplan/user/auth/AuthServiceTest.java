@@ -33,7 +33,7 @@ class AuthServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final RefreshTokenRepository refreshTokens = mock(RefreshTokenRepository.class);
     private final AccessTokenIssuer issuer = mock(AccessTokenIssuer.class);
-    private final User admin = new User("admin", ADMIN_HASH, Role.ADMIN);
+    private final User admin = new User("admin", "admin@travel-plan.local", "Administrator", ADMIN_HASH, Role.ADMIN);
     private AuthService service;
 
     @BeforeEach

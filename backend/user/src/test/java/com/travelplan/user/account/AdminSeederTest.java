@@ -30,6 +30,8 @@ class AdminSeederTest {
         verify(users).saveAndFlush(saved.capture());
         assertThat(saved.getValue().getUsername()).isEqualTo("admin");
         assertThat(saved.getValue().getRole()).isEqualTo(Role.ADMIN);
+        assertThat(saved.getValue().getEmail()).isEqualTo("admin@travel-plan.local");
+        assertThat(saved.getValue().getFullName()).isEqualTo("Administrator");
         assertThat(saved.getValue().getPasswordHash()).startsWith("{bcrypt}").doesNotContain("from-vault");
         assertThat(encoder.matches("from-vault", saved.getValue().getPasswordHash())).isTrue();
     }

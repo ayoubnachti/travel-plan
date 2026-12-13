@@ -1,6 +1,6 @@
 # ADR-015: Deleting managers
 
-- **Status:** Accepted
+- **Status:** Accepted (partly implemented in TP-16 part 1, 2026-12-13: own account and last ADMIN → 409, hard delete in `user`, [docs/users-api.md](../users-api.md). The manager-with-travels check, the reassign endpoint and `user.deleted` come in TP-16 part 2.)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 

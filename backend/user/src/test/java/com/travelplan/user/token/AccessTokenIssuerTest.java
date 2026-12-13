@@ -42,7 +42,8 @@ class AccessTokenIssuerTest {
         privateKey = JwtConfig.parsePrivateKey(pem("PRIVATE KEY", pair.getPrivate().getEncoded()));
     }
 
-    private final User admin = new User("admin", "{bcrypt}hash", Role.ADMIN);
+    private final User admin = new User("admin", "admin@travel-plan.local", "Administrator", "{bcrypt}hash",
+            Role.ADMIN);
 
     @Test
     void tokenIsSignedWithRs256AndCarriesUserIdRoleAndUsername() {
