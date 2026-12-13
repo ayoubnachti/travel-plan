@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,7 +36,7 @@ public class AuthService {
     private final Clock clock;
     /**
      * Checked against when the username is unknown, so both cases take about the
-     * same time.
+     * same time. Hash of a random value made at startup: no password can match it.
      */
     private final String dummyHash;
 
@@ -47,7 +48,7 @@ public class AuthService {
         this.accessTokenIssuer = accessTokenIssuer;
         this.properties = properties;
         this.clock = clock;
-        this.dummyHash = passwordEncoder.encode("not-a-real-password");
+        this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
     @Transactional

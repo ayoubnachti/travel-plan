@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 class RefreshTokenTest {
 
-    private final User user = new User("admin", "{bcrypt}hash", Role.ADMIN);
+    private final User user = new User("admin", "admin@travel-plan.local", "Administrator", "{bcrypt}hash", Role.ADMIN);
     private final Instant now = Instant.parse("2026-12-10T12:00:00Z");
 
     @Test
