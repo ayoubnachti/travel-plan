@@ -36,6 +36,8 @@ x-spring-env: &spring-env
   SPRING_CLOUD_INETUTILS_PREFERREDNETWORKS: '10\.250\.25\.\d+'
 
 services:
+  # Two Eureka servers that copy each other (ADR-003): if one dies, clients use the other.
+  # Two services, not replicas: each one needs the other's address as its peer.
   discovery:
     <<: *spring-service
     image: travelplan/discovery:dev
@@ -46,6 +48,21 @@ services:
       <<: *spring-env
       SERVER_PORT: 8761
       EUREKA_HOSTNAME: discovery
+      EUREKA_PEER_MODE: "true"
+      EUREKA_PEERS: http://discovery-2:8761/eureka/
+    networks: [app, obs]
+
+  # Same image, built once by "discovery" in the same "up" (never pulled: it isn't on a registry).
+  discovery-2:
+    <<: *spring-service
+    image: travelplan/discovery:dev
+    pull_policy: never
+    environment:
+      <<: *spring-env
+      SERVER_PORT: 8761
+      EUREKA_HOSTNAME: discovery-2
+      EUREKA_PEER_MODE: "true"
+      EUREKA_PEERS: http://discovery:8761/eureka/
     networks: [app, obs]
 
   gateway:
@@ -57,9 +74,11 @@ services:
     environment:
       <<: *spring-env
       SERVER_PORT: 8080
-      EUREKA_URL: http://discovery:8761/eureka/
+      EUREKA_URL: http://discovery:8761/eureka/,http://discovery-2:8761/eureka/
     depends_on:
       discovery:
+        condition: service_healthy
+      discovery-2:
         condition: service_healthy
     networks: [edge, app, obs]
 
@@ -72,9 +91,11 @@ services:
     environment:
       <<: *spring-env
       SERVER_PORT: 8080
-      EUREKA_URL: http://discovery:8761/eureka/
+      EUREKA_URL: http://discovery:8761/eureka/,http://discovery-2:8761/eureka/
     depends_on:
       discovery:
+        condition: service_healthy
+      discovery-2:
         condition: service_healthy
     deploy:
       replicas: 2
@@ -92,9 +113,11 @@ services:
     environment:
       <<: *spring-env
       SERVER_PORT: 8080
-      EUREKA_URL: http://discovery:8761/eureka/
+      EUREKA_URL: http://discovery:8761/eureka/,http://discovery-2:8761/eureka/
     depends_on:
       discovery:
+        condition: service_healthy
+      discovery-2:
         condition: service_healthy
     deploy:
       replicas: 2
@@ -112,9 +135,11 @@ services:
     environment:
       <<: *spring-env
       SERVER_PORT: 8080
-      EUREKA_URL: http://discovery:8761/eureka/
+      EUREKA_URL: http://discovery:8761/eureka/,http://discovery-2:8761/eureka/
     depends_on:
       discovery:
+        condition: service_healthy
+      discovery-2:
         condition: service_healthy
     deploy:
       replicas: 2
@@ -132,9 +157,11 @@ services:
     environment:
       <<: *spring-env
       SERVER_PORT: 8080
-      EUREKA_URL: http://discovery:8761/eureka/
+      EUREKA_URL: http://discovery:8761/eureka/,http://discovery-2:8761/eureka/
     depends_on:
       discovery:
+        condition: service_healthy
+      discovery-2:
         condition: service_healthy
     deploy:
       replicas: 2

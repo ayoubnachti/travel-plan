@@ -40,9 +40,12 @@ x-spring-service: &spring-service
 x-spring-env: &spring-env
   SPRING_PROFILES_ACTIVE: prod
   SPRING_CLOUD_INETUTILS_PREFERREDNETWORKS: '{{ app_app_subnet_regex }}'
-  EUREKA_URL: http://discovery:8761/eureka/
+  # Both Eureka peers (ADR-003): the client uses the first one that answers.
+  EUREKA_URL: http://discovery:8761/eureka/,http://discovery-2:8761/eureka/
 
 services:
+  # Two Eureka servers that copy each other (ADR-003): if one dies, clients use the other.
+  # Two services, not replicas: each one needs the other's address as its peer.
   discovery:
     <<: *spring-service
     image: {{ app_image_prefix }}discovery:{{ app_image_tag }}
@@ -53,6 +56,25 @@ services:
       <<: *spring-env
       SERVER_PORT: 8761
       EUREKA_HOSTNAME: discovery
+      EUREKA_PEER_MODE: "true"
+      EUREKA_PEERS: http://discovery-2:8761/eureka/
+    deploy:
+      resources:
+        limits:
+          memory: {{ app_spring_memory }}
+    networks: [app, obs]
+
+  # Same image as "discovery" (built once by the role, never pulled).
+  discovery-2:
+    <<: *spring-service
+    image: {{ app_image_prefix }}discovery:{{ app_image_tag }}
+    pull_policy: never
+    environment:
+      <<: *spring-env
+      SERVER_PORT: 8761
+      EUREKA_HOSTNAME: discovery-2
+      EUREKA_PEER_MODE: "true"
+      EUREKA_PEERS: http://discovery:8761/eureka/
     deploy:
       resources:
         limits:
@@ -71,6 +93,8 @@ services:
       SERVER_PORT: 8080
     depends_on:
       discovery:
+        condition: service_healthy
+      discovery-2:
         condition: service_healthy
     deploy:
       replicas: {{ app_gateway_replicas }}
@@ -104,6 +128,8 @@ services:
         read_only: true
     depends_on:
       discovery:
+        condition: service_healthy
+      discovery-2:
         condition: service_healthy
     deploy:
       replicas: {{ app_service_replicas }}
