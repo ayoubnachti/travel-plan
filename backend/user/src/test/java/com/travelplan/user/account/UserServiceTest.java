@@ -1,0 +1,209 @@
+package com.travelplan.user.account;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import com.travelplan.user.account.UserDtos.CreateUserRequest;
+import com.travelplan.user.account.UserDtos.UpdateUserRequest;
+import com.travelplan.user.auth.RefreshTokenRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+/** The rules behind the 404s and 409s of the users API (ADR-015). */
+class UserServiceTest {
+
+    private static final PasswordEncoder ENCODER = PasswordEncoderFactories.createDelegatingPasswordEncoder();
+
+    private final Instant now = Instant.parse("2026-12-13T12:00:00Z");
+    private final UserRepository users = mock(UserRepository.class);
+    private final RefreshTokenRepository refreshTokens = mock(RefreshTokenRepository.class);
+    private final UserService service = new UserService(users, refreshTokens, ENCODER,
+            Clock.fixed(now, ZoneOffset.UTC));
+
+    private final User admin = new User("admin", "admin@travel-plan.local", "Administrator", "{bcrypt}a", Role.ADMIN);
+    private final User otherAdmin = new User("admin2", "admin2@example.com", "Second Admin", "{bcrypt}b", Role.ADMIN);
+    private final User traveler = new User("traveler1", "t1@example.com", "Traveler One", "{bcrypt}t", Role.TRAVELER);
+
+    @BeforeEach
+    void saveReturnsItsArgument() {
+        given(users.saveAndFlush(any())).willAnswer(call -> call.getArgument(0));
+    }
+
+    // --- create
+
+    @Test
+    void createStoresLowerCaseNamesAndAHash() {
+        User created = service.create(new CreateUserRequest("Traveler1", " T1@Example.com ", " Traveler One ",
+                "long-enough-pass", Role.TRAVELER));
+
+        assertThat(created.getUsername()).isEqualTo("traveler1");
+        assertThat(created.getEmail()).isEqualTo("t1@example.com");
+        assertThat(created.getFullName()).isEqualTo("Traveler One");
+        assertThat(created.getPasswordHash()).startsWith("{bcrypt}").doesNotContain("long-enough-pass");
+        assertThat(ENCODER.matches("long-enough-pass", created.getPasswordHash())).isTrue();
+        verify(users).saveAndFlush(created);
+    }
+
+    @Test
+    void duplicateUsernameIs409() {
+        given(users.existsByUsername("traveler1")).willReturn(true);
+
+        assertThatThrownBy(() -> service.create(createRequest("Traveler1", "new@example.com")))
+                .isInstanceOf(UserConflictException.class).hasMessageContaining("traveler1");
+        verify(users, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void duplicateEmailIs409() {
+        given(users.existsByEmail("t1@example.com")).willReturn(true);
+
+        assertThatThrownBy(() -> service.create(createRequest("someone", "T1@example.com")))
+                .isInstanceOf(UserConflictException.class).hasMessageContaining("t1@example.com");
+        verify(users, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void passwordOver72BytesIsRejectedBeforeHashing() {
+        // 40 characters, 80 bytes in UTF-8: passes @Size, too long for BCrypt.
+        String password = "\u00e9".repeat(40);
+
+        assertThatThrownBy(() -> service
+                .create(new CreateUserRequest("someone", "s@example.com", "Some One", password, Role.TRAVELER)))
+                .isInstanceOf(InvalidPasswordException.class);
+        verify(users, never()).saveAndFlush(any());
+    }
+
+    // --- get
+
+    @Test
+    void unknownIdIs404() {
+        UUID id = UUID.randomUUID();
+        given(users.findById(id)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.get(id)).isInstanceOf(UserNotFoundException.class);
+    }
+
+    // --- update
+
+    @Test
+    void updateChangesTheFieldsAndKeepsSessionsWithoutANewPassword() {
+        given(users.findById(traveler.getId())).willReturn(Optional.of(traveler));
+
+        service.update(traveler.getId(),
+                new UpdateUserRequest(" New@Example.com", "New Name", null, Role.TRAVEL_MANAGER));
+
+        assertThat(traveler.getEmail()).isEqualTo("new@example.com");
+        assertThat(traveler.getFullName()).isEqualTo("New Name");
+        assertThat(traveler.getRole()).isEqualTo(Role.TRAVEL_MANAGER);
+        assertThat(traveler.getPasswordHash()).isEqualTo("{bcrypt}t");
+        verify(refreshTokens, never()).revokeAllForUser(any(), any());
+    }
+
+    @Test
+    void newPasswordIsHashedAndEndsTheUsersSessions() {
+        given(users.findById(traveler.getId())).willReturn(Optional.of(traveler));
+
+        service.update(traveler.getId(),
+                new UpdateUserRequest("t1@example.com", "Traveler One", "another-long-pass", Role.TRAVELER));
+
+        assertThat(ENCODER.matches("another-long-pass", traveler.getPasswordHash())).isTrue();
+        verify(refreshTokens).revokeAllForUser(traveler.getId(), now);
+    }
+
+    @Test
+    void emailOfAnotherAccountIs409() {
+        given(users.findById(traveler.getId())).willReturn(Optional.of(traveler));
+        given(users.existsByEmailAndIdNot("admin@travel-plan.local", traveler.getId())).willReturn(true);
+
+        assertThatThrownBy(() -> service.update(traveler.getId(),
+                new UpdateUserRequest("admin@travel-plan.local", "X", null, Role.TRAVELER)))
+                .isInstanceOf(UserConflictException.class);
+        verify(users, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void demotingTheLastAdminIs409() {
+        given(users.findById(admin.getId())).willReturn(Optional.of(admin));
+        given(users.findByRoleForUpdate(Role.ADMIN)).willReturn(List.of(admin));
+
+        assertThatThrownBy(() -> service.update(admin.getId(),
+                new UpdateUserRequest("admin@travel-plan.local", "Administrator", null, Role.TRAVELER)))
+                .isInstanceOf(UserConflictException.class).hasMessageContaining("last ADMIN");
+        assertThat(admin.getRole()).isEqualTo(Role.ADMIN);
+    }
+
+    @Test
+    void demotingAnAdminIsFineWhenAnotherRemains() {
+        given(users.findById(admin.getId())).willReturn(Optional.of(admin));
+        given(users.findByRoleForUpdate(Role.ADMIN)).willReturn(List.of(admin, otherAdmin));
+
+        service.update(admin.getId(),
+                new UpdateUserRequest("admin@travel-plan.local", "Administrator", null, Role.TRAVELER));
+
+        assertThat(admin.getRole()).isEqualTo(Role.TRAVELER);
+    }
+
+    // --- delete
+
+    @Test
+    void deletingYourOwnAccountIs409() {
+        assertThatThrownBy(() -> service.delete(admin.getId(), admin.getId())).isInstanceOf(UserConflictException.class)
+                .hasMessageContaining("own account");
+        verify(users, never()).delete(any());
+    }
+
+    @Test
+    void deletingTheLastAdminIs409() {
+        given(users.findById(admin.getId())).willReturn(Optional.of(admin));
+        given(users.findByRoleForUpdate(Role.ADMIN)).willReturn(List.of(admin));
+
+        assertThatThrownBy(() -> service.delete(admin.getId(), UUID.randomUUID()))
+                .isInstanceOf(UserConflictException.class).hasMessageContaining("last ADMIN");
+        verify(users, never()).delete(any());
+    }
+
+    @Test
+    void deletingAnAdminIsFineWhenAnotherRemains() {
+        given(users.findById(admin.getId())).willReturn(Optional.of(admin));
+        given(users.findByRoleForUpdate(Role.ADMIN)).willReturn(List.of(admin, otherAdmin));
+
+        service.delete(admin.getId(), otherAdmin.getId());
+
+        verify(users).delete(admin);
+    }
+
+    @Test
+    void deletingATravelerNeedsNoAdminLock() {
+        given(users.findById(traveler.getId())).willReturn(Optional.of(traveler));
+
+        service.delete(traveler.getId(), admin.getId());
+
+        verify(users).delete(traveler);
+        verify(users, never()).findByRoleForUpdate(any());
+    }
+
+    @Test
+    void deletingAnUnknownIdIs404() {
+        UUID id = UUID.randomUUID();
+        given(users.findById(id)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.delete(id, admin.getId())).isInstanceOf(UserNotFoundException.class);
+    }
+
+    private static CreateUserRequest createRequest(String username, String email) {
+        return new CreateUserRequest(username, email, "Some One", "long-enough-pass", Role.TRAVELER);
+    }
+}

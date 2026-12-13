@@ -105,8 +105,8 @@ $ for i in 1 2 3 4; do curl ... -H "Authorization: Bearer $TOKEN" .../api/travel
 200 200 200 200
 ```
 
-A live 403 needs a non-ADMIN account, which comes with users CRUD (#16); until then the 403 is
-proven by each service's `SecurityTest`.
+The live 403 came with users CRUD (TP-16, 2026-12-13): a real `TRAVELER` token gets 403 from
+`users`, `travels`, `bookings` and `payment-methods` ([users-api.md](users-api.md#proof-dev-stack-2026-12-13)).
 
 ## Seeded ADMIN
 
@@ -128,7 +128,8 @@ the password. Changing the password in Vault later doesn't change the existing a
   warning).
 - **Service-to-service HTTP calls** (booking → travel in #18) must forward the caller's
   `Authorization` header, or they get 401.
-- **No password change endpoint yet:** users CRUD is #16.
+- **Changing a password** goes through `PUT /api/users/{id}` (ADMIN, [users-api.md](users-api.md)); it
+  revokes that user's refresh tokens. There is no self-service password change in phase 1.
 - **Two refreshes of the same token at once end every session of that user.** The second request
   waits for the row lock, then finds a revoked token, which looks like reuse of a stolen token. Two
   browser tabs refreshing at the same moment can cause it: the user logs in again. The frontend
