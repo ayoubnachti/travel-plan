@@ -5,9 +5,42 @@ spring:
     loadbalancer:
       cache:
         enabled: false
+      # Failover (TP-28, ADR-003, docs/ops/failover.md). Eureka keeps a killed replica for about 30 s;
+      # the gateway also asks each replica GET /actuator/health every 2 s (a check that takes longer
+      # counts as failed) and only sends requests to replicas that answered 200.
+      configurations: health-check
+      health-check:
+        interval: 2s
+        # Without this the list from Eureka is read once and new replicas are never seen.
+        refetch-instances: true
+        refetch-instances-interval: 5s
     gateway:
       server:
         webflux:
+          httpclient:
+            # A killed replica's address doesn't refuse: without this the gateway waits ~30 s (Netty).
+            connect-timeout: 1000   # ms
+            response-timeout: 5s    # then 504
+          # The replica that failed is skipped on the retry: the load balancer picks again.
+          default-filters:
+            # Reads: retried on a failed or cut connection (IOException), or 502/503/504 from the
+            # replica. Not on 500 (a real bug: retrying hides nothing) and not after the 5 s response
+            # timeout (a slow replica would only make the client wait 5 s more).
+            - name: Retry
+              args:
+                retries: 2
+                methods: GET
+                series: ""
+                statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE,GATEWAY_TIMEOUT
+                exceptions: java.io.IOException
+            # Writes: only when the connection failed, so the request never reached the service and
+            # can't run twice. Never on a timeout or a status (the write may have happened).
+            - name: Retry
+              args:
+                retries: 2
+                methods: POST,PUT,PATCH,DELETE
+                series: ""
+                exceptions: java.net.ConnectException
           routes:
             - id: user
               uri: lb://user
