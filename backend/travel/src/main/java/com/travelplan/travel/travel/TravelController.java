@@ -59,5 +59,9 @@ public class TravelController {
         return ResponseEntity.ok(travelService.update(id, request, managerId));
     }
 
-    // DELETE will be implemented with the transactional outbox integration.
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable UUID id) {
+        travelService.delete(id);
+        return ResponseEntity.noContent().build();
+    }
 }
