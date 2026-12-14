@@ -51,11 +51,11 @@ class TravelServiceTest {
         when(travelRepository.saveAndFlush(any(Travel.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         var request = new TravelDtos.CreateTravelRequest("Morocco Tour", "A trip around Morocco",
-                LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 7), 20,
+                LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 7), 20, managerId,
                 List.of(new TravelDtos.DestinationRequest("Marrakech")),
                 List.of(new TravelDtos.ActivityRequest("CULTURE", "Museum visit")), null, null);
 
-        var response = travelService.create(request, managerId);
+        var response = travelService.create(request);
 
         assertThat(response.id()).isNotNull();
         assertThat(response.managerId()).isEqualTo(managerId);
@@ -95,21 +95,24 @@ class TravelServiceTest {
     }
 
     @Test
-    void updateChangesTravelAndReplacesChildren() {
+    void updateChangesTravelAndReplacesChildrenAndManager() {
         travel.addDestination("Old destination");
+
+        UUID newManagerId = UUID.randomUUID();
 
         when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
         when(travelRepository.saveAndFlush(any(Travel.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         var request = new TravelDtos.UpdateTravelRequest("Updated Morocco Tour", "Updated description",
-                LocalDate.of(2027, 6, 1), LocalDate.of(2027, 6, 10), 30, travel.getVersion(),
+                LocalDate.of(2027, 6, 1), LocalDate.of(2027, 6, 10), 30, travel.getVersion(), newManagerId,
                 List.of(new TravelDtos.DestinationRequest("Casablanca")),
                 List.of(new TravelDtos.ActivityRequest("SPORT", "Surfing")), null, null);
 
-        var response = travelService.update(travelId, request, managerId);
+        var response = travelService.update(travelId, request);
 
         assertThat(response.title()).isEqualTo("Updated Morocco Tour");
         assertThat(response.capacity()).isEqualTo(30);
+        assertThat(response.managerId()).isEqualTo(newManagerId);
         assertThat(response.destinations()).extracting(TravelDtos.DestinationResponse::name)
                 .containsExactly("Casablanca");
         assertThat(response.activities()).hasSize(1);
@@ -118,38 +121,23 @@ class TravelServiceTest {
     }
 
     @Test
-    void updateRejectsAnotherManager() {
-        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
-
-        UUID anotherManagerId = UUID.randomUUID();
-
-        var request = new TravelDtos.UpdateTravelRequest("Updated Tour", "Description", LocalDate.of(2027, 6, 1),
-                LocalDate.of(2027, 6, 10), 30, travel.getVersion(),
-                List.of(new TravelDtos.DestinationRequest("Casablanca")), null, null, null);
-
-        assertThatThrownBy(() -> travelService.update(travelId, request, anotherManagerId))
-                .isInstanceOf(TravelNotFoundException.class);
-    }
-
-    @Test
     void updateRejectsStaleVersion() {
         when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
 
         var request = new TravelDtos.UpdateTravelRequest("Updated Tour", "Description", LocalDate.of(2027, 6, 1),
-                LocalDate.of(2027, 6, 10), 30, travel.getVersion() + 1,
+                LocalDate.of(2027, 6, 10), 30, travel.getVersion() + 1, managerId,
                 List.of(new TravelDtos.DestinationRequest("Casablanca")), null, null, null);
 
-        assertThatThrownBy(() -> travelService.update(travelId, request, managerId))
-                .isInstanceOf(TravelConflictException.class);
+        assertThatThrownBy(() -> travelService.update(travelId, request)).isInstanceOf(TravelConflictException.class);
     }
 
     @Test
     void createRejectsInvalidDateRange() {
         var request = new TravelDtos.CreateTravelRequest("Invalid Tour", "Description", LocalDate.of(2027, 5, 10),
-                LocalDate.of(2027, 5, 1), 20, List.of(new TravelDtos.DestinationRequest("Marrakech")), null, null,
-                null);
+                LocalDate.of(2027, 5, 1), 20, managerId, List.of(new TravelDtos.DestinationRequest("Marrakech")), null,
+                null, null);
 
-        assertThatThrownBy(() -> travelService.create(request, managerId)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> travelService.create(request)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -167,5 +155,4 @@ class TravelServiceTest {
 
         assertThatThrownBy(() -> travelService.delete(travelId)).isInstanceOf(TravelNotFoundException.class);
     }
-
 }
