@@ -1,0 +1,234 @@
+package com.travelplan.travel.travel;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.travelplan.travel.security.TestSecurity;
+import com.travelplan.travel.service.TravelConflictException;
+import com.travelplan.travel.service.TravelNotFoundException;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@WebMvcTest(controllers = TravelController.class, properties = {"spring.cloud.vault.enabled=false",
+        "spring.config.on-not-found=ignore"})
+@Import(TestSecurity.class)
+class TravelControllerTest {
+
+    private static final UUID CURRENT_ADMIN = UUID.fromString("8b0d3f2e-5d55-4c39-9f5c-0d6f3c1f1a11");
+
+    private static final UUID TRAVEL_ID = UUID.fromString("a7f13c12-ec9a-4f1a-8d25-7e3f6a4c2b10");
+
+    private static final String VALID_CREATE = """
+            {
+              "title": "Morocco Discovery",
+              "description": "A trip across Morocco",
+              "startDate": "2027-06-01",
+              "endDate": "2027-06-07",
+              "capacity": 20,
+              "destinations": [{"name": "Marrakech"}],
+              "activities": [{"type": "CULTURAL", "name": "Visit Medina"}],
+              "accommodations": [{"type": "HOTEL", "name": "Riad Atlas"}],
+              "transports": [{"type": "BUS", "name": "Private bus"}]
+            }
+            """;
+
+    private static final String VALID_UPDATE = """
+            {
+              "title": "Updated Morocco Discovery",
+              "description": "Updated description",
+              "startDate": "2027-06-01",
+              "endDate": "2027-06-08",
+              "capacity": 25,
+              "version": 0,
+              "destinations": [{"name": "Fes"}],
+              "activities": [],
+              "accommodations": [],
+              "transports": []
+            }
+            """;
+
+    @Autowired
+    private MockMvc mvc;
+
+    @MockitoBean
+    private TravelService travelService;
+
+    private final TravelDtos.TravelResponse travel = new TravelDtos.TravelResponse(TRAVEL_ID, "Morocco Discovery",
+            "A trip across Morocco", LocalDate.of(2027, 6, 1), LocalDate.of(2027, 6, 7), 7, 20, CURRENT_ADMIN, 0,
+            List.of(new TravelDtos.DestinationResponse(UUID.randomUUID(), "Marrakech")), List.of(), List.of(),
+            List.of());
+
+    @Test
+    void createGives201AndUsesAuthenticatedManagerId() throws Exception {
+        given(travelService.create(any(), eq(CURRENT_ADMIN))).willReturn(travel);
+
+        admin(post("/api/travels").content(VALID_CREATE)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(TRAVEL_ID.toString()))
+                .andExpect(jsonPath("$.title").value("Morocco Discovery"))
+                .andExpect(jsonPath("$.managerId").value(CURRENT_ADMIN.toString()))
+                .andExpect(jsonPath("$.durationDays").value(7))
+                .andExpect(jsonPath("$.destinations[0].name").value("Marrakech"));
+
+        verify(travelService).create(any(), eq(CURRENT_ADMIN));
+    }
+
+    @Test
+    void createWithInvalidFieldsGives400() throws Exception {
+        expectProblem(admin(post("/api/travels").content(VALID_CREATE.replace("\"capacity\": 20", "\"capacity\": 0"))),
+                400);
+
+        expectProblem(
+                admin(post("/api/travels").content(
+                        VALID_CREATE.replace("\"destinations\": [{\"name\": \"Marrakech\"}]", "\"destinations\": []"))),
+                400);
+
+        expectProblem(admin(post("/api/travels")
+                .content(VALID_CREATE.replace("\"title\": \"Morocco Discovery\"", "\"title\": \"  \""))), 400);
+
+        expectProblem(admin(post("/api/travels").content("{not json")), 400);
+    }
+
+    @Test
+    void createWithInvalidDateRangeGives400() throws Exception {
+        given(travelService.create(any(), eq(CURRENT_ADMIN)))
+                .willThrow(new IllegalArgumentException("End date must be on or after start date."));
+
+        expectProblem(admin(post("/api/travels").content(VALID_CREATE.replace("2027-06-07", "2027-05-31"))), 400);
+    }
+
+    @Test
+    void listGives200AndPassesOptionalManagerFilter() throws Exception {
+        given(travelService.findAll(CURRENT_ADMIN)).willReturn(List.of(travel));
+
+        admin(get("/api/travels").param("managerId", CURRENT_ADMIN.toString())).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(TRAVEL_ID.toString()));
+
+        verify(travelService).findAll(CURRENT_ADMIN);
+    }
+
+    @Test
+    void listWithoutManagerFilterGives200() throws Exception {
+        given(travelService.findAll(null)).willReturn(List.of());
+
+        admin(get("/api/travels")).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+
+        verify(travelService).findAll(null);
+    }
+
+    @Test
+    void invalidManagerFilterGives400() throws Exception {
+        expectProblem(admin(get("/api/travels").param("managerId", "not-a-uuid")), 400);
+    }
+
+    @Test
+    void getGives200() throws Exception {
+        given(travelService.findById(TRAVEL_ID)).willReturn(travel);
+
+        admin(get("/api/travels/" + TRAVEL_ID)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(TRAVEL_ID.toString()))
+                .andExpect(jsonPath("$.title").value("Morocco Discovery"));
+    }
+
+    @Test
+    void unknownTravelGives404() throws Exception {
+        given(travelService.findById(TRAVEL_ID)).willThrow(new TravelNotFoundException(TRAVEL_ID));
+
+        expectProblem(admin(get("/api/travels/" + TRAVEL_ID)), 404);
+    }
+
+    @Test
+    void invalidTravelIdGives400() throws Exception {
+        expectProblem(admin(get("/api/travels/not-a-uuid")), 400);
+    }
+
+    @Test
+    void updateGives200AndUsesAuthenticatedManagerId() throws Exception {
+        given(travelService.update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN))).willReturn(travel);
+
+        admin(put("/api/travels/" + TRAVEL_ID).content(VALID_UPDATE)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(TRAVEL_ID.toString()));
+
+        verify(travelService).update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN));
+    }
+
+    @Test
+    void updateWithInvalidFieldsGives400() throws Exception {
+        expectProblem(admin(
+                put("/api/travels/" + TRAVEL_ID).content(VALID_UPDATE.replace("\"version\": 0", "\"version\": null"))),
+                400);
+
+        expectProblem(admin(
+                put("/api/travels/" + TRAVEL_ID).content(VALID_UPDATE.replace("\"capacity\": 25", "\"capacity\": -1"))),
+                400);
+
+        expectProblem(admin(put("/api/travels/" + TRAVEL_ID)
+                .content(VALID_UPDATE.replace("\"destinations\": [{\"name\": \"Fes\"}]", "\"destinations\": []"))),
+                400);
+    }
+
+    @Test
+    void updateConflictGives409() throws Exception {
+        given(travelService.update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN)))
+                .willThrow(new TravelConflictException("Travel was modified by another request."));
+
+        expectProblem(admin(put("/api/travels/" + TRAVEL_ID).content(VALID_UPDATE)), 409);
+    }
+
+    @Test
+    void updateUnknownTravelGives404() throws Exception {
+        given(travelService.update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN)))
+                .willThrow(new TravelNotFoundException(TRAVEL_ID));
+
+        expectProblem(admin(put("/api/travels/" + TRAVEL_ID).content(VALID_UPDATE)), 404);
+    }
+
+    @Test
+    void noTokenGives401() throws Exception {
+        expectProblem(mvc.perform(get("/api/travels")), 401);
+
+        expectProblem(mvc.perform(post("/api/travels").contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE)),
+                401);
+    }
+
+    @Test
+    void otherRolesGive403() throws Exception {
+        for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER"}) {
+            String token = TestSecurity.token(role);
+
+            expectProblem(mvc.perform(get("/api/travels").header("Authorization", "Bearer " + token)), 403);
+
+            expectProblem(mvc.perform(post("/api/travels").header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE)), 403);
+        }
+    }
+
+    private ResultActions admin(MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request.header("Authorization", "Bearer " + TestSecurity.token("ADMIN"))
+                .contentType(MediaType.APPLICATION_JSON));
+    }
+
+    private static ResultActions expectProblem(ResultActions result, int expectedStatus) throws Exception {
+        return result.andExpect(status().is(expectedStatus))
+                .andExpect(header().string("Content-Type",
+                        org.hamcrest.Matchers.containsString("application/problem+json")))
+                .andExpect(jsonPath("$.status").value(expectedStatus));
+    }
+}
