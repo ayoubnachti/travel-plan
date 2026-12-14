@@ -45,8 +45,9 @@ class GatewayFailoverConfigTest {
             List<String> retries = route.getFilters().stream().map(Object::toString).filter(f -> f.contains("Retry"))
                     .toList();
             assertThat(retries).as(route.getId()).hasSize(2);
-            assertThat(retries.get(0)).contains("GET", "IOException").doesNotContain("POST");
-            assertThat(retries.get(1)).contains("POST", "DELETE", "ConnectException").doesNotContain("IOException");
+            assertThat(retries.get(0)).contains("GET", "IOException", "PT0.25S").doesNotContain("POST");
+            assertThat(retries.get(1)).contains("POST", "DELETE", "ConnectException", "PT0.25S")
+                    .doesNotContain("IOException");
         }
     }
 }

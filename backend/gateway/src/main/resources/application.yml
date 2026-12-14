@@ -6,11 +6,12 @@ spring:
       cache:
         enabled: false
       # Failover (TP-28, ADR-003, docs/ops/failover.md). Eureka keeps a killed replica for about 30 s;
-      # the gateway also asks each replica GET /actuator/health every 2 s (a check that takes longer
-      # counts as failed) and only sends requests to replicas that answered 200.
+      # the gateway also asks each replica GET /actuator/health every second (a check that takes longer
+      # counts as failed) and only sends requests to replicas that answered 200. 2 s let 4 of 3,068
+      # requests fail in a kill test (TP-28): retries can land on the dead replica until it's dropped.
       configurations: health-check
       health-check:
-        interval: 2s
+        interval: 1s
         # Without this the list from Eureka is read once and new replicas are never seen.
         refetch-instances: true
         refetch-instances-interval: 5s
@@ -28,19 +29,29 @@ spring:
             # timeout (a slow replica would only make the client wait 5 s more).
             - name: Retry
               args:
-                retries: 2
+                retries: 3
                 methods: GET
                 series: ""
                 statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE,GATEWAY_TIMEOUT
                 exceptions: java.io.IOException
+                # Wait 0.25 s, 0.5 s, 1 s between tries: a replica killed a moment ago refuses at once, so
+                # without a pause all tries are spent before the health check (1 s) has dropped it.
+                backoff:
+                  firstBackoff: 250ms
+                  maxBackoff: 1s
+                  factor: 2
             # Writes: only when the connection failed, so the request never reached the service and
             # can't run twice. Never on a timeout or a status (the write may have happened).
             - name: Retry
               args:
-                retries: 2
+                retries: 3
                 methods: POST,PUT,PATCH,DELETE
                 series: ""
                 exceptions: java.net.ConnectException
+                backoff:
+                  firstBackoff: 250ms
+                  maxBackoff: 1s
+                  factor: 2
           routes:
             - id: user
               uri: lb://user
