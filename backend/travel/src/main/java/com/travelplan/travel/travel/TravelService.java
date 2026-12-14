@@ -72,6 +72,11 @@ public class TravelService {
         return TravelDtos.TravelResponse.of(travel);
     }
 
+    public void delete(UUID id) {
+        Travel travel = getTravel(id);
+        travelRepository.delete(travel);
+    }
+
     public TravelDtos.TravelResponse update(UUID id, TravelDtos.UpdateTravelRequest request, UUID managerId) {
 
         validateDates(request.startDate(), request.endDate());
