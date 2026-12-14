@@ -37,14 +37,16 @@ class TravelTest {
     }
 
     @Test
-    void updateChangesTravelDetailsWithoutChangingItsIdentityOrManager() {
+    void updateChangesTravelDetailsAndManagerWithoutChangingItsIdentity() {
         Travel travel = createTravel();
         UUID id = travel.getId();
+        UUID newManagerId = UUID.randomUUID();
 
-        travel.update("Updated Tour", "Updated description", LocalDate.of(2027, 6, 1), LocalDate.of(2027, 6, 10), 30);
+        travel.update("Updated Tour", "Updated description", LocalDate.of(2027, 6, 1), LocalDate.of(2027, 6, 10), 30,
+                newManagerId);
 
         assertThat(travel.getId()).isEqualTo(id);
-        assertThat(travel.getManagerId()).isEqualTo(MANAGER_ID);
+        assertThat(travel.getManagerId()).isEqualTo(newManagerId);
         assertThat(travel.getTitle()).isEqualTo("Updated Tour");
         assertThat(travel.getDescription()).isEqualTo("Updated description");
         assertThat(travel.getStartDate()).isEqualTo(LocalDate.of(2027, 6, 1));
@@ -114,13 +116,17 @@ class TravelTest {
     void childCollectionsCannotBeModifiedDirectly() {
         Travel travel = createTravel();
 
-        assertThatThrownBy(() -> travel.getDestinations().add(null)).isInstanceOf(UnsupportedOperationException.class);
+        var destinations = travel.getDestinations();
+        var activities = travel.getActivities();
+        var accommodations = travel.getAccommodations();
+        var transports = travel.getTransports();
 
-        assertThatThrownBy(() -> travel.getActivities().add(null)).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> destinations.add(null)).isInstanceOf(UnsupportedOperationException.class);
 
-        assertThatThrownBy(() -> travel.getAccommodations().add(null))
-                .isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> activities.add(null)).isInstanceOf(UnsupportedOperationException.class);
 
-        assertThatThrownBy(() -> travel.getTransports().add(null)).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> accommodations.add(null)).isInstanceOf(UnsupportedOperationException.class);
+
+        assertThatThrownBy(() -> transports.add(null)).isInstanceOf(UnsupportedOperationException.class);
     }
 }
