@@ -1,6 +1,6 @@
 package com.travelplan.gateway.error;
 
-import java.net.ConnectException;
+import java.io.IOException;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,7 +18,8 @@ import reactor.core.publisher.Mono;
  * -1). Main cases (ADR-003):
  * <ul>
  * <li>no running replica of the service (Eureka lists none): 503;</li>
- * <li>the chosen replica can't be reached (killed, stopping): 503;</li>
+ * <li>the chosen replica can't be reached or cut the connection (killed,
+ * stopping): 503;</li>
  * <li>the replica is too slow: 504;</li>
  * <li>no route for the path: 404.</li>
  * </ul>
@@ -60,9 +61,10 @@ class GatewayErrorHandler implements WebExceptionHandler {
         if (causedBy(ex, TimeoutException.class)) {
             return HttpStatus.GATEWAY_TIMEOUT;
         }
-        // Netty's connect errors (refused, no route to host, connect timeout) are
-        // ConnectExceptions.
-        if (causedBy(ex, ConnectException.class)) {
+        // Connection errors with the replica: refused, connect timeout (Netty's are
+        // ConnectExceptions), or reset / closed while it was answering (killed
+        // mid-request).
+        if (causedBy(ex, IOException.class)) {
             return HttpStatus.SERVICE_UNAVAILABLE;
         }
         return HttpStatus.INTERNAL_SERVER_ERROR;

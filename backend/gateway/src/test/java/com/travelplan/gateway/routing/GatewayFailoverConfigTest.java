@@ -38,16 +38,16 @@ class GatewayFailoverConfigTest {
     }
 
     @Test
-    void everyRouteHasTheReadAndTheWriteRetry() {
+    void everyRouteRetriesReadsOnConnectionErrors() {
         List<Route> all = routes.getRoutes().collectList().block();
         assertThat(all).extracting(Route::getId).containsExactlyInAnyOrder("user", "travel", "booking", "payment");
         for (Route route : all) {
             List<String> retries = route.getFilters().stream().map(Object::toString).filter(f -> f.contains("Retry"))
                     .toList();
-            assertThat(retries).as(route.getId()).hasSize(2);
-            assertThat(retries.get(0)).contains("GET", "IOException", "PT0.25S").doesNotContain("POST");
-            assertThat(retries.get(1)).contains("POST", "DELETE", "ConnectException", "PT0.25S")
-                    .doesNotContain("IOException");
+            // Exactly one: two Retry filters share one attempt counter and halve each
+            // other's retries.
+            assertThat(retries).as(route.getId()).hasSize(1);
+            assertThat(retries.get(0)).contains("GET", "IOException", "PT0.25S").doesNotContain("POST", "DELETE");
         }
     }
 }

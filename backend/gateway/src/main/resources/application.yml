@@ -22,32 +22,22 @@ spring:
             # A killed replica's address doesn't refuse: without this the gateway waits ~30 s (Netty).
             connect-timeout: 1000   # ms
             response-timeout: 5s    # then 504
-          # The replica that failed is skipped on the retry: the load balancer picks again.
+          # One Retry filter (TP-28): GET only, on any connection error with the replica: refused,
+          # no answer within the 1 s connect timeout, or reset while it was answering (a replica killed
+          # mid-request). A GET changes nothing, so trying it on another replica is safe. Writes are
+          # never retried: a write cut mid-answer may already have run. The load balancer picks again.
+          # Not retried: a 500 (a bug), the 5 s response timeout (504).
+          # One filter only: two Retry filters share one attempt counter on the request and each
+          # counts every failure, so each got about half its retries (1 instead of 3, seen in k6).
           default-filters:
-            # Reads: retried on a failed or cut connection (IOException), or 502/503/504 from the
-            # replica. Not on 500 (a real bug: retrying hides nothing) and not after the 5 s response
-            # timeout (a slow replica would only make the client wait 5 s more).
             - name: Retry
               args:
                 retries: 3
                 methods: GET
                 series: ""
-                statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE,GATEWAY_TIMEOUT
                 exceptions: java.io.IOException
                 # Wait 0.25 s, 0.5 s, 1 s between tries: a replica killed a moment ago refuses at once, so
                 # without a pause all tries are spent before the health check (1 s) has dropped it.
-                backoff:
-                  firstBackoff: 250ms
-                  maxBackoff: 1s
-                  factor: 2
-            # Writes: only when the connection failed, so the request never reached the service and
-            # can't run twice. Never on a timeout or a status (the write may have happened).
-            - name: Retry
-              args:
-                retries: 3
-                methods: POST,PUT,PATCH,DELETE
-                series: ""
-                exceptions: java.net.ConnectException
                 backoff:
                   firstBackoff: 250ms
                   maxBackoff: 1s

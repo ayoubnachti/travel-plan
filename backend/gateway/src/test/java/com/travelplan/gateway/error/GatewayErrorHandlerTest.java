@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.netty.channel.ConnectTimeoutException;
 import java.net.ConnectException;
+import java.net.SocketException;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -40,6 +41,14 @@ class GatewayErrorHandlerTest {
     @Test
     void connectTimeoutGives503() {
         MockServerWebExchange exchange = handle(new ConnectTimeoutException("connection timed out"));
+
+        assertProblem(exchange, HttpStatus.SERVICE_UNAVAILABLE, GatewayErrorHandler.UNAVAILABLE);
+    }
+
+    @Test
+    void connectionResetMidAnswerGives503() {
+        // A replica killed while it was answering (seen in the k6 kill test).
+        MockServerWebExchange exchange = handle(new SocketException("Connection reset"));
 
         assertProblem(exchange, HttpStatus.SERVICE_UNAVAILABLE, GatewayErrorHandler.UNAVAILABLE);
     }
