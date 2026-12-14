@@ -55,6 +55,8 @@ services:
   # Same image, built once by "discovery" in the same "up" (never pulled: it isn't on a registry).
   discovery-2:
     <<: *spring-service
+    # Fixed name (not scaled): travel-plan-discovery-2 next to travel-plan-discovery-1, not -2-1.
+    container_name: travel-plan-discovery-2
     image: travelplan/discovery:dev
     pull_policy: never
     environment:

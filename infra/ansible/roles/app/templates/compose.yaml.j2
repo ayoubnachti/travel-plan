@@ -67,6 +67,8 @@ services:
   # Same image as "discovery" (built once by the role, never pulled).
   discovery-2:
     <<: *spring-service
+    # Fixed name (not scaled): travel-plan-discovery-2 next to travel-plan-discovery-1, not -2-1.
+    container_name: travel-plan-discovery-2
     image: {{ app_image_prefix }}discovery:{{ app_image_tag }}
     pull_policy: never
     environment:
