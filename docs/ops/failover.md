@@ -91,27 +91,38 @@ Before k6 was added, the test was 6 parallel `curl` loops for 45 s on `GET /api/
 | + health check 2 s, 2 retries, 1 s connect timeout | 3,068 / 3,438 | 4 / 3 × 503 | retries landed on the dead replica again before it left the list |
 | **+ health check 1 s, 3 retries, backoff (final)** | **3,646** | **0** | 1 request > 1 s; `user-1` 183 answers until the kill, `user-2` 3,463 |
 
-### k6 runs
+### k6 runs, final version (2026-12-14, dev, laptop)
 
-**Dev, kill one `user` replica, two Retry filters (2026-12-14, before the fix):** 27,957 requests in 60 s (~465 per second, p95 28 ms, p99 50 ms), **1 × 503**
-1.7 s after the kill. Gateway log: `ConnectTimeoutException … after 1000 ms`, and the request
-took ≤ 1.34 s, so it was tried only twice. Cause: the read filter and the write filter each
-counted the failure on the shared attempt counter, so the read filter stopped after 1 retry
-instead of 3. Fixed with one Retry filter.
+`scripts/failover-test.sh`, 6 virtual users for 60 s, each looping over 4 `GET`s (one per service),
+the kill 15 s after the start. Docker Desktop on Windows, both replicas of every service running.
 
-**Same test, one Retry filter for every method on `ConnectException` only (2026-12-14):** 29,141 requests (~482 per second), **2 ×
-500** about 1 s after the kill. Gateway log: `java.net.SocketException: Connection reset`: two
-requests were in flight on the killed replica. A reset is an `IOException` but not a
+| Run | What was killed | Requests | Not 200 | Latency | Result |
+|---|---|---|---|---|---|
+| `dev-kill-user` | `docker kill travel-plan-user-1` | 33,505 (~555/s) | **0** | p95 22 ms, p99 40 ms, max 1.28 s | `user-1` answered 546 requests, then `user-2` took all of them. Every other service split ~50/50 between its replicas. |
+| `dev-kill-discovery` | `docker kill travel-plan-discovery-1` | 42,837 (~713/s) | **0** | p95 16 ms, p99 29 ms, max 231 ms | Routing doesn't wait for Eureka: the gateway uses its own copy of the list. Both Eureka servers listed the same instances afterwards. |
+| `dev-stop-payment` | `docker stop` both `payment` replicas | 44,504 | **9,036 × 503**, all `payment-methods` | — | The first 503 came less than 2 s after the stop (graceful shutdown), then only fast 503 ProblemDetails (~200 per second). `users`, `travels` and `bookings`: 11,126 × 200 each, no error. One service down doesn't touch the others. |
+
+The `http_req_failed` threshold passes on the two kill runs and fails on the `payment` run, as it
+should: that run proves the 503s stay on `payment-methods`.
+
+### k6 runs that found problems (2026-12-14, dev)
+
+**Two Retry filters (before the fix):** 27,957 requests (~465 per second, p95 28 ms, p99 50 ms),
+**1 × 503** 1.7 s after the kill. Gateway log: `ConnectTimeoutException … after 1000 ms`, and the
+request took ≤ 1.34 s, so it was tried only twice. Cause: the read filter and the write filter each
+counted the failure on the shared attempt counter, so the read filter stopped after 1 retry instead
+of 3. Fixed with one Retry filter.
+
+**One Retry filter for every method on `ConnectException` only:** 29,141 requests (~482 per
+second), **2 × 500** about 1 s after the kill. Gateway log: `java.net.SocketException: Connection
+reset`: two requests were in flight on the killed replica. A reset is an `IOException` but not a
 `ConnectException`, so it was not retried, and the gateway's error handler turned it into a 500.
 Fixed: the retry covers every `IOException` (`GET` only), and the handler answers 503 for one.
 
-To add, from `scripts/failover-test.sh`, dev and server:
+### Still to run (server)
 
-- dev: kill a `user` replica;
-- dev: kill a Eureka server (`travel-plan-discovery-1`);
-- dev: stop both `payment` replicas: only `payment-methods` fails, with 503, the rest stays 200;
-- server: kill a gateway behind Caddy;
-- server: deploy a new commit under load (outage length).
+- kill a gateway behind Caddy (`ssh ubuntu@oci-demo docker kill travel-plan-gateway-1`);
+- deploy a new commit under load (outage length, compared with the ~55 s of 2026-12-10).
 
 ## Known limits
 
