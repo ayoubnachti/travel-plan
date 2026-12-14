@@ -3,7 +3,7 @@ package com.travelplan.travel.travel;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -26,6 +26,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 
 @WebMvcTest(controllers = TravelController.class, properties = {"spring.cloud.vault.enabled=false",
         "spring.config.on-not-found=ignore"})
@@ -230,5 +232,19 @@ class TravelControllerTest {
                 .andExpect(header().string("Content-Type",
                         org.hamcrest.Matchers.containsString("application/problem+json")))
                 .andExpect(jsonPath("$.status").value(expectedStatus));
+    }
+
+    @Test
+    void deleteGives204() throws Exception {
+        admin(delete("/api/travels/" + TRAVEL_ID)).andExpect(status().isNoContent());
+
+        verify(travelService).delete(TRAVEL_ID);
+    }
+
+    @Test
+    void deleteUnknownTravelGives404() throws Exception {
+        doThrow(new TravelNotFoundException(TRAVEL_ID)).when(travelService).delete(TRAVEL_ID);
+
+        expectProblem(admin(delete("/api/travels/" + TRAVEL_ID)), 404);
     }
 }
