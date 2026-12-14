@@ -68,6 +68,11 @@
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- @Valid request bodies → 400 ProblemDetail (ADR-020) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
 		<!-- Compile-time only: getters/constructors generated, nothing at runtime (version from the Boot BOM) -->
 		<dependency>
 			<groupId>org.projectlombok</groupId>

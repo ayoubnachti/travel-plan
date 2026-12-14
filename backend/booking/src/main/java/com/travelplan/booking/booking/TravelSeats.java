@@ -12,8 +12,8 @@ import lombok.NoArgsConstructor;
 /**
  * Places taken on one travel (ADR-007). Table {@code travel_seats}, Flyway V1.
  * The row is locked while a traveler is added, so the count can't go over the
- * travel's capacity. No setters: {@code booked} changes only through methods
- * that check the rules (step 4).
+ * travel's capacity. No setters: {@code booked} changes only through
+ * {@link #tryBook(int)} and {@link #release()}.
  */
 @Entity
 @Table(name = "travel_seats")
@@ -31,5 +31,25 @@ public class TravelSeats {
     public TravelSeats(UUID travelId) {
         this.travelId = travelId;
         this.booked = 0;
+    }
+
+    /**
+     * Takes one place if one is left. Call it on a locked row only.
+     *
+     * @return false when the travel is full
+     */
+    public boolean tryBook(int capacity) {
+        if (booked >= capacity) {
+            return false;
+        }
+        booked++;
+        return true;
+    }
+
+    /** Gives one place back. Call it on a locked row only. */
+    public void release() {
+        if (booked > 0) {
+            booked--;
+        }
     }
 }
