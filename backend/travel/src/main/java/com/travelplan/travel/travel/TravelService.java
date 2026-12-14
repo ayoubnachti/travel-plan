@@ -1,0 +1,163 @@
+package com.travelplan.travel.travel;
+
+import com.travelplan.travel.domain.Accommodation;
+import com.travelplan.travel.domain.Activity;
+import com.travelplan.travel.domain.Destination;
+import com.travelplan.travel.domain.Travel;
+import com.travelplan.travel.domain.Transport;
+import com.travelplan.travel.repository.TravelRepository;
+import com.travelplan.travel.service.TravelConflictException;
+import com.travelplan.travel.service.TravelNotFoundException;
+import jakarta.persistence.EntityManager;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional
+public class TravelService {
+
+    private final TravelRepository travelRepository;
+    private final EntityManager entityManager;
+
+    public TravelService(TravelRepository travelRepository, EntityManager entityManager) {
+        this.travelRepository = travelRepository;
+        this.entityManager = entityManager;
+    }
+
+    public TravelDtos.TravelResponse create(TravelDtos.CreateTravelRequest request, UUID managerId) {
+
+        validateDates(request.startDate(), request.endDate());
+
+        Travel travel = new Travel(request.title(), request.description(), request.startDate(), request.endDate(),
+                request.capacity(), managerId);
+
+        request.destinations().forEach(destination -> travel.addDestination(destination.name()));
+
+        if (request.activities() != null) {
+            request.activities().forEach(activity -> travel.addActivity(activity.type(), activity.name()));
+        }
+
+        if (request.accommodations() != null) {
+            request.accommodations()
+                    .forEach(accommodation -> travel.addAccommodation(accommodation.type(), accommodation.name()));
+        }
+
+        if (request.transports() != null) {
+            request.transports().forEach(transport -> travel.addTransport(transport.type(), transport.name()));
+        }
+
+        Travel saved = travelRepository.saveAndFlush(travel);
+        entityManager.refresh(saved);
+
+        return TravelDtos.TravelResponse.of(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TravelDtos.TravelResponse> findAll(UUID managerId) {
+        List<Travel> travels = managerId == null
+                ? travelRepository.findAll()
+                : travelRepository.findAllByManagerId(managerId);
+
+        return travels.stream().map(TravelDtos.TravelResponse::of).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public TravelDtos.TravelResponse findById(UUID id) {
+        Travel travel = getTravel(id);
+        return TravelDtos.TravelResponse.of(travel);
+    }
+
+    public TravelDtos.TravelResponse update(UUID id, TravelDtos.UpdateTravelRequest request, UUID managerId) {
+
+        validateDates(request.startDate(), request.endDate());
+
+        Travel travel = getTravel(id);
+        verifyOwnership(travel, managerId);
+
+        if (request.version() != travel.getVersion()) {
+            throw new TravelConflictException(
+                    "Travel was modified by another request. Please reload it and try again.");
+        }
+
+        travel.update(request.title(), request.description(), request.startDate(), request.endDate(),
+                request.capacity());
+
+        replaceDestinations(travel, request.destinations());
+        replaceActivities(travel, request.activities());
+        replaceAccommodations(travel, request.accommodations());
+        replaceTransports(travel, request.transports());
+
+        try {
+            travelRepository.saveAndFlush(travel);
+            entityManager.refresh(travel);
+        } catch (ObjectOptimisticLockingFailureException exception) {
+            throw new TravelConflictException(
+                    "Travel was modified by another request. Please reload it and try again.");
+        }
+
+        return TravelDtos.TravelResponse.of(travel);
+    }
+
+    private Travel getTravel(UUID id) {
+        return travelRepository.findById(id).orElseThrow(() -> new TravelNotFoundException(id));
+    }
+
+    private void verifyOwnership(Travel travel, UUID managerId) {
+        if (!travel.getManagerId().equals(managerId)) {
+            throw new TravelNotFoundException(travel.getId());
+        }
+    }
+
+    private void validateDates(LocalDate startDate, LocalDate endDate) {
+        if (endDate.isBefore(startDate)) {
+            throw new IllegalArgumentException("End date must be on or after start date.");
+        }
+    }
+
+    private void replaceDestinations(Travel travel, List<TravelDtos.DestinationRequest> requests) {
+
+        for (Destination destination : new ArrayList<>(travel.getDestinations())) {
+            travel.removeDestination(destination);
+        }
+
+        requests.forEach(destination -> travel.addDestination(destination.name()));
+    }
+
+    private void replaceActivities(Travel travel, List<TravelDtos.ActivityRequest> requests) {
+
+        for (Activity activity : new ArrayList<>(travel.getActivities())) {
+            travel.removeActivity(activity);
+        }
+
+        if (requests != null) {
+            requests.forEach(activity -> travel.addActivity(activity.type(), activity.name()));
+        }
+    }
+
+    private void replaceAccommodations(Travel travel, List<TravelDtos.AccommodationRequest> requests) {
+
+        for (Accommodation accommodation : new ArrayList<>(travel.getAccommodations())) {
+            travel.removeAccommodation(accommodation);
+        }
+
+        if (requests != null) {
+            requests.forEach(accommodation -> travel.addAccommodation(accommodation.type(), accommodation.name()));
+        }
+    }
+
+    private void replaceTransports(Travel travel, List<TravelDtos.TransportRequest> requests) {
+
+        for (Transport transport : new ArrayList<>(travel.getTransports())) {
+            travel.removeTransport(transport);
+        }
+
+        if (requests != null) {
+            requests.forEach(transport -> travel.addTransport(transport.type(), transport.name()));
+        }
+    }
+}
