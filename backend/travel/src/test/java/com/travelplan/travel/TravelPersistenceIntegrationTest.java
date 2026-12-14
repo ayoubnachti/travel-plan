@@ -1,0 +1,137 @@
+package com.travelplan.travel;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
+import com.travelplan.travel.domain.Travel;
+import com.travelplan.travel.repository.TravelRepository;
+import java.time.LocalDate;
+
+@SpringBootTest(properties = {"spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
+        "eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
+        "spring.jpa.hibernate.ddl-auto=validate"})
+@Testcontainers
+class TravelPersistenceIntegrationTest {
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.7").withDatabaseName("travel_test")
+            .withUsername("travel_test").withPassword("travel_test");
+
+    @Test
+    void flywayCreatesSchemaAndHibernateValidatesIt(
+            @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM information_schema.tables "
+                + "WHERE table_schema = 'public' " + "AND table_name IN ('travels', 'destinations', 'activities', "
+                + "'accommodations', 'transports')", Integer.class)).isEqualTo(5);
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = true",
+                Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void databaseRejectsEndDateBeforeStartDate(@Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
+
+        UUID id = UUID.randomUUID();
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO travels
+                    (id, title, start_date, end_date, capacity, manager_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, id, "Invalid travel", java.sql.Date.valueOf("2026-12-20"), java.sql.Date.valueOf("2026-12-10"), 10,
+                UUID.randomUUID())).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void databaseRejectsZeroCapacity(@Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO travels
+                    (id, title, start_date, end_date, capacity, manager_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), "Invalid capacity", java.sql.Date.valueOf("2026-12-10"),
+                java.sql.Date.valueOf("2026-12-20"), 0, UUID.randomUUID()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void deletingTravelCascadesToAllChildTables(@Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
+
+        UUID travelId = UUID.randomUUID();
+
+        jdbcTemplate.update("""
+                INSERT INTO travels
+                    (id, title, start_date, end_date, capacity, manager_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, travelId, "Cascade test", java.sql.Date.valueOf("2026-12-10"), java.sql.Date.valueOf("2026-12-20"),
+                10, UUID.randomUUID());
+
+        jdbcTemplate.update("INSERT INTO destinations (id, travel_id, name) VALUES (?, ?, ?)", UUID.randomUUID(),
+                travelId, "Oujda");
+
+        jdbcTemplate.update("INSERT INTO activities (id, travel_id, type, name) VALUES (?, ?, ?, ?)", UUID.randomUUID(),
+                travelId, "CULTURE", "Museum");
+
+        jdbcTemplate.update("INSERT INTO accommodations (id, travel_id, type, name) VALUES (?, ?, ?, ?)",
+                UUID.randomUUID(), travelId, "HOTEL", "Hotel Test");
+
+        jdbcTemplate.update("INSERT INTO transports (id, travel_id, type, name) VALUES (?, ?, ?, ?)", UUID.randomUUID(),
+                travelId, "BUS", "Bus Test");
+
+        jdbcTemplate.update("DELETE FROM travels WHERE id = ?", travelId);
+
+        assertThat(countChildren(jdbcTemplate, "destinations", travelId)).isZero();
+        assertThat(countChildren(jdbcTemplate, "activities", travelId)).isZero();
+        assertThat(countChildren(jdbcTemplate, "accommodations", travelId)).isZero();
+        assertThat(countChildren(jdbcTemplate, "transports", travelId)).isZero();
+    }
+
+    private int countChildren(org.springframework.jdbc.core.JdbcTemplate jdbcTemplate, String table, UUID travelId) {
+
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE travel_id = ?", Integer.class,
+                travelId);
+    }
+
+    @Test
+    void repositorySavesAndFindsTravelById(@Autowired TravelRepository travelRepository) {
+
+        Travel travel = new Travel("Morocco Tour", "Explore Morocco", LocalDate.of(2027, 1, 10),
+                LocalDate.of(2027, 1, 15), 20, UUID.randomUUID());
+
+        Travel saved = travelRepository.saveAndFlush(travel);
+
+        assertThat(travelRepository.findById(saved.getId())).isPresent().get().extracting(Travel::getTitle)
+                .isEqualTo("Morocco Tour");
+    }
+
+    @Test
+    void repositoryFindsTravelsByManagerId(@Autowired TravelRepository travelRepository) {
+
+        UUID managerId = UUID.randomUUID();
+
+        Travel first = new Travel("First Travel", null, LocalDate.of(2027, 2, 1), LocalDate.of(2027, 2, 5), 10,
+                managerId);
+
+        Travel second = new Travel("Second Travel", null, LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 5), 15,
+                managerId);
+
+        Travel anotherManagerTravel = new Travel("Other Manager Travel", null, LocalDate.of(2027, 4, 1),
+                LocalDate.of(2027, 4, 5), 10, UUID.randomUUID());
+
+        travelRepository.saveAllAndFlush(java.util.List.of(first, second, anotherManagerTravel));
+
+        assertThat(travelRepository.findAllByManagerId(managerId)).hasSize(2).extracting(Travel::getTitle)
+                .containsExactlyInAnyOrder("First Travel", "Second Travel");
+    }
+
+}
