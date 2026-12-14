@@ -1,11 +1,10 @@
 package com.travelplan.travel.travel;
 
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,7 +15,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/travels")
@@ -30,12 +28,10 @@ public class TravelController {
     }
 
     @PostMapping
-    public ResponseEntity<TravelDtos.TravelResponse> create(@Valid @RequestBody TravelDtos.CreateTravelRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<TravelDtos.TravelResponse> create(
+            @Valid @RequestBody TravelDtos.CreateTravelRequest request) {
 
-        UUID managerId = UUID.fromString(jwt.getSubject());
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(travelService.create(request, managerId));
+        return ResponseEntity.status(HttpStatus.CREATED).body(travelService.create(request));
     }
 
     @GetMapping
@@ -52,11 +48,9 @@ public class TravelController {
 
     @PutMapping("/{id}")
     public ResponseEntity<TravelDtos.TravelResponse> update(@PathVariable UUID id,
-            @Valid @RequestBody TravelDtos.UpdateTravelRequest request, @AuthenticationPrincipal Jwt jwt) {
+            @Valid @RequestBody TravelDtos.UpdateTravelRequest request) {
 
-        UUID managerId = UUID.fromString(jwt.getSubject());
-
-        return ResponseEntity.ok(travelService.update(id, request, managerId));
+        return ResponseEntity.ok(travelService.update(id, request));
     }
 
     @DeleteMapping("/{id}")
