@@ -15,7 +15,10 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** An account. Table {@code users}, created by Flyway V1. */
+/**
+ * An account. Table {@code users}, created by Flyway V1, email and full name
+ * added by V2. The username never changes after creation; everything else can.
+ */
 @Entity
 @Table(name = "users")
 @Getter
@@ -27,6 +30,12 @@ public class User {
 
     @Column(nullable = false, length = 50, unique = true)
     private String username;
+
+    @Column(nullable = false, length = 254, unique = true)
+    private String email;
+
+    @Column(name = "full_name", nullable = false, length = 100)
+    private String fullName;
 
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
@@ -46,15 +55,35 @@ public class User {
     private long version;
 
     /**
-     * New account. The username is stored in lower case (the table enforces it).
+     * New account. Username and email are stored in lower case (the table enforces
+     * both).
      */
-    public User(String username, String passwordHash, Role role) {
+    public User(String username, String email, String fullName, String passwordHash, Role role) {
         this.id = UUID.randomUUID();
         this.username = username.toLowerCase(Locale.ROOT);
+        this.email = email.toLowerCase(Locale.ROOT);
+        this.fullName = fullName;
         this.passwordHash = passwordHash;
         this.role = role;
         this.createdAt = Instant.now();
         this.updatedAt = this.createdAt;
+    }
+
+    public void changeEmail(String email) {
+        this.email = email.toLowerCase(Locale.ROOT);
+    }
+
+    public void changeFullName(String fullName) {
+        this.fullName = fullName;
+    }
+
+    public void changeRole(Role role) {
+        this.role = role;
+    }
+
+    /** Takes a hash, never a raw password: hashing is the caller's job. */
+    public void changePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 
     @PreUpdate

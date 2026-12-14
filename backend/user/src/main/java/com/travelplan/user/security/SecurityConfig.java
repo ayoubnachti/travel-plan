@@ -25,7 +25,7 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder jwtDecoder) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder jwtDecoder) {
         ProblemDetailSecurityHandlers problems = new ProblemDetailSecurityHandlers();
         http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // No session cookie to ride on; the refresh cookie is SameSite=Strict and path
@@ -36,9 +36,8 @@ public class SecurityConfig {
                         .permitAll().requestMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll()
                         // Container health check. Actuator is not routed by Caddy or the gateway.
                         .requestMatchers("/actuator/health/**", "/actuator/health").permitAll()
-                        // Temporary: the deploy check calls it without a token (deploy.md). Locked in
-                        // #15.
-                        .requestMatchers(HttpMethod.GET, "/api/users/ping").permitAll().anyRequest().hasRole("ADMIN"))
+                        // Phase 1: everything else needs ADMIN (ping included since #15).
+                        .anyRequest().hasRole("ADMIN"))
                 .oauth2ResourceServer(oauth -> oauth.bearerTokenResolver(bearerTokenResolver())
                         .jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))
                         .authenticationEntryPoint(problems).accessDeniedHandler(problems))

@@ -225,10 +225,20 @@ pipeline {
                             }
                         }
 
+                        // Public link to this analysis, fixed so it opens from a browser (not SONAR_HOST_URL).
+                        def sonarLink = "https://sonar.ayoubnachti.dev/dashboard?id=${projectKey}" +
+                            (env.CHANGE_ID ? "&pullRequest=${env.CHANGE_ID}" : "&branch=${env.BRANCH_NAME}")
+                        currentBuild.description = ((currentBuild.description ?: '') + "Sonar ${moduleName}: ${sonarLink}\n")
+
                         echo "Waiting for ${moduleName} Quality Gate"
 
+                        def gate
                         timeout(time: 10, unit: 'MINUTES') {
-                            waitForQualityGate(abortPipeline: true)
+                            gate = waitForQualityGate(abortPipeline: false)
+                        }
+                        echo "Quality Gate ${moduleName}: ${gate.status} -> ${sonarLink}"
+                        if (gate.status != 'OK') {
+                            error("Quality Gate failed for ${moduleName} (${gate.status}): ${sonarLink}")
                         }
                     }
                 }

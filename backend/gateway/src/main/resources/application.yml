@@ -5,9 +5,43 @@ spring:
     loadbalancer:
       cache:
         enabled: false
+      # Failover (TP-28, ADR-003, docs/ops/failover.md). Eureka keeps a killed replica for about 30 s;
+      # the gateway also asks each replica GET /actuator/health every second (a check that takes longer
+      # counts as failed) and only sends requests to replicas that answered 200. 2 s let 4 of 3,068
+      # requests fail in a kill test (TP-28): retries can land on the dead replica until it's dropped.
+      configurations: health-check
+      health-check:
+        interval: 1s
+        # Without this the list from Eureka is read once and new replicas are never seen.
+        refetch-instances: true
+        refetch-instances-interval: 5s
     gateway:
       server:
         webflux:
+          httpclient:
+            # A killed replica's address doesn't refuse: without this the gateway waits ~30 s (Netty).
+            connect-timeout: 1000   # ms
+            response-timeout: 5s    # then 504
+          # One Retry filter (TP-28): GET only, on any connection error with the replica: refused,
+          # no answer within the 1 s connect timeout, or reset while it was answering (a replica killed
+          # mid-request). A GET changes nothing, so trying it on another replica is safe. Writes are
+          # never retried: a write cut mid-answer may already have run. The load balancer picks again.
+          # Not retried: a 500 (a bug), the 5 s response timeout (504).
+          # One filter only: two Retry filters share one attempt counter on the request and each
+          # counts every failure, so each got about half its retries (1 instead of 3, seen in k6).
+          default-filters:
+            - name: Retry
+              args:
+                retries: 3
+                methods: GET
+                series: ""
+                exceptions: java.io.IOException
+                # Wait 0.25 s, 0.5 s, 1 s between tries: a replica killed a moment ago refuses at once, so
+                # without a pause all tries are spent before the health check (1 s) has dropped it.
+                backoff:
+                  firstBackoff: 250ms
+                  maxBackoff: 1s
+                  factor: 2
           routes:
             - id: user
               uri: lb://user
@@ -27,18 +61,34 @@ spring:
               predicates:
                 - Path=/api/payment-methods/**,/api/payments/**
 
+travelplan:
+  jwt:
+    issuer: travel-plan-user   # must match the user service (ADR-013)
+    # user's public key (JWK Set), inside the Docker network only: Caddy and the gateway never route it.
+    # Docker DNS name "user" = both replicas; the key is cached, so one replica down doesn't matter.
+    jwks-uri: ${USER_JWKS_URI:http://user:8080/.well-known/jwks.json}
+
 server:
   port: ${SERVER_PORT:8080}
 
+# Faster Eureka (TP-28, ADR-003, docs/ops/failover.md): a killed replica leaves every list in about
+# 30 s instead of about 3 min, and a new replica shows up in about 10 s. Defaults: 30 / 90 / 30 / 30 / 40.
 eureka:
   client:
     healthcheck:
       enabled: true
     service-url:
+      # Both Eureka peers, comma-separated: the client uses the first one that answers.
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    registry-fetch-interval-seconds: 5
+    instance-info-replication-interval-seconds: 5
+    initial-instance-info-replication-interval-seconds: 5
   instance:
     prefer-ip-address: true
     instance-id: ${spring.application.name}:${random.uuid}
+    lease-renewal-interval-in-seconds: 5
+    # Eureka counts this twice (Lease.renew() adds it, isExpired() adds it again): 2 x 10 s.
+    lease-expiration-duration-in-seconds: 10
 
 management:
   endpoints:

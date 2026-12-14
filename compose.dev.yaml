@@ -18,6 +18,9 @@ services:
   discovery:
     ports:
       - "127.0.0.1:8761:8761"
+  discovery-2:
+    ports:
+      - "127.0.0.1:8762:8761"   # second Eureka peer's dashboard
   vault:
     image: hashicorp/vault:2.2.2
     entrypoint: [ "vault" ]

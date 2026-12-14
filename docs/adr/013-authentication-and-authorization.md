@@ -1,6 +1,6 @@
 # ADR-013: Authentication and authorization
 
-- **Status:** Accepted (implemented in TP-13 for the `user` service: [docs/auth.md](../auth.md). Refresh token lifetime set to 7 days; reuse of a revoked refresh token revokes every session of that user)
+- **Status:** Accepted (implemented in TP-13 for the `user` service: [docs/auth.md](../auth.md). Refresh token lifetime set to 7 days; reuse of a revoked refresh token revokes every session of that user. Gateway and every service check tokens since TP-15. Amended 2026-12-11, see below)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -41,6 +41,13 @@ Phase 2 opens some routes to travel managers and travelers (ADR-001). The design
 **First admin.** A seeded ADMIN account exists on a fresh start. The README explains how to log in with it.
 
 **How we show it in the audit:** for each service, no token gives 401, a `TRAVELER` token gives 403, and an `ADMIN` token gives 200. A changed token is refused. An expired token is refreshed. Too many failed logins lock the account.
+
+## Amendment (2026-12-11, TP-15 and the Dec 11 scope cut)
+
+- **How services get the public key:** from `http://user:8080/.well-known/jwks.json` inside the Docker network, not through Eureka (`lb://user`). Both `user` replicas answer on that name, and the key is cached, so one replica down doesn't matter. Details: [docs/auth.md](../auth.md).
+- **Open routes:** only login, refresh and logout. There are no payment webhooks any more (payments are methods CRUD only).
+- **No `/docs` route:** OpenAPI aggregation (#35) was cut.
+- **No login rate limit or lockout:** #14 was cut. It is a known limit in docs/auth.md.
 
 ## Not adopted
 
