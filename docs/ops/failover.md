@@ -1,0 +1,136 @@
+# Load balancing and failover
+
+Every service runs two replicas. When one dies, the gateway stops sending it requests and
+clients see no error. Decision: ADR-003 (amended in TP-28). Error format: ADR-020.
+
+## Explain it in the audit
+
+1. A client calls Caddy, Caddy calls one of the two gateways, the gateway calls one replica of
+   the service. The gateway finds the replicas in Eureka (two Eureka servers that copy each
+   other) and takes turns between them (round robin).
+2. Every response says which replica answered: the `X-Instance-Id` header (the Eureka id, never
+   the IP address). The load test counts it.
+3. When a replica is killed, three things protect the request:
+   - the gateway checks every replica's `/actuator/health` **every second** and stops using one
+     that doesn't answer 200;
+   - the gateway gives up connecting after **1 s** (a killed container's address doesn't refuse,
+     it stays silent) and **retries on the other replica**, waiting 0.25 s, 0.5 s, then 1 s
+     between tries;
+   - Eureka removes the dead replica after about **25 s** (it used to take about 3 minutes).
+4. Only reads (`GET`) are retried, on any connection error with the replica: refused, no answer
+   within 1 s, or reset while the replica was answering (killed mid-request). A `GET` changes
+   nothing, so running it again on the other replica is safe. Writes are never retried: a write
+   cut mid-answer may already have run.
+5. When every replica of a service is gone, only that service's routes fail, fast, with a 503
+   ProblemDetail. The other services keep working.
+
+## What happens when a replica is killed
+
+| Time after `docker kill` | What happens |
+|---|---|
+| 0 s | Requests sent to the dead replica fail to connect (refused, or silent until the 1 s timeout). The gateway retries them on the other replica after a short wait. |
+| ≤ 2 s | The gateway's health check gets no answer (1 s timeout): the replica leaves the gateway's list. From now on every request goes to the live replica first time. |
+| ~25 s | Eureka expires the replica's lease (2 × 10 s, see below) and removes it at the next 5 s eviction run. The other services' lists drop it within 5 s. |
+| restart | The new replica registers within ~5 s of being healthy. The gateway sees it at its next refresh (≤ 5 s) and first health check (≤ 1 s). |
+
+## Settings and why
+
+| Where | Setting | Value (default) | Why |
+|---|---|---|---|
+| all services | `eureka.instance.lease-renewal-interval-in-seconds` | 5 (30) | Heartbeat. |
+| all services | `eureka.instance.lease-expiration-duration-in-seconds` | 10 (90) | Eureka 2.0.6 counts it twice: `Lease.renew()` adds it and `isExpired()` adds it again. So 20 s (default 180 s: the ~2–3 minutes seen in TP-5). |
+| all services | `eureka.client.registry-fetch-interval-seconds` | 5 (30) | How often a client reloads the list. |
+| all services | `eureka.client.(initial-)instance-info-replication-interval-seconds` | 5 (30 / 40) | A new replica registers within 5 s instead of 40 s, and the startup rate limiter (2 × 60 / interval updates per minute) stops dropping the update. |
+| discovery | `eureka.server.eviction-interval-timer-in-ms` | 5000 (60000) | How often expired leases are removed. |
+| discovery | `eureka.server.use-read-only-response-cache` | false (true) | Answer from the live registry, not a copy refreshed every 30 s. |
+| discovery | `eureka.server.registry-sync-retries` | 1 (0) | A restarted Eureka copies the other one's list instead of starting empty. |
+| gateway | `spring.cloud.loadbalancer.configurations` | `health-check` | Health check of each replica, see below. Needs `spring-boot-webclient` (not in the webflux starter since Boot 4); `GatewayFailoverConfigTest` fails if it's missing. |
+| gateway | `spring.cloud.loadbalancer.health-check.interval` | 1s (25s) | Also the timeout of one check. |
+| gateway | `…health-check.refetch-instances(-interval)` | true, 5s (false, 25s) | Without it the list from Eureka is read once and new replicas are never used. |
+| gateway | `spring.cloud.gateway.server.webflux.httpclient.connect-timeout` | 1000 ms (Netty ~30 s) | A killed container's address stays silent: without it a request hung 30 s. |
+| gateway | `…httpclient.response-timeout` | 5s (none) | A stuck replica gives a 504 instead of a hanging request. Not retried. |
+| gateway | `default-filters: Retry` (one filter) | `GET`, 3 retries on `IOException`, backoff 0.25 s → 1 s | See "Explain it", point 4. Only one Retry filter: two filters share one attempt counter on the request and each counts every failure, so each gets about half its retries (found with k6, see Proof). |
+
+All names and defaults were checked in the sources: Spring Cloud Netflix 5.1.0, Eureka 2.0.6,
+Spring Cloud Gateway 5.1.0, Spring Cloud Commons 5.1.0 (load balancer), Compose 5.5.1.
+
+## How to run the test
+
+`scripts/failover-test.sh` runs `loadtest/failover.js` in the k6 container (`grafana/k6:2.4.0`):
+6 virtual users loop over `GET /api/users`, `/api/travels/ping`, `/api/bookings/ping` and
+`/api/payment-methods/ping` as the admin. After 15 s it runs the kill command you give it. The
+summary goes to `loadtest/results/<name>.txt` (not committed; the numbers are copied below): every answer counted by service, status and
+replica, the list of non-200 answers with their time, and the k6 summary. The test fails if
+any request failed (`http_req_failed` threshold `rate==0`).
+
+```bash
+# Dev (Git Bash, stack up with scripts/dev-up.sh; the password comes from .env)
+scripts/failover-test.sh dev-kill-user "docker kill travel-plan-user-1"
+dc start user
+
+# Server (from the laptop; refresh the Tailscale SSH check first with: ssh ubuntu@oci-demo true)
+BASE_URL=https://travel.ayoubnachti.dev ADMIN_PASSWORD='<secret/user/admin>' \
+  scripts/failover-test.sh server-kill-gateway "ssh ubuntu@oci-demo docker kill travel-plan-gateway-1"
+ssh ubuntu@oci-demo docker start travel-plan-gateway-1
+```
+
+A killed container is not restarted by Docker (a `docker kill` counts as a manual stop): start it
+again by hand.
+
+## Proof
+
+### Dev, kill one `user` replica (2026-12-13, laptop, curl loop)
+
+Before k6 was added, the test was 6 parallel `curl` loops for 45 s on `GET /api/users`,
+`docker kill travel-plan-user-1` after 5 s.
+
+| Version | Requests | Errors | Notes |
+|---|---|---|---|
+| TP-5, defaults, no retry | — | about half, for ~2 min | 500s until Eureka dropped the replica |
+| Faster Eureka only | 1 per second | first request hung ~30 s, then 503 | Eureka dropped the replica after 24 s; no connect timeout yet |
+| + health check 2 s, 2 retries, 1 s connect timeout | 3,068 / 3,438 | 4 / 3 × 503 | retries landed on the dead replica again before it left the list |
+| **+ health check 1 s, 3 retries, backoff (final)** | **3,646** | **0** | 1 request > 1 s; `user-1` 183 answers until the kill, `user-2` 3,463 |
+
+### k6 runs
+
+**Dev, kill one `user` replica, two Retry filters (2026-12-14, before the fix):** 27,957 requests in 60 s (~465 per second, p95 28 ms, p99 50 ms), **1 × 503**
+1.7 s after the kill. Gateway log: `ConnectTimeoutException … after 1000 ms`, and the request
+took ≤ 1.34 s, so it was tried only twice. Cause: the read filter and the write filter each
+counted the failure on the shared attempt counter, so the read filter stopped after 1 retry
+instead of 3. Fixed with one Retry filter.
+
+**Same test, one Retry filter for every method on `ConnectException` only (2026-12-14):** 29,141 requests (~482 per second), **2 ×
+500** about 1 s after the kill. Gateway log: `java.net.SocketException: Connection reset`: two
+requests were in flight on the killed replica. A reset is an `IOException` but not a
+`ConnectException`, so it was not retried, and the gateway's error handler turned it into a 500.
+Fixed: the retry covers every `IOException` (`GET` only), and the handler answers 503 for one.
+
+To add, from `scripts/failover-test.sh`, dev and server:
+
+- dev: kill a `user` replica;
+- dev: kill a Eureka server (`travel-plan-discovery-1`);
+- dev: stop both `payment` replicas: only `payment-methods` fails, with 503, the rest stays 200;
+- server: kill a gateway behind Caddy;
+- server: deploy a new commit under load (outage length).
+
+## Known limits
+
+- **One server.** Replicas protect against a crashed process, not against the server going down.
+  PostgreSQL, Neo4j, RabbitMQ and Caddy have one instance each.
+- **No circuit breaker** (ADR-003 amendment). When every replica of a service is down, each
+  request still tries to connect (≤ 1 s plus the retry waits) before the 503.
+- **The gateway's retry doesn't avoid the replica it just tried.** The load balancer only skips the
+  previous replica for requests that carry a "retryable" context, and the gateway's requests
+  don't. The backoff and the 1 s health check make up for it (0 errors measured).
+- **Writes are not retried.** A `POST`, `PUT`, `PATCH` or `DELETE` sent to the dead replica in
+  the first 1–2 s after a kill (before the health check drops it) fails fast with a 503. The
+  client can send it again. Retrying writes only on a refused connection would be safe, but it
+  needs a second Retry filter, and two filters break each other's attempt count.
+- **A `GET` is not retried on a 500** (a bug in the service) **or after the 5 s response
+  timeout** (504).
+- **A request can take up to ~6 s** in the first seconds after a kill (4 tries × 1 s + 1.75 s of
+  waits). In the final run only 1 request out of 3,646 took more than 1 s.
+- **Eureka self-preservation is off**, so a network problem between a service and Eureka removes
+  a live replica after ~25 s. On one Docker host this is not expected.
+- **Deploys still recreate every container at once** (no rolling update). The faster Eureka
+  timings shorten the outage; it is measured in the server runs above.

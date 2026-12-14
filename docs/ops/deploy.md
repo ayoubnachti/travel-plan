@@ -267,7 +267,7 @@ No `Server` header, also not from the `web` container's own Caddy (removed by th
 
 - **Two Compose files.** The server file is a template in the role; the repo's `compose.yaml` is for dev. The hardening is written twice. A change to one must be copied to the other.
 - **Images are built on the server.** No registry, so a build uses the shared server's CPU, and old images stay until pruned by hand (`docker image prune` for `travel-plan/*`).
-- **Short outage on a new commit.** All Spring containers are recreated at once (no rolling update), and the gateways need their next Eureka refresh to find the new replicas: about 1 minute of errors (measured ~55 s, 2026-12-10). TP-28 (retries, faster refresh) can shorten it.
+- **Short outage on a new commit.** All Spring containers are recreated at once (no rolling update), and the gateways need their next Eureka refresh to find the new replicas: about 1 minute of errors (measured ~55 s, 2026-12-10). TP-28 shortened the Eureka timings (new replicas registered and seen in about 10 s): the new number is in `docs/ops/failover.md`.
 - **The secret_id is visible in `docker inspect`** (environment variable). Only root and the `docker` group can run it, and both are already root-equivalent (ADR-017).
 - **secret_ids never expire** (same lifetimes as dev, TP-24). Rotate one by deleting `vault/<service>.env` and re-running with the root token.
 - **Data store admin passwords are used only on an empty volume.** Changing them in Vault doesn't change the running databases.

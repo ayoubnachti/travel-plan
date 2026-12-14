@@ -33,7 +33,9 @@ Example: `GET /api/users/42` is the same path in the browser, the gateway, the `
 | Valid token, wrong role | 403 |
 | Resource not found | 404 |
 | Conflict: delete blocked, edit conflict, travel full | 409 |
-| Service down or circuit breaker open | 503 |
+| Service down (no live replica, or the gateway can't connect) | 503 |
+| Replica too slow (gateway response timeout, 5 s) | 504 |
+| No route for the path (gateway) | 404 |
 
 **A 500 only means a real bug.** It still uses ProblemDetail and never shows a stack trace.
 
