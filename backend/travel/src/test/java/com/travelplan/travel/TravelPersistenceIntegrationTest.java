@@ -15,6 +15,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import com.travelplan.travel.domain.Travel;
 import com.travelplan.travel.repository.TravelRepository;
 import java.time.LocalDate;
+import com.travelplan.travel.travel.TravelService;
 
 @SpringBootTest(properties = {"spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
         "eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
@@ -65,7 +66,8 @@ class TravelPersistenceIntegrationTest {
     }
 
     @Test
-    void deletingTravelCascadesToAllChildTables(@Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
+    void deletingTravelCascadesToAllChildTables(@Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate,
+            @Autowired TravelService travelService, @Autowired TravelRepository travelRepository) {
 
         UUID travelId = UUID.randomUUID();
 
@@ -88,7 +90,9 @@ class TravelPersistenceIntegrationTest {
         jdbcTemplate.update("INSERT INTO transports (id, travel_id, type, name) VALUES (?, ?, ?, ?)", UUID.randomUUID(),
                 travelId, "BUS", "Bus Test");
 
-        jdbcTemplate.update("DELETE FROM travels WHERE id = ?", travelId);
+        travelService.delete(travelId);
+
+        assertThat(travelRepository.findById(travelId)).isEmpty();
 
         assertThat(countChildren(jdbcTemplate, "destinations", travelId)).isZero();
         assertThat(countChildren(jdbcTemplate, "activities", travelId)).isZero();
