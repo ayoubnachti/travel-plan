@@ -72,7 +72,15 @@ dc start user
 BASE_URL=https://travel.ayoubnachti.dev ADMIN_PASSWORD='<secret/user/admin>' \
   scripts/failover-test.sh server-kill-gateway "ssh ubuntu@oci-demo docker kill travel-plan-gateway-1"
 ssh ubuntu@oci-demo docker start travel-plan-gateway-1
+
+# Server, deploy outage: recreate every Spring container at once under load (sudo: Compose reads
+# the root-only Vault login files)
+DURATION=3m KILL_AFTER=30 BASE_URL=https://travel.ayoubnachti.dev \
+  scripts/failover-test.sh server-recreate "ssh ubuntu@oci-demo 'cd /opt/travel-plan/app && sudo docker compose up -d --force-recreate --wait discovery discovery-2 gateway user travel booking payment'"
 ```
+
+The server password is `secret/user/admin` in Vault (`docs/ops/vault-server.md`, "Admin commands
+by hand"). Without `ADMIN_PASSWORD` the script refuses any target but the local gateway.
 
 A killed container is not restarted by Docker (a `docker kill` counts as a manual stop): start it
 again by hand.
@@ -119,10 +127,24 @@ reset`: two requests were in flight on the killed replica. A reset is an `IOExce
 `ConnectException`, so it was not retried, and the gateway's error handler turned it into a 500.
 Fixed: the retry covers every `IOException` (`GET` only), and the handler answers 503 for one.
 
-### Still to run (server)
+### k6 runs on the server (2026-12-14, `https://travel.ayoubnachti.dev`, commit `c202ba9`)
 
-- kill a gateway behind Caddy (`ssh ubuntu@oci-demo docker kill travel-plan-gateway-1`);
-- deploy a new commit under load (outage length, compared with the ~55 s of 2026-12-10).
+Same script, from the laptop through Caddy (k6 6 virtual users; ~55–130 requests per second over
+the internet).
+
+| Run | What was done | Requests | Not 200 | Latency | Result |
+|---|---|---|---|---|---|
+| `server-kill-gateway` | `docker kill travel-plan-gateway-1` after 15 s (60 s run) | 8,029 | **0** | p95 59 ms, p99 100 ms, max 324 ms | Caddy retried on `travel-plan-gateway-2`. Closes ADR-003's "Caddy to two gateways still to be tested". |
+| `server-recreate` | recreate all 7 Spring containers at once (`docker compose up -d --force-recreate`), what a deploy does after the build (3 min run) | 9,933 | **102** (502/503, ~25 per service) | failed requests waited ~5 s | **Outage ≈ 41 s**: first error 10 s after the recreate started (old containers stopping), last 51 s after. Then every service answered from its new replicas. Was ~55 s on 2026-12-10 (`deploy.md`). |
+
+During the recreate both gateways are down at the same time, so Caddy has nowhere to send a
+request: it retries for 5 s (`lb_try_duration`), then answers 502 or 503 itself. The faster Eureka
+timings removed the wait for the gateways' next refresh; the ~40 s left is the JVMs starting on
+the server. Only a rolling update (one replica at a time) would remove it: known limit below.
+
+The first real deploy of TP-28 (branch `feat/TP-28-failover`, 2026-12-14) ran with `failed=0`, both
+Caddy checks passed. Its load test didn't measure anything (wrong admin password, the script now
+refuses to start in that case), so the recreate run above is the deploy measurement.
 
 ## Known limits
 
@@ -143,5 +165,8 @@ Fixed: the retry covers every `IOException` (`GET` only), and the handler answer
   waits). In the final run only 1 request out of 3,646 took more than 1 s.
 - **Eureka self-preservation is off**, so a network problem between a service and Eureka removes
   a live replica after ~25 s. On one Docker host this is not expected.
-- **Deploys still recreate every container at once** (no rolling update). The faster Eureka
-  timings shorten the outage; it is measured in the server runs above.
+- **A deploy still means about 40 s of errors** (measured 41 s on the server, was ~55 s). Every
+  container is recreated at once, both gateways included (no rolling update). During that time
+  the errors come from Caddy (502/503, its own error page, not ProblemDetail): no gateway is up to
+  answer. A rolling update was left out on purpose (TP-28 decision): Compose can't replace one
+  replica at a time.

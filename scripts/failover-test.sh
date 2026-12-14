@@ -20,11 +20,17 @@ name="${1:?usage: scripts/failover-test.sh <name> [kill command]}"
 kill_cmd="${2:-}"
 cd "$(dirname "$0")/.."
 
-if [[ -z "${ADMIN_PASSWORD:-}" && -f .env ]]; then
+BASE_URL="${BASE_URL:-http://host.docker.internal:8080}"
+# The dev password from .env is only a default for the local gateway: on the server it gives a 401
+# inside k6 and the run measures nothing.
+if [[ -z "${ADMIN_PASSWORD:-}" ]]; then
+  if [[ "${BASE_URL}" != "http://host.docker.internal:8080" || ! -f .env ]]; then
+    echo "Set ADMIN_PASSWORD for ${BASE_URL} (server: secret/user/admin in Vault)." >&2
+    exit 2
+  fi
   ADMIN_PASSWORD="$(grep '^USER_ADMIN_PASSWORD=' .env | cut -d= -f2- || true)"
 fi
 : "${ADMIN_PASSWORD:?set ADMIN_PASSWORD (dev: USER_ADMIN_PASSWORD in .env)}"
-BASE_URL="${BASE_URL:-http://host.docker.internal:8080}"
 DURATION="${DURATION:-60s}"
 KILL_AFTER="${KILL_AFTER:-15}"
 VUS="${VUS:-6}"

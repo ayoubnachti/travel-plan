@@ -1,6 +1,6 @@
 # ADR-003: Load balancing and failover
 
-- **Status:** Accepted. Amended 2026-12-14 (TP-28, see the end). Caddy to two gateways still to be tested.
+- **Status:** Accepted. Amended 2026-12-14 (TP-28, see the end). Caddy to two gateways tested on the server (2026-12-14).
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -52,7 +52,7 @@ It only retries `GET` requests. Retrying a `POST` could create the same record t
 
 ## Amendment (TP-28, 2026-12-14)
 
-What we built differs from the plan above in five points. Details, settings and numbers:
+What we built differs from the plan above in these points. Details, settings and numbers:
 `docs/ops/failover.md`.
 
 **The gateway checks each replica's health.** Eureka alone is too slow. Even with short timings, it
@@ -76,7 +76,11 @@ breaker would add a library and more settings for little gain. Known limit.
 read-only cache. Eureka counts the lease twice, so a dead replica is expired after 20 s, not 10 s.
 
 **Proof without Grafana.** Grafana comes later (TP-32). The k6 test counts every answer by service,
-status and `X-Instance-Id`, and fails if any request failed. Result: one `user` replica killed
-during 45 s of load, 3,646 requests, 0 errors.
+status and `X-Instance-Id`, and fails if any request failed. Results: one `user` replica killed
+under load, 33,505 requests, 0 errors; one Eureka server killed, 0 errors; one gateway killed
+behind Caddy on the server, 0 errors; both `payment` replicas stopped, 503 only on `payment`.
+
+**Deploys still cause a short outage.** All containers are recreated at once, both gateways
+included. Measured on the server: about 40 s of errors (was ~55 s). A rolling update is not built.
 
 The two Eureka servers are now real: `discovery` and `discovery-2`, each one the other's peer.
