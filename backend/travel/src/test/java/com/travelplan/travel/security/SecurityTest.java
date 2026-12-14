@@ -18,6 +18,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import com.travelplan.travel.travel.TravelService;
 
 /**
  * The audit checks (ADR-013) on the travel service: no token 401, other roles
@@ -30,6 +31,9 @@ import org.springframework.test.web.servlet.ResultActions;
 class SecurityTest {
 
     private static final String API = "/api/travels/ping";
+
+    @MockitoBean
+    private TravelService travelService;
 
     @Autowired
     private MockMvc mvc;
