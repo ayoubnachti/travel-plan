@@ -58,7 +58,41 @@ erDiagram
 
 | Delete | Effect |
 |---|---|
-| a user | its refresh tokens are deleted (`ON DELETE CASCADE`). Bookings are cancelled by the `user.deleted` event (ADR-005, TP-16 part 2). The API refuses to delete your own account or the last ADMIN (ADR-015, [users-api.md](users-api.md)). |
+| a user | its refresh tokens are deleted (`ON DELETE CASCADE`). Its bookings are deleted by the `user.deleted` event (ADR-005, TP-16 part 2). The API refuses to delete your own account or the last ADMIN (ADR-015, [users-api.md](users-api.md)). |
+
+### `booking_db` (TP-18)
+
+Migrations: `backend/booking/src/main/resources/db/migration`.
+
+```mermaid
+erDiagram
+    travel_seats ||--o{ bookings : "has"
+    travel_seats {
+        uuid travel_id PK "id from the travel service"
+        int booked "places taken, >= 0"
+    }
+    bookings {
+        uuid id PK
+        uuid travel_id FK
+        uuid user_id "id from the user service"
+        timestamptz created_at
+    }
+    processed_events {
+        uuid event_id PK
+        timestamptz processed_at
+    }
+```
+
+| Table | Why it looks like this |
+|---|---|
+| `travel_seats` | One row per travel that has bookings. The travel's capacity is not copied here: booking reads it from the travel service on each booking. Adding a traveler locks this row (`SELECT … FOR UPDATE`, ADR-007), so two requests can't take the last place at the same time. |
+| `bookings` | One row per traveler on a travel (ADR-002). `UNIQUE (travel_id, user_id)`: the same traveler can't be added twice. `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. |
+| `processed_events` | Event ids already handled. RabbitMQ can deliver a message twice; the consumer writes the id in the same transaction as its work, so the second delivery does nothing (ADR-005). |
+
+| Delete | Effect |
+|---|---|
+| a travel (`travel.deleted` event) | its `travel_seats` row is deleted, and with it that travel's bookings (`ON DELETE CASCADE`). |
+| a traveler from a travel (API) | the booking row is deleted, `booked` goes down by one. No history is kept (known limit). |
 
 ## Neo4j
 

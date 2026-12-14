@@ -68,6 +68,12 @@
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- Compile-time only: getters/constructors generated, nothing at runtime (version from the Boot BOM) -->
+		<dependency>
+			<groupId>org.projectlombok</groupId>
+			<artifactId>lombok</artifactId>
+			<optional>true</optional>
+		</dependency>
 
 		<!-- JWT resource server (ADR-013): checks the user service's RS256 tokens via its JWKS endpoint -->
 		<dependency>
@@ -122,9 +128,32 @@
 
 	<build>
 		<plugins>
+			<!-- JDK 23+ no longer runs annotation processors found on the classpath: name Lombok explicitly -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+				<configuration>
+					<annotationProcessorPaths>
+						<path>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+							<version>${lombok.version}</version>
+						</path>
+					</annotationProcessorPaths>
+				</configuration>
+			</plugin>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+				<configuration>
+					<!-- Lombok is compile-time only: keep it out of the executable jar -->
+					<excludes>
+						<exclude>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+						</exclude>
+					</excludes>
+				</configuration>
 			</plugin>
 			<!-- Exposes each dependency's jar path as a property, e.g. ${org.mockito:mockito-core:jar} -->
 			<plugin>

@@ -1,8 +1,17 @@
 package com.travelplan.booking;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.travelplan.booking.booking.Booking;
+import com.travelplan.booking.booking.BookingRepository;
+import com.travelplan.booking.booking.TravelSeats;
+import com.travelplan.booking.booking.TravelSeatsRepository;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -21,8 +30,34 @@ class BookingApplicationTests {
     @ServiceConnection
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.7");
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private TravelSeatsRepository seats;
+
+    @Autowired
+    private BookingRepository bookings;
+
     @Test
-    void contextLoads() {
+    void flywayCreatesTheBookingTables() {
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
+                + " AND table_name IN ('travel_seats', 'bookings', 'processed_events')", Integer.class)).isEqualTo(3);
+    }
+
+    @Test
+    void deletingTheSeatsRowDeletesThatTravelsBookings() {
+        UUID travelId = UUID.randomUUID();
+        seats.saveAndFlush(new TravelSeats(travelId));
+        bookings.saveAndFlush(new Booking(travelId, UUID.randomUUID()));
+
+        seats.deleteById(travelId);
+        seats.flush();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE travel_id = ?", Integer.class, travelId))
+                .isZero();
     }
 
 }
