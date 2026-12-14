@@ -151,4 +151,21 @@ class TravelServiceTest {
 
         assertThatThrownBy(() -> travelService.create(request, managerId)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void deleteRemovesExistingTravel() {
+        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+
+        travelService.delete(travelId);
+
+        verify(travelRepository).delete(travel);
+    }
+
+    @Test
+    void deleteThrowsWhenTravelDoesNotExist() {
+        when(travelRepository.findById(travelId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> travelService.delete(travelId)).isInstanceOf(TravelNotFoundException.class);
+    }
+
 }
