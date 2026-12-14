@@ -164,11 +164,13 @@ public class Travel {
         }
     }
 
-    public void update(String title, String description, LocalDate startDate, LocalDate endDate, int capacity) {
+    public void update(String title, String description, LocalDate startDate, LocalDate endDate, int capacity,
+            UUID managerId) {
         this.title = title;
         this.description = description;
         this.startDate = startDate;
         this.endDate = endDate;
         this.capacity = capacity;
+        this.managerId = managerId;
     }
 }
