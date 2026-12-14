@@ -29,12 +29,12 @@ public class TravelService {
         this.entityManager = entityManager;
     }
 
-    public TravelDtos.TravelResponse create(TravelDtos.CreateTravelRequest request, UUID managerId) {
+    public TravelDtos.TravelResponse create(TravelDtos.CreateTravelRequest request) {
 
         validateDates(request.startDate(), request.endDate());
 
         Travel travel = new Travel(request.title(), request.description(), request.startDate(), request.endDate(),
-                request.capacity(), managerId);
+                request.capacity(), request.managerId());
 
         request.destinations().forEach(destination -> travel.addDestination(destination.name()));
 
@@ -77,12 +77,11 @@ public class TravelService {
         travelRepository.delete(travel);
     }
 
-    public TravelDtos.TravelResponse update(UUID id, TravelDtos.UpdateTravelRequest request, UUID managerId) {
+    public TravelDtos.TravelResponse update(UUID id, TravelDtos.UpdateTravelRequest request) {
 
         validateDates(request.startDate(), request.endDate());
 
         Travel travel = getTravel(id);
-        verifyOwnership(travel, managerId);
 
         if (request.version() != travel.getVersion()) {
             throw new TravelConflictException(
@@ -90,7 +89,7 @@ public class TravelService {
         }
 
         travel.update(request.title(), request.description(), request.startDate(), request.endDate(),
-                request.capacity());
+                request.capacity(), request.managerId());
 
         replaceDestinations(travel, request.destinations());
         replaceActivities(travel, request.activities());
@@ -100,7 +99,7 @@ public class TravelService {
         try {
             travelRepository.saveAndFlush(travel);
             entityManager.refresh(travel);
-        } catch (ObjectOptimisticLockingFailureException exception) {
+        } catch (ObjectOptimisticLockingFailureException _) {
             throw new TravelConflictException(
                     "Travel was modified by another request. Please reload it and try again.");
         }
@@ -110,12 +109,6 @@ public class TravelService {
 
     private Travel getTravel(UUID id) {
         return travelRepository.findById(id).orElseThrow(() -> new TravelNotFoundException(id));
-    }
-
-    private void verifyOwnership(Travel travel, UUID managerId) {
-        if (!travel.getManagerId().equals(managerId)) {
-            throw new TravelNotFoundException(travel.getId());
-        }
     }
 
     private void validateDates(LocalDate startDate, LocalDate endDate) {
