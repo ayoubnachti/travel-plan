@@ -29,15 +29,16 @@ final class TravelDtos {
     }
 
     record CreateTravelRequest(@NotBlank @Size(max = 255) String title, @Size(max = 5000) String description,
-            @NotNull LocalDate startDate, @NotNull LocalDate endDate, @Positive int capacity,
+            @NotNull LocalDate startDate, @NotNull LocalDate endDate, @Positive int capacity, @NotNull UUID managerId,
             @NotEmpty List<@Valid DestinationRequest> destinations, List<@Valid ActivityRequest> activities,
             List<@Valid AccommodationRequest> accommodations, List<@Valid TransportRequest> transports) {
     }
 
     record UpdateTravelRequest(@NotBlank @Size(max = 255) String title, @Size(max = 5000) String description,
             @NotNull LocalDate startDate, @NotNull LocalDate endDate, @Positive int capacity, @NotNull Long version,
-            @NotEmpty List<@Valid DestinationRequest> destinations, List<@Valid ActivityRequest> activities,
-            List<@Valid AccommodationRequest> accommodations, List<@Valid TransportRequest> transports) {
+            @NotNull UUID managerId, @NotEmpty List<@Valid DestinationRequest> destinations,
+            List<@Valid ActivityRequest> activities, List<@Valid AccommodationRequest> accommodations,
+            List<@Valid TransportRequest> transports) {
     }
 
     record DestinationResponse(UUID id, String name) {
