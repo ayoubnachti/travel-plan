@@ -127,6 +127,14 @@ Caddy, the HTTPS entry point (shared with other apps on the server; we own only 
 Deploy the app on the server (`deploy.yml`, live at https://travel.ayoubnachti.dev):
 [docs/ops/deploy.md](docs/ops/deploy.md).
 
+### Failover test (load + kill a replica)
+```bash
+scripts/failover-test.sh dev-kill-user "docker kill travel-plan-user-1"   # then: dc start user
+```
+k6 in a container, 60 s of load, kills the replica after 15 s, fails if any request failed.
+Results in `loadtest/results/` (not committed). How failover works and the measured numbers:
+[docs/ops/failover.md](docs/ops/failover.md).
+
 ## Contributing
 
 - All work is tracked as issues `TP-<n>` (issue `#n` = `TP-n`).

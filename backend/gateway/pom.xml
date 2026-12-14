@@ -52,6 +52,14 @@
 			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
 		</dependency>
 
+		<!-- WebClient.Builder for the load balancer's health checks (TP-28). Not in
+				 spring-boot-starter-webflux since Boot 4; without it the health-check
+		     configuration is silently not used (GatewayFailoverConfigTest checks it). -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-webclient</artifactId>
+		</dependency>
+
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-actuator-test</artifactId>

@@ -22,7 +22,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 | Code on the server | `/opt/travel-plan/src`: git checkout of `app_version` (default `main`) |
 | Images | `travel-plan/<service>:<commit, 12 chars>` (6 Spring services + `web`), built with `docker compose build`, only when missing |
 | Compose file | `/opt/travel-plan/app/compose.yaml`, from `roles/app/templates/compose.yaml.j2`. Project `travel-plan` |
-| Containers | `travel-plan-discovery-1`, `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment}-1/2`, `travel-plan-{postgres,neo4j,rabbitmq}-1`, `travel-plan-web-1` |
+| Containers | `travel-plan-discovery-1`, `travel-plan-discovery-2` (two Eureka peers, TP-28), `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment}-1/2`, `travel-plan-{postgres,neo4j,rabbitmq}-1`, `travel-plan-web-1` |
 | Networks | `travel-plan-edge` (Caddy + gateways + web, made by the caddy role), `travel-plan_app` (fixed subnet `10.250.25.0/24`), `travel-plan-data` (internal, made by the vault role), `travel-plan_obs` |
 | Vault logins | `/opt/travel-plan/app/vault/<service>.env` (root only, `0600`): role_id + secret_id of that service only |
 | Data store passwords | `/opt/travel-plan/app/secrets/{postgres_password,neo4j_auth}` (`0400`, owned by the container user), from Vault `secret/infra/*` |
@@ -267,7 +267,7 @@ No `Server` header, also not from the `web` container's own Caddy (removed by th
 
 - **Two Compose files.** The server file is a template in the role; the repo's `compose.yaml` is for dev. The hardening is written twice. A change to one must be copied to the other.
 - **Images are built on the server.** No registry, so a build uses the shared server's CPU, and old images stay until pruned by hand (`docker image prune` for `travel-plan/*`).
-- **Short outage on a new commit.** All Spring containers are recreated at once (no rolling update), and the gateways need their next Eureka refresh to find the new replicas: about 1 minute of errors (measured ~55 s, 2026-12-10). TP-28 (retries, faster refresh) can shorten it.
+- **Short outage on a new commit.** All Spring containers are recreated at once (no rolling update), and the gateways need their next Eureka refresh to find the new replicas: about 40 s of errors (measured 41 s under load on 2026-12-14 with TP-28's faster Eureka timings; ~55 s on 2026-12-10). The errors are Caddy's own 502/503 while no gateway is up. Details: `docs/ops/failover.md`.
 - **The secret_id is visible in `docker inspect`** (environment variable). Only root and the `docker` group can run it, and both are already root-equivalent (ADR-017).
 - **secret_ids never expire** (same lifetimes as dev, TP-24). Rotate one by deleting `vault/<service>.env` and re-running with the root token.
 - **Data store admin passwords are used only on an empty volume.** Changing them in Vault doesn't change the running databases.

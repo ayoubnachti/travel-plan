@@ -9,17 +9,28 @@ spring:
 server:
   port: 8761
 
+# Two Eureka servers that copy each other (ADR-003, TP-28): Compose runs "discovery" and "discovery-2",
+# each with the other one in EUREKA_PEERS. Alone (tests, a single node) it runs without a peer.
 eureka:
   instance:
     hostname: ${EUREKA_HOSTNAME:localhost}
+    # Same timings as the services: a peer's own lease in the other peer.
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 10
   client:
-    # Single node by default; peer mode (2 replicas) is switched on from Compose via env.
     register-with-eureka: ${EUREKA_PEER_MODE:false}
     fetch-registry: ${EUREKA_PEER_MODE:false}
+    registry-fetch-interval-seconds: 5
     service-url:
       defaultZone: ${EUREKA_PEERS:http://localhost:8761/eureka/}
   server:
     enable-self-preservation: false
+    # Look for expired leases every 5 s (default 60 s).
+    eviction-interval-timer-in-ms: 5000
+    # Answer from the live registry, not a copy refreshed every 30 s (default true).
+    use-read-only-response-cache: false
+    # On start, copy the other peer's list once instead of starting empty (default 0 = never).
+    registry-sync-retries: 1
 
 management:
   endpoints:

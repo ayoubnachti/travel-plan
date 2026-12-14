@@ -1,6 +1,6 @@
 # ADR-003: Load balancing and failover
 
-- **Status:** Accepted (Caddy to two gateways still to be tested)
+- **Status:** Accepted. Amended 2026-12-14 (TP-28, see the end). Caddy to two gateways tested on the server (2026-12-14).
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -49,3 +49,38 @@ It only retries `GET` requests. Retrying a `POST` could create the same record t
 - Everything runs on one server. Replicas protect against a crashed process, not against the server going down.
 - PostgreSQL, Neo4j and Caddy have one instance each (ADR-007, ADR-008).
 - Two replicas of everything use more memory. Each JVM has a memory limit (ADR-021).
+
+## Amendment (TP-28, 2026-12-14)
+
+What we built differs from the plan above in these points. Details, settings and numbers:
+`docs/ops/failover.md`.
+
+**The gateway checks each replica's health.** Eureka alone is too slow. Even with short timings, it
+keeps a dead replica for about 25 s. During that time half of the requests go to the dead replica,
+and a retry can pick it again. So the gateway's load balancer calls `/actuator/health` on every
+replica every second. It only uses replicas that answer 200.
+
+**Retry reads on any connection error, with waits.** Only `GET` is retried, as planned. It is
+retried when the connection to the replica fails, times out (1 s) or is reset while the replica
+answers (a replica killed mid-request). A 500 or a response timeout is not retried. Up to 3
+retries, waiting 0.25 s, 0.5 s, then 1 s. Without the wait, a replica that was just killed refuses
+at once, and all retries are used up before the health check drops it. One Retry filter only:
+with two (one for reads, one for writes), they share one attempt counter and each gets about half
+its retries. So writes are not retried; a write in the 1–2 s after a kill can get a fast 503.
+
+**No circuit breaker.** Not built. With the health check and a 1 s connect timeout, a service with
+no live replica already fails fast with a 503 ProblemDetail, and only on its own routes. A circuit
+breaker would add a library and more settings for little gain. Known limit.
+
+**Eureka timings.** Heartbeat 5 s, lease 10 s, client refresh 5 s, eviction every 5 s, no
+read-only cache. Eureka counts the lease twice, so a dead replica is expired after 20 s, not 10 s.
+
+**Proof without Grafana.** Grafana comes later (TP-32). The k6 test counts every answer by service,
+status and `X-Instance-Id`, and fails if any request failed. Results: one `user` replica killed
+under load, 33,505 requests, 0 errors; one Eureka server killed, 0 errors; one gateway killed
+behind Caddy on the server, 0 errors; both `payment` replicas stopped, 503 only on `payment`.
+
+**Deploys still cause a short outage.** All containers are recreated at once, both gateways
+included. Measured on the server: about 40 s of errors (was ~55 s). A rolling update is not built.
+
+The two Eureka servers are now real: `discovery` and `discovery-2`, each one the other's peer.

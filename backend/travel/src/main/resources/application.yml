@@ -25,15 +25,24 @@ travelplan:
 server:
   port: ${SERVER_PORT:8082}
 
+# Faster Eureka (TP-28, ADR-003, docs/ops/failover.md): a killed replica leaves every list in about
+# 30 s instead of about 3 min, and a new replica shows up in about 10 s. Defaults: 30 / 90 / 30 / 30 / 40.
 eureka:
   client:
     healthcheck:
       enabled: true
     service-url:
+      # Both Eureka peers, comma-separated: the client uses the first one that answers.
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    registry-fetch-interval-seconds: 5
+    instance-info-replication-interval-seconds: 5
+    initial-instance-info-replication-interval-seconds: 5
   instance:
     prefer-ip-address: true
     instance-id: ${spring.application.name}:${random.uuid}
+    lease-renewal-interval-in-seconds: 5
+    # Eureka counts this twice (Lease.renew() adds it, isExpired() adds it again): 2 x 10 s.
+    lease-expiration-duration-in-seconds: 10
 
 management:
   endpoints:

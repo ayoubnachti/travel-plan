@@ -56,3 +56,6 @@ playwright/.cache/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Output of scripts/failover-test.sh: the measured numbers go into docs/ops/failover.md
+loadtest/results/
