@@ -44,24 +44,31 @@ class TravelPersistenceIntegrationTest {
     void databaseRejectsEndDateBeforeStartDate(@Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
 
         UUID id = UUID.randomUUID();
+        java.sql.Date startDate = java.sql.Date.valueOf("2026-12-20");
+        java.sql.Date endDate = java.sql.Date.valueOf("2026-12-10");
+        UUID managerId = UUID.randomUUID();
 
         assertThatThrownBy(() -> jdbcTemplate.update("""
                 INSERT INTO travels
                     (id, title, start_date, end_date, capacity, manager_id)
                 VALUES (?, ?, ?, ?, ?, ?)
-                """, id, "Invalid travel", java.sql.Date.valueOf("2026-12-20"), java.sql.Date.valueOf("2026-12-10"), 10,
-                UUID.randomUUID())).isInstanceOf(DataIntegrityViolationException.class);
+                """, id, "Invalid travel", startDate, endDate, 10, managerId))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
     void databaseRejectsZeroCapacity(@Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
 
+        UUID id = UUID.randomUUID();
+        java.sql.Date startDate = java.sql.Date.valueOf("2026-12-10");
+        java.sql.Date endDate = java.sql.Date.valueOf("2026-12-20");
+        UUID managerId = UUID.randomUUID();
+
         assertThatThrownBy(() -> jdbcTemplate.update("""
                 INSERT INTO travels
                     (id, title, start_date, end_date, capacity, manager_id)
                 VALUES (?, ?, ?, ?, ?, ?)
-                """, UUID.randomUUID(), "Invalid capacity", java.sql.Date.valueOf("2026-12-10"),
-                java.sql.Date.valueOf("2026-12-20"), 0, UUID.randomUUID()))
+                """, id, "Invalid capacity", startDate, endDate, 0, managerId))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
