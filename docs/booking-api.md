@@ -55,13 +55,17 @@ booked (409) → a place is left (409 `This travel is full (capacity N).`).
 | queue `booking.travel-deleted` (durable) | `booking` | bound to `travel.events` with key `travel.deleted`; dead-letters to `booking.dlx` |
 | exchange `booking.dlx` (direct) + queue `booking.travel-deleted.dlq` | `booking` | messages rejected after their retries wait here to be looked at |
 
-Message body (from `travel`'s outbox, TP-17 part 2):
+Message body (from `travel`'s outbox, TP-17 part 2, [travel-events.md](travel-events.md)):
 `{"eventId":"<uuid>","travelId":"<uuid>","occurredAt":"<ISO-8601>"}`.
 
 Handling, in one transaction: insert `eventId` in `processed_events` (`ON CONFLICT DO NOTHING`);
 nothing inserted → already handled, stop; else delete the `travel_seats` row (cascade deletes the
 bookings). Any error rolls both back; Spring retries 3 times (1 s, 2 s, 4 s), then rejects the
 message without requeue → DLQ. Settings: `spring.rabbitmq.listener.simple.*` in `application.yml`.
+
+RabbitMQ is not part of booking's `/actuator/health` (`management.health.rabbit.enabled: false`,
+TP-17): a broker outage must not remove booking from Eureka and the gateway; the listener reconnects
+by itself ([travel-events.md](travel-events.md)).
 
 `booking_svc` rights on the vhost: configure and read `travel.events` + `booking.*`, write
 `booking.*` ([data-stores.md](ops/data-stores.md)).
@@ -92,8 +96,8 @@ replicas). `{not json` was retried, then moved to `booking.travel-deleted.dlq`. 
 of travelers was empty afterwards. `booking_svc` rights:
 `travel-plan  ^(travel\.events|booking\..*)$  ^booking\..*$  ^(travel\.events|booking\..*)$`.
 
-**End to end** (delete a real travel → its bookings disappear, no hand-published message): after
-TP-17 part 2 (travel's outbox) is merged. Postman: Cleanup → "Delete travel", then "Bookings of
+**End to end** (delete a real travel → its bookings disappear, no hand-published message): proof in
+[travel-events.md](travel-events.md#proof). Postman: Cleanup → "Delete travel", then "Bookings of
 the deleted travel" returns `[]`.
 
 ## Known limits
