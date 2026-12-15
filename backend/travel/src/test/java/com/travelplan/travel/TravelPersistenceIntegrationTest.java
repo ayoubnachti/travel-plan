@@ -20,9 +20,15 @@ import java.time.Instant;
 import java.util.List;
 import com.travelplan.travel.messaging.outbox.OutboxEventRepository;
 
-@SpringBootTest(properties = {"spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
-        "eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
-        "spring.jpa.hibernate.ddl-auto=validate"})
+@SpringBootTest(properties = {
+        "spring.cloud.vault.enabled=false",
+        "spring.config.on-not-found=ignore",
+        "eureka.client.register-with-eureka=false",
+        "eureka.client.fetch-registry=false",
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "travelplan.outbox.relay.enabled=false"
+})
+
 @Testcontainers
 class TravelPersistenceIntegrationTest {
 
