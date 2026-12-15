@@ -51,7 +51,7 @@ app_rabbitmq_vhost: travel-plan
 # Single quotes: YAML keeps the backslashes as they are.
 app_rabbitmq_permissions:
   user: [".*", ".*", ".*"]
-  travel: [".*", ".*", ".*"]
+  travel: ['^$', '^travel\.events$', '^$']
   booking: ['^(travel\.events|booking\..*)$', '^booking\..*$', '^(travel\.events|booking\..*)$']
 app_neo4j_constraints: 5
 
