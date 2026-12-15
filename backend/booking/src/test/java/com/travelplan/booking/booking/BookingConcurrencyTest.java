@@ -51,7 +51,7 @@ class BookingConcurrencyTest {
     void twentyTravelersAtOnceOnFivePlacesGetExactlyFive() throws Exception {
         UUID travel = UUID.randomUUID();
 
-        int booked = runAtOnce(() -> UUID.randomUUID(), travel);
+        int booked = runAtOnce(UUID::randomUUID, travel);
 
         assertThat(booked).isEqualTo(CAPACITY);
         assertThat(bookings.findByTravelIdOrderByCreatedAtAsc(travel)).hasSize(CAPACITY);
@@ -86,7 +86,7 @@ class BookingConcurrencyTest {
                     try {
                         writer.add(travel, traveler, CAPACITY);
                         return true;
-                    } catch (BookingConflictException e) {
+                    } catch (BookingConflictException _) {
                         return false;
                     }
                 }));
