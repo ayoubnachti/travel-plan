@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.travelplan.travel.messaging.outbox.OutboxEventService;
 
 @Service
 @Transactional
@@ -24,9 +25,13 @@ public class TravelService {
     private final TravelRepository travelRepository;
     private final EntityManager entityManager;
 
-    public TravelService(TravelRepository travelRepository, EntityManager entityManager) {
+    private final OutboxEventService outboxEventService;
+
+    public TravelService(TravelRepository travelRepository, EntityManager entityManager,
+            OutboxEventService outboxEventService) {
         this.travelRepository = travelRepository;
         this.entityManager = entityManager;
+        this.outboxEventService = outboxEventService;
     }
 
     public TravelDtos.TravelResponse create(TravelDtos.CreateTravelRequest request) {
@@ -74,6 +79,9 @@ public class TravelService {
 
     public void delete(UUID id) {
         Travel travel = getTravel(id);
+
+        outboxEventService.recordTravelDeleted(travel);
+
         travelRepository.delete(travel);
     }
 
