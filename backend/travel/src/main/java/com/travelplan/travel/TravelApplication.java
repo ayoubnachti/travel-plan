@@ -15,11 +15,7 @@ public class TravelApplication {
 
     @Configuration(proxyBeanMethods = false)
     @EnableScheduling
-    @ConditionalOnProperty(
-            name = "travelplan.outbox.relay.enabled",
-            havingValue = "true",
-            matchIfMissing = true
-    )
+    @ConditionalOnProperty(name = "travelplan.outbox.relay.enabled", havingValue = "true", matchIfMissing = true)
     static class SchedulingConfiguration {
     }
 }

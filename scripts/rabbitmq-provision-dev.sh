@@ -29,11 +29,12 @@ list() { rmq "$@" --no-table-headers | tr -d '\r'; }
 
 # RabbitMQ rights of a service user on the vhost: configure, write, read (regexes).
 # Keep in step with app_rabbitmq_permissions in infra/ansible/roles/app/defaults/main.yml.
+# travel (TP-17): declares travel.events (same arguments as booking) and publishes to it; reads nothing.
 # booking (TP-18): declares travel.events (same arguments as travel) and its own booking.* queues and
 # dead-letter exchange; binds its queue to travel.events (needs write on the queue, read on the exchange).
 service_rights() {
   case "$1" in
-    travel)  printf '%s\n' '^$' '^travel\.events$' '^$' ;;
+    travel)  printf '%s\n' '^travel\.events$' '^travel\.events$' '^$' ;;
     booking) printf '%s\n' '^(travel\.events|booking\..*)$' '^booking\..*$' '^(travel\.events|booking\..*)$' ;;
     *) printf '%s\n' '.*' '.*' '.*' ;;
   esac

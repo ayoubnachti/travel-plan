@@ -50,62 +50,44 @@ class OutboxEventRelayTest {
     void setUp() {
         eventId = UUID.randomUUID();
         workerId = "test-worker";
-        event = new OutboxEvent(
-                eventId,
-                UUID.randomUUID(),
-                "travel.deleted",
-                "{\"eventId\":\"" + eventId + "\"}",
-                "00-traceid-spanid-01");
+        event = new OutboxEvent(eventId, UUID.randomUUID(), "travel.deleted", "{\"eventId\":\"" + eventId + "\"}",
+                "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     }
 
     private void givenClaimedEvent() {
         when(claimService.claimPendingEvents()).thenReturn(List.of(eventId));
         when(claimService.getWorkerId()).thenReturn(workerId);
-        when(repository.findClaimedEvents(eq(workerId), any()))
-                .thenReturn(List.of(event));
+        when(repository.findClaimedEvents(eq(workerId), any())).thenReturn(List.of(event));
     }
 
     @Test
     void publishesEventAndMarksItPublishedAfterAck() throws Exception {
         givenClaimedEvent();
-        when(publicationService.markPublished(eventId, workerId))
-                .thenReturn(true);
+        when(publicationService.markPublished(eventId, workerId)).thenReturn(true);
 
-        ArgumentCaptor<CorrelationData> correlationCaptor =
-                ArgumentCaptor.forClass(CorrelationData.class);
-        ArgumentCaptor<MessagePostProcessor> processorCaptor =
-                ArgumentCaptor.forClass(MessagePostProcessor.class);
+        ArgumentCaptor<CorrelationData> correlationCaptor = ArgumentCaptor.forClass(CorrelationData.class);
+        ArgumentCaptor<MessagePostProcessor> processorCaptor = ArgumentCaptor.forClass(MessagePostProcessor.class);
 
         doAnswer(invocation -> {
             CorrelationData correlation = invocation.getArgument(4);
-            correlation.getFuture().complete(
-                    new CorrelationData.Confirm(true, null));
+            correlation.getFuture().complete(new CorrelationData.Confirm(true, null));
             return null;
-        }).when(rabbitTemplate).convertAndSend(
-                eq("travel.events"),
-                eq("travel.deleted"),
-                eq(event.getPayload()),
-                any(MessagePostProcessor.class),
-                any(CorrelationData.class));
+        }).when(rabbitTemplate).convertAndSend(eq("travel.events"), eq("travel.deleted"), eq(event.getPayload()),
+                any(MessagePostProcessor.class), any(CorrelationData.class));
 
         relay.relayPendingEvents();
 
-        verify(rabbitTemplate).convertAndSend(
-                eq("travel.events"),
-                eq("travel.deleted"),
-                eq(event.getPayload()),
-                processorCaptor.capture(),
-                correlationCaptor.capture());
+        verify(rabbitTemplate).convertAndSend(eq("travel.events"), eq("travel.deleted"), eq(event.getPayload()),
+                processorCaptor.capture(), correlationCaptor.capture());
 
         verify(publicationService).markPublished(eventId, workerId);
 
-        Message message = processorCaptor.getValue().postProcessMessage(
-                new Message(new byte[0]));
+        Message message = processorCaptor.getValue().postProcessMessage(new Message(new byte[0]));
 
-        assertThat(message.getMessageProperties().getHeaders())
-                .containsEntry("traceparent", event.getTraceparent());
-        assertThat(correlationCaptor.getValue().getId())
-                .isEqualTo(eventId.toString());
+        assertThat(message.getMessageProperties().getHeaders()).containsEntry("traceparent", event.getTraceparent());
+        assertThat(message.getMessageProperties().getMessageId()).isEqualTo(eventId.toString());
+        assertThat(message.getMessageProperties().getContentType()).isEqualTo("application/json");
+        assertThat(correlationCaptor.getValue().getId()).isEqualTo(eventId.toString());
     }
 
     @Test
@@ -114,20 +96,14 @@ class OutboxEventRelayTest {
 
         doAnswer(invocation -> {
             CorrelationData correlation = invocation.getArgument(4);
-            correlation.getFuture().complete(
-                    new CorrelationData.Confirm(false, "broker rejected"));
+            correlation.getFuture().complete(new CorrelationData.Confirm(false, "broker rejected"));
             return null;
-        }).when(rabbitTemplate).convertAndSend(
-                eq("travel.events"),
-                eq("travel.deleted"),
-                eq(event.getPayload()),
-                any(MessagePostProcessor.class),
-                any(CorrelationData.class));
+        }).when(rabbitTemplate).convertAndSend(eq("travel.events"), eq("travel.deleted"), eq(event.getPayload()),
+                any(MessagePostProcessor.class), any(CorrelationData.class));
 
         relay.relayPendingEvents();
 
-        verify(publicationService, never())
-                .markPublished(eventId, workerId);
+        verify(publicationService, never()).markPublished(eventId, workerId);
     }
 
     @Test
@@ -136,25 +112,15 @@ class OutboxEventRelayTest {
 
         doAnswer(invocation -> {
             CorrelationData correlation = invocation.getArgument(4);
-            correlation.setReturned(new ReturnedMessage(
-                    new Message(new byte[0]),
-                    312,
-                    "NO_ROUTE",
-                    "travel.events",
-                    "travel.deleted"));
-            correlation.getFuture().complete(
-                    new CorrelationData.Confirm(true, null));
+            correlation.setReturned(
+                    new ReturnedMessage(new Message(new byte[0]), 312, "NO_ROUTE", "travel.events", "travel.deleted"));
+            correlation.getFuture().complete(new CorrelationData.Confirm(true, null));
             return null;
-        }).when(rabbitTemplate).convertAndSend(
-                eq("travel.events"),
-                eq("travel.deleted"),
-                eq(event.getPayload()),
-                any(MessagePostProcessor.class),
-                any(CorrelationData.class));
+        }).when(rabbitTemplate).convertAndSend(eq("travel.events"), eq("travel.deleted"), eq(event.getPayload()),
+                any(MessagePostProcessor.class), any(CorrelationData.class));
 
         relay.relayPendingEvents();
 
-        verify(publicationService, never())
-                .markPublished(eventId, workerId);
+        verify(publicationService, never()).markPublished(eventId, workerId);
     }
 }
