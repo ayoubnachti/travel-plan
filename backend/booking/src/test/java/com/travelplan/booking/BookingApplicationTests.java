@@ -6,8 +6,12 @@ import com.travelplan.booking.booking.Booking;
 import com.travelplan.booking.booking.BookingRepository;
 import com.travelplan.booking.booking.TravelSeats;
 import com.travelplan.booking.booking.TravelSeatsRepository;
+import com.travelplan.booking.event.TravelDeletedListener;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.core.Message;
+import org.springframework.amqp.core.MessageProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -22,7 +26,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * replaces the Vault one through {@code @ServiceConnection}.
  */
 @SpringBootTest(properties = {"eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
-        "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore"})
+        "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
+        // No RabbitMQ in these tests: the consumer is called directly.
+        "spring.rabbitmq.listener.simple.auto-startup=false"})
 @Testcontainers
 class BookingApplicationTests {
 
@@ -58,6 +64,26 @@ class BookingApplicationTests {
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE travel_id = ?", Integer.class, travelId))
                 .isZero();
+    }
+
+    @Autowired
+    private TravelDeletedListener travelDeleted;
+
+    @Test
+    void sameTravelDeletedEventTwiceDeletesTheBookingsOnce() {
+        UUID travelId = UUID.randomUUID();
+        seats.saveAndFlush(new TravelSeats(travelId));
+        bookings.saveAndFlush(new Booking(travelId, UUID.randomUUID()));
+        String body = "{\"eventId\":\"" + UUID.randomUUID() + "\",\"travelId\":\"" + travelId + "\"}";
+        Message event = new Message(body.getBytes(StandardCharsets.UTF_8), new MessageProperties());
+
+        travelDeleted.onTravelDeleted(event);
+        travelDeleted.onTravelDeleted(event);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE travel_id = ?", Integer.class, travelId))
+                .isZero();
+        assertThat(seats.existsById(travelId)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM processed_events", Integer.class)).isEqualTo(1);
     }
 
 }

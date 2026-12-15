@@ -68,6 +68,11 @@
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- travel.deleted consumer (ADR-005): RabbitMQ via Spring AMQP (Boot 4.2: starter-rabbitmq; starter-amqp is the AMQP 1.0 client) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-rabbitmq</artifactId>
+		</dependency>
 		<!-- @Valid request bodies → 400 ProblemDetail (ADR-020) -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

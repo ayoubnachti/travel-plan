@@ -25,7 +25,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * be booked twice.
  */
 @SpringBootTest(properties = {"eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
-        "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore"})
+        "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
+        // No RabbitMQ in these tests: the consumer is called directly.
+        "spring.rabbitmq.listener.simple.auto-startup=false"})
 @Testcontainers
 class BookingConcurrencyTest {
 

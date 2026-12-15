@@ -13,6 +13,20 @@ spring:
     loadbalancer:
       cache:
         enabled: false   # EurekaDiscoveryClient already caches (Spring Cloud LoadBalancer docs)
+  rabbitmq:
+    # username/password come from Vault (secret/booking/rabbitmq, prefix spring.rabbitmq.).
+    host: ${RABBITMQ_HOST:rabbitmq}
+    virtual-host: travel-plan
+    listener:
+      simple:
+        # A message that keeps failing goes to the dead-letter queue instead of looping forever:
+        # 1 try + 3 retries (1 s, 2 s, 4 s), then rejected without requeue (docs/booking-api.md).
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-retries: 3
+          initial-interval: 1s
+          multiplier: 2
   datasource:
     url: ${BOOKING_DB_URL:jdbc:postgresql://postgres:5432/booking_db}
   jpa:

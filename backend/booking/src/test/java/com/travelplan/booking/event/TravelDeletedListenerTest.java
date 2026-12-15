@@ -1,0 +1,71 @@
+package com.travelplan.booking.event;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import com.travelplan.booking.booking.BookingRepository;
+import com.travelplan.booking.booking.TravelSeatsRepository;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.amqp.core.Message;
+import org.springframework.amqp.core.MessageProperties;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
+/** What the consumer does with a new, a repeated and a broken message. */
+class TravelDeletedListenerTest {
+
+    private static final UUID EVENT = UUID.randomUUID();
+    private static final UUID TRAVEL = UUID.randomUUID();
+
+    private final ProcessedEventRepository processedEvents = mock(ProcessedEventRepository.class);
+    private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
+    private final TravelDeletedListener listener = new TravelDeletedListener(JsonMapper.builder().build(),
+            processedEvents, seats, mock(BookingRepository.class));
+
+    @Test
+    void newEventDeletesTheTravelsBookings() {
+        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+
+        listener.onTravelDeleted(message("""
+                {"eventId":"%s","travelId":"%s","occurredAt":"2026-12-14T19:00:00Z"}""".formatted(EVENT, TRAVEL)));
+
+        verify(seats).deleteNow(TRAVEL);
+    }
+
+    @Test
+    void sameEventAgainDoesNothing() {
+        given(processedEvents.insertIfNew(EVENT)).willReturn(0);
+
+        listener.onTravelDeleted(message("""
+                {"eventId":"%s","travelId":"%s"}""".formatted(EVENT, TRAVEL)));
+
+        verify(seats, never()).deleteNow(any());
+    }
+
+    @Test
+    void brokenJsonIsRejected() {
+        Message broken = message("{not json");
+
+        assertThatThrownBy(() -> listener.onTravelDeleted(broken)).isInstanceOf(JacksonException.class);
+        verify(processedEvents, never()).insertIfNew(any());
+    }
+
+    @Test
+    void missingTravelIdIsRejected() {
+        Message noTravel = message("""
+                {"eventId":"%s"}""".formatted(EVENT));
+
+        assertThatThrownBy(() -> listener.onTravelDeleted(noTravel)).isInstanceOf(IllegalArgumentException.class);
+        verify(processedEvents, never()).insertIfNew(any());
+    }
+
+    private static Message message(String body) {
+        return new Message(body.getBytes(StandardCharsets.UTF_8), new MessageProperties());
+    }
+}

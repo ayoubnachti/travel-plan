@@ -27,4 +27,9 @@ public interface TravelSeatsRepository extends JpaRepository<TravelSeats, UUID> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from TravelSeats s where s.travelId = :travelId")
     Optional<TravelSeats> findByIdForUpdate(@Param("travelId") UUID travelId);
+
+    /** Deletes the row, and with it the travel's bookings (ON DELETE CASCADE). */
+    @Modifying
+    @Query("delete from TravelSeats s where s.travelId = :travelId")
+    int deleteNow(@Param("travelId") UUID travelId);
 }

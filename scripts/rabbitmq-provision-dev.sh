@@ -3,7 +3,7 @@
 # - vhost "travel-plan"
 # - one user per service that uses messaging (<service>_svc), password from dev Vault
 #   (secret/<service>/rabbitmq). No tags: they cannot log in to the management UI.
-#   Permissions: full on the vhost for now; TP-17 narrows them to its exchanges and queues.
+#   Rights per service: see service_rights below (TP-18 narrowed booking; TP-17 narrows travel).
 # - "admin" (management UI) with the password from .env
 # - the default "guest" user deleted
 # - proof: each service user can log in, has no tags and no rights outside the vhost
@@ -27,15 +27,26 @@ v_root() { dc exec -T -e VAULT_TOKEN="$ROOT_TOKEN" vault vault "$@"; }
 rmq() { dc exec -T rabbitmq rabbitmqctl -q "$@"; }
 list() { rmq "$@" --no-table-headers | tr -d '\r'; }
 
-# Create the user or update its password (password on stdin).
+# RabbitMQ rights of a service user on the vhost: configure, write, read (regexes).
+# Keep in step with app_rabbitmq_permissions in infra/ansible/roles/app/defaults/main.yml.
+# booking (TP-18): declares travel.events (same arguments as travel) and its own booking.* queues and
+# dead-letter exchange; binds its queue to travel.events (needs write on the queue, read on the exchange).
+service_rights() {
+  case "$1" in
+    booking) printf '%s\n' '^(travel\.events|booking\..*)$' '^booking\..*$' '^(travel\.events|booking\..*)$' ;;
+    *) printf '%s\n' '.*' '.*' '.*' ;;
+  esac
+}
+
+# Create the user or update its password (password on stdin), then set its rights.
 upsert_user() {
-  local user="$1" password="$2"
+  local user="$1" password="$2" configure="$3" write="$4" read="$5"
   if list list_users | cut -f1 | grep -qx "$user"; then
     printf '%s\n' "$password" | rmq change_password "$user" >/dev/null
   else
     printf '%s\n' "$password" | rmq add_user "$user" >/dev/null
   fi
-  rmq set_permissions -p "$VHOST" "$user" '.*' '.*' '.*' >/dev/null
+  rmq set_permissions -p "$VHOST" "$user" "$configure" "$write" "$read" >/dev/null
 }
 
 [ -f .env ] || die ".env not found: run ./scripts/dev-up.sh"
@@ -54,7 +65,7 @@ list list_vhosts name | grep -qx "$VHOST" \
   || rmq add_vhost "$VHOST" --description "Travel-Plan events (outbox relay, TP-17)" >/dev/null
 
 log "Admin user (management UI)"
-upsert_user admin "$ADMIN_PW"
+upsert_user admin "$ADMIN_PW" '.*' '.*' '.*'
 rmq set_user_tags admin administrator >/dev/null
 
 declare -A PASSWORDS
@@ -67,7 +78,8 @@ for s in "${SERVICES[@]}"; do
   [ -n "$password" ] || die "$s: empty password in secret/$s/rabbitmq"
   PASSWORDS[$s]="$password"
   log "Service user $user"
-  upsert_user "$user" "$password"
+  { read -r configure; read -r write; read -r read; } < <(service_rights "$s")
+  upsert_user "$user" "$password" "$configure" "$write" "$read"
 done
 
 if list list_users | cut -f1 | grep -qx guest; then

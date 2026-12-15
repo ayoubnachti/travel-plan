@@ -11,6 +11,8 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     boolean existsByTravelIdAndUserId(UUID travelId, UUID userId);
 
+    long countByTravelId(UUID travelId);
+
     List<Booking> findByTravelIdOrderByCreatedAtAsc(UUID travelId);
 
     /** @return 1 if the row was deleted, 0 if another request deleted it first */
