@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 // ADMIN only, like every API (security/SecurityConfig, ADR-013).
 @RestController
 @RequestMapping("/api/bookings")
-class PingController {
+public class PingController {
 
     private final Registration registration;
 

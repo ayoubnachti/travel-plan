@@ -83,7 +83,8 @@ services. Tests: `UserControllerTest` (every status, 401 and 403) and `UserServi
 
 - **Deleting a `TRAVEL_MANAGER` who still has travels is not blocked yet.** ADR-015 asks `user` to
   check with `travel` first and answer 409; that needs travel CRUD (TP-20) and comes in TP-16 part 2,
-  with the reassign endpoint and the `user.deleted` event (bookings cancelled).
+  with the reassign endpoint and the `user.deleted` event (that user's bookings deleted, same consumer as `travel.deleted` in
+  [booking-api.md](booking-api.md)).
 - **A deleted or demoted user's access token works until it expires** (at most 15 minutes):
   services check tokens without calling `user` (ADR-013).
 - **A duplicate caught by the database** (the two-replica race) answers a generic "username or

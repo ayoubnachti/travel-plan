@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.travelplan.booking.PingController;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,7 +24,8 @@ import org.springframework.test.web.servlet.ResultActions;
  * The audit checks (ADR-013) on the booking service: no token 401, other roles
  * 403, ADMIN 200, bad tokens 401. Uses the ping endpoint as the protected API.
  */
-@WebMvcTest
+@WebMvcTest(controllers = PingController.class, properties = {"spring.cloud.vault.enabled=false",
+        "spring.config.on-not-found=ignore"})
 @Import(TestSecurity.class)
 class SecurityTest {
 
