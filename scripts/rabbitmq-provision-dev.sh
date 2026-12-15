@@ -33,6 +33,7 @@ list() { rmq "$@" --no-table-headers | tr -d '\r'; }
 # dead-letter exchange; binds its queue to travel.events (needs write on the queue, read on the exchange).
 service_rights() {
   case "$1" in
+    travel)  printf '%s\n' '^$' '^travel\.events$' '^$' ;;
     booking) printf '%s\n' '^(travel\.events|booking\..*)$' '^booking\..*$' '^(travel\.events|booking\..*)$' ;;
     *) printf '%s\n' '.*' '.*' '.*' ;;
   esac
