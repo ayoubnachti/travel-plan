@@ -131,6 +131,18 @@
             <artifactId>spring-boot-testcontainers</artifactId>
             <scope>test</scope>
         </dependency>
+
+        <!-- TP-17: RabbitMQ AMQP 0.9.1 publisher -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-rabbitmq</artifactId>
+        </dependency>
+
+        <!-- TP-17: Micrometer Tracing with OpenTelemetry -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-opentelemetry</artifactId>
+        </dependency>
     </dependencies>
 
     <dependencyManagement>
