@@ -1,4 +1,11 @@
 spring:
+  datasource:
+    url: ${TRAVEL_DB_URL:jdbc:postgresql://postgres:5432/travel_db}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
   config:
     import:
       - vault://secret/travel/db?prefix=spring.datasource.

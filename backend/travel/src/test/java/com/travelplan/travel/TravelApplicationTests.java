@@ -1,14 +1,24 @@
 package com.travelplan.travel;
 
+import com.travelplan.travel.repository.TravelRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import jakarta.persistence.EntityManager;
 
 @SpringBootTest(properties = {"eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
-        "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore"})
+        "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
+        "spring.autoconfigure.exclude=" + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
+                + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration"})
 class TravelApplicationTests {
+
+    @MockitoBean
+    private TravelRepository travelRepository;
+
+    @MockitoBean
+    private EntityManager entityManager;
 
     @Test
     void contextLoads() {
     }
-
 }
