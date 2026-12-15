@@ -21,9 +21,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import com.travelplan.travel.messaging.outbox.OutboxEventService;
+
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class TravelServiceTest {
+
+    @Mock
+    private OutboxEventService outboxEventService;
 
     @Mock
     private TravelRepository travelRepository;
@@ -146,7 +153,9 @@ class TravelServiceTest {
 
         travelService.delete(travelId);
 
-        verify(travelRepository).delete(travel);
+        var order = inOrder(outboxEventService, travelRepository);
+        order.verify(outboxEventService).recordTravelDeleted(travel);
+        order.verify(travelRepository).delete(travel);
     }
 
     @Test
@@ -154,5 +163,7 @@ class TravelServiceTest {
         when(travelRepository.findById(travelId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> travelService.delete(travelId)).isInstanceOf(TravelNotFoundException.class);
+
+        verifyNoInteractions(outboxEventService);
     }
 }

@@ -72,3 +72,8 @@ management:
     health:
       probes:
         enabled: true
+  # RabbitMQ is not part of booking's health: the listener reconnects by itself, and a DOWN health would
+  # make Eureka and the gateway's health check drop both replicas (503 on every booking route).
+  health:
+    rabbit:
+      enabled: false

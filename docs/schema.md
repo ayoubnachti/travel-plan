@@ -47,6 +47,18 @@ erDiagram
         bigint version "optimistic locking"
     }
 
+    outbox_events {
+        uuid id PK "= eventId"
+        uuid aggregate_id "travel id, no FK"
+        varchar event_type
+        jsonb payload
+        varchar traceparent
+        timestamptz created_at
+        timestamptz published_at "null = not sent"
+        varchar claimed_by
+        timestamptz locked_until
+    }
+
     destinations {
         uuid id PK
         uuid travel_id FK
@@ -82,6 +94,7 @@ erDiagram
 | `activities` | Optional activities belonging to a travel. `type` classifies each activity. |
 | `accommodations` | Optional accommodation entries belonging to a travel. |
 | `transports` | Optional transport entries belonging to a travel. |
+| `outbox_events` (TP-17, V2 + V3) | Events waiting to be sent to RabbitMQ, written in the same transaction as the change (ADR-005). `aggregate_id` has no foreign key: the travel is already gone when its `travel.deleted` row is read. `claimed_by` + `locked_until` let one replica claim a row at a time. Details: [travel-events.md](travel-events.md). |
 
 Constraints and indexes:
 
@@ -89,6 +102,7 @@ Constraints and indexes:
 - `travels_capacity_check`: `capacity > 0`.
 - All four child tables reference `travels(id)` with `ON DELETE CASCADE`.
 - Indexes on `travels.manager_id` and each child table's `travel_id`.
+- `outbox_events_pending_idx` on `(locked_until, created_at, id)` for unsent rows only, used by the relay's claim.
 - Flyway owns the schema; Hibernate validates it with `ddl-auto=validate`.
 - Updates use optimistic locking through `version`; stale updates return HTTP 409.
 - Travel capacity is exposed by the Travel API. Booking owns booking availability and concurrency.

@@ -16,10 +16,14 @@ import com.travelplan.travel.domain.Travel;
 import com.travelplan.travel.repository.TravelRepository;
 import java.time.LocalDate;
 import com.travelplan.travel.travel.TravelService;
+import java.time.Instant;
+import java.util.List;
+import com.travelplan.travel.messaging.outbox.OutboxEventRepository;
 
 @SpringBootTest(properties = {"spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
         "eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
-        "spring.jpa.hibernate.ddl-auto=validate"})
+        "spring.jpa.hibernate.ddl-auto=validate", "travelplan.outbox.relay.enabled=false"})
+
 @Testcontainers
 class TravelPersistenceIntegrationTest {
 
@@ -37,7 +41,7 @@ class TravelPersistenceIntegrationTest {
                 + "'accommodations', 'transports')", Integer.class)).isEqualTo(5);
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = true",
-                Integer.class)).isEqualTo(1);
+                Integer.class)).isEqualTo(3);
     }
 
     @Test
@@ -99,6 +103,20 @@ class TravelPersistenceIntegrationTest {
 
         travelService.delete(travelId);
 
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM outbox_events
+                WHERE aggregate_id = ?
+                  AND event_type = 'travel.deleted'
+                """, Integer.class, travelId)).isEqualTo(1);
+
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT published_at
+                FROM outbox_events
+                WHERE aggregate_id = ?
+                  AND event_type = 'travel.deleted'
+                """, java.sql.Timestamp.class, travelId)).isNull();
+
         assertThat(travelRepository.findById(travelId)).isEmpty();
 
         assertThat(countChildren(jdbcTemplate, "destinations", travelId)).isZero();
@@ -143,6 +161,39 @@ class TravelPersistenceIntegrationTest {
 
         assertThat(travelRepository.findAllByManagerId(managerId)).hasSize(2).extracting(Travel::getTitle)
                 .containsExactlyInAnyOrder("First Travel", "Second Travel");
+    }
+
+    @Test
+    void claimingPreventsDuplicateClaimsAndAllowsReclaimAfterLeaseExpires(
+            @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate,
+            @Autowired OutboxEventRepository outboxEventRepository) {
+
+        UUID eventId = UUID.randomUUID();
+        UUID travelId = UUID.randomUUID();
+
+        jdbcTemplate.update("""
+                INSERT INTO outbox_events (id, aggregate_id, event_type, payload)
+                VALUES (?, ?, ?, ?::jsonb)
+                """, eventId, travelId, "travel.deleted", """
+                {"eventId":"%s","travelId":"%s"}
+                """.formatted(eventId, travelId));
+
+        Instant now = Instant.now();
+        Instant leaseExpiresAt = now.plusSeconds(60);
+
+        List<UUID> firstWorkerClaims = outboxEventRepository.claimPendingEventIds("worker-1", now, leaseExpiresAt, 20);
+
+        assertThat(firstWorkerClaims).containsExactly(eventId);
+
+        List<UUID> secondWorkerClaims = outboxEventRepository.claimPendingEventIds("worker-2", now.plusSeconds(10),
+                now.plusSeconds(70), 20);
+
+        assertThat(secondWorkerClaims).isEmpty();
+
+        List<UUID> retryClaims = outboxEventRepository.claimPendingEventIds("worker-2", leaseExpiresAt.plusSeconds(1),
+                leaseExpiresAt.plusSeconds(61), 20);
+
+        assertThat(retryClaims).containsExactly(eventId);
     }
 
 }

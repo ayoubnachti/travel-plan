@@ -1,0 +1,110 @@
+# Travel events (outbox → RabbitMQ)
+
+How `travel` tells other services that a travel was deleted (TP-17, ADR-005). The consumer side is
+in [booking-api.md](booking-api.md#the-traveldeleted-consumer). Table: [schema.md](schema.md#travel_db-tp-20).
+RabbitMQ rights: [data-stores.md](ops/data-stores.md).
+
+## Explain it in the audit
+
+1. **The delete and the event are saved together.** `DELETE /api/travels/{id}` runs one
+   transaction: it writes a `travel.deleted` row in `outbox_events`, then deletes the travel. Both
+   are committed, or neither. No RabbitMQ call happens inside the request, so RabbitMQ being down
+   never makes a delete fail.
+2. **A relay sends the rows.** Every second, each `travel` replica claims up to 20 unsent rows for
+   60 s (`FOR UPDATE SKIP LOCKED`): two replicas never take the same row at the same time. It
+   publishes each one to the `travel.events` exchange and waits for RabbitMQ's confirm.
+3. **A row is marked sent only after the broker confirms it.** No confirm, a nack, or a message
+   returned because no queue is bound → the row stays unsent and is tried again when the claim
+   expires. So an event can be sent twice, never lost. Booking handles each `eventId` once.
+4. **The trace goes along.** The row keeps the request's W3C `traceparent`; the relay puts it on
+   the message, so the delete request and the booking clean-up belong to the same trace (ADR-012).
+5. **RabbitMQ down doesn't stop travel.** RabbitMQ is left out of travel's (and booking's) health
+   check on purpose: otherwise Eureka and the gateway would drop both replicas and every travel route
+   would answer 503 (seen in dev before the fix). Deletes keep working; events wait in the outbox.
+6. **Least privilege:** `travel_svc` can declare and publish to `travel.events`, nothing else, and
+   reads no queue.
+
+## The contract
+
+| | Value |
+|---|---|
+| Exchange | `travel.events`: topic, durable, not auto-delete, no arguments. Declared by `travel` and `booking` with the same arguments, so either can start first (different arguments → `PRECONDITION_FAILED`). |
+| Routing key | `travel.deleted` |
+| Body (JSON) | `{"eventId":"<uuid>","travelId":"<uuid>","occurredAt":"<ISO-8601>"}` |
+| Properties | `message_id` = `eventId`, `content_type` = `application/json`, persistent; header `traceparent` (W3C) when the delete came from a request |
+
+Fields can be added later; never rename or remove one (booking ignores unknown fields).
+
+## How it is built
+
+| Piece | Where | What it does |
+|---|---|---|
+| `outbox_events` | Flyway V2 + V3 | one row per event; `published_at` null = not sent yet; `claimed_by` + `locked_until` = the claim |
+| `OutboxEventService` | `messaging/outbox` | builds the body (Jackson 3 `JsonMapper`) and the `traceparent` (tracer's own propagator), saves the row; called by `TravelService.delete` inside its transaction |
+| `OutboxEventClaimRepositoryImpl` | `messaging/outbox` | the claim: one `UPDATE … FROM (SELECT … FOR UPDATE SKIP LOCKED LIMIT 20) RETURNING id` |
+| `OutboxEventRelay` | `messaging/outbox` | `@Scheduled` every 1 s (`travelplan.outbox.relay.fixed-delay`); publishes, waits up to 5 s for the confirm, then marks the row (only if this replica still holds the claim) |
+| `RabbitConfig` | `messaging` | declares `travel.events` |
+| `application.yml` | `spring.rabbitmq.*` | host `rabbitmq`, vhost `travel-plan`, correlated publisher confirms, returns, `template.mandatory` |
+| `application.yml` | `management.health.rabbit.enabled: false` | RabbitMQ not in `/actuator/health` (travel and booking), so a broker outage doesn't remove the replicas from Eureka / the gateway |
+
+Tracing: Micrometer Tracing on OpenTelemetry, sampling 1.0, **no exporter yet** (TP-32 adds the
+OTLP exporter and Tempo). Tests turn the relay off with `travelplan.outbox.relay.enabled=false`.
+
+## Proof
+
+Tests (every `mvn verify`):
+
+- `TravelServiceTest`: the outbox row is written before the delete; no row for an unknown travel.
+- `TravelPersistenceIntegrationTest` (PostgreSQL in Testcontainers): after a delete, one unsent
+  `travel.deleted` row exists; a claimed row can't be claimed by a second worker, and can be once
+  the claim expires.
+- `OutboxEventServiceTest`: the body has exactly `eventId`, `travelId`, `occurredAt` (text); the
+  stored `traceparent` is the propagator's.
+- `OutboxEventRelayTest`: ack → marked sent, with `message_id`, JSON type and `traceparent`; nack
+  or returned → not marked.
+
+End to end on the dev stack (2026-12-15, branch `feat/TP-17-outbox-rabbitmq`):
+
+- **Postman** "Travel-Plan API", environment "Travel-Plan dev": 65 tests, 0 failures. The last check
+  ("cascade: the deleted travel has no bookings left") waits 3 s after the travel delete and expects
+  the travel's bookings list to be empty.
+- **Outbox rows** (`travel_db.outbox_events`): two `travel.deleted` rows, `published_at` set,
+  `claimed_by` empty, `traceparent` = `00-<trace id>-<span id>-03` (W3C; flags `03` = sampled +
+  random trace id, Trace Context level 2).
+- **Booking** handled each event about 70 ms after `published_at`, the event id equal to the outbox
+  row id:
+
+```
+booking-1 … TravelDeletedListener : travel.deleted 6419b9fb-…: travel eddfffe9-… gone, 1 booking(s) deleted
+booking-2 … TravelDeletedListener : travel.deleted 21c89f6b-…: travel 5c3603b6-… gone, 0 booking(s) deleted
+```
+
+- `travel` logs in as `travel_svc` on `rabbitmq:5672/travel-plan`; `travel_svc` rights on the vhost:
+  `^travel\.events$  ^travel\.events$  ^$`.
+- **RabbitMQ stopped, before the health fix:** `GET /api/travels/{id}` → 503 (both travel replicas
+  reported DOWN because of the RabbitMQ health check).
+- **RabbitMQ stopped, after the fix** (`dc stop rabbitmq`): `GET /api/travels/{id}` still answered by
+  travel; Postman 64/65, the only failure the cascade check (expected); the travel delete → 204. The
+  two new rows waited with `published_at` empty, each claimed by one replica, whose relay logged
+  `UnknownHostException: rabbitmq` and retried when its 60 s claim expired. `dc start rabbitmq` at
+  20:29:06 → rows published at 20:29:24 and 20:29:27 (**18 s and 21 s**), booking handled each
+  ~30–50 ms later; nothing lost, nothing sent twice:
+
+```
+booking-1 … travel.deleted 9667126a-…: travel 0a106db6-… gone, 1 booking(s) deleted   (20:29:24.216)
+booking-2 … travel.deleted 313fdcd2-…: travel ddcd064e-… gone, 0 booking(s) deleted   (20:29:27.195)
+```
+
+## Known limits
+
+- **Up to ~1 s delay** between the delete and the event (relay interval), plus booking's handling.
+- **A broker that hangs** (no confirm) costs 5 s per row; a batch of 20 can outlast the 60 s claim,
+  and another replica may send the same row again. Booking's dedupe makes that harmless.
+- **While RabbitMQ is down**, each waiting row logs one ERROR with a stack trace per retry (about
+  once a minute per row). Noisy, but it is the signal that events are waiting.
+- **Recovery takes up to ~60 s** after RabbitMQ is back (the claim of a failed row has to expire
+  first; 18–21 s in the dev test).
+- **Sent rows stay** in `outbox_events` (`published_at` set). No clean-up job yet; the table grows
+  by one small row per deleted travel.
+- **No `traceparent` from the gateway yet** (TP-32): today a trace starts in `travel`, not at the
+  gateway.

@@ -14,6 +14,17 @@ spring:
   application:
     name: travel
 
+  rabbitmq:
+    # username/password come from Vault (secret/travel/rabbitmq, prefix spring.rabbitmq.).
+    host: ${RABBITMQ_HOST:rabbitmq}
+    virtual-host: travel-plan
+    # The outbox relay marks a row published only after RabbitMQ confirms it (docs/travel-events.md):
+    # correlated confirms + returns, and mandatory so an unroutable message comes back instead of vanishing.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
   cloud:
     vault:
       fail-fast: true
@@ -60,3 +71,11 @@ management:
     health:
       probes:
         enabled: true
+  # RabbitMQ is not part of travel's health: the outbox keeps events while it is down, and a DOWN health
+  # would make Eureka and the gateway's health check drop both replicas (503 on every travel route).
+  health:
+    rabbit:
+      enabled: false
+  tracing:
+    sampling:
+      probability: 1.0   # keep every trace (ADR-012); Boot's default is 0.1

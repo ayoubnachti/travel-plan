@@ -131,6 +131,24 @@
             <artifactId>spring-boot-testcontainers</artifactId>
             <scope>test</scope>
         </dependency>
+
+        <!-- TP-17: RabbitMQ AMQP 0.9.1 publisher -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-rabbitmq</artifactId>
+        </dependency>
+
+        <!-- TP-17: Micrometer Tracing on OpenTelemetry, W3C traceparent, no exporter yet.
+             TP-32 swaps these two for spring-boot-starter-opentelemetry (adds the OTLP span exporter
+             and the OTLP metrics registry) once Tempo exists; without a collector they only log errors. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-micrometer-tracing-opentelemetry</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-otel</artifactId>
+        </dependency>
     </dependencies>
 
     <dependencyManagement>

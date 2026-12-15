@@ -92,7 +92,8 @@ curl -s http://127.0.0.1:8080/api/users/me -H 'Authorization: Bearer <accessToke
 
 Endpoints, tokens, cookie and known limits: [docs/auth.md](docs/auth.md). Users CRUD:
 [docs/users-api.md](docs/users-api.md). Travelers per travel (bookings, capacity, `travel.deleted`):
-[docs/booking-api.md](docs/booking-api.md).
+[docs/booking-api.md](docs/booking-api.md). How `travel` publishes `travel.deleted` (outbox, relay, contract):
+[docs/travel-events.md](docs/travel-events.md).
 
 ### Stop
 ```bash
