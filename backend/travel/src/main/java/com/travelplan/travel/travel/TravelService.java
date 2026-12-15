@@ -1,5 +1,6 @@
 package com.travelplan.travel.travel;
 
+import com.travelplan.travel.client.UserApi;
 import com.travelplan.travel.domain.Accommodation;
 import com.travelplan.travel.domain.Activity;
 import com.travelplan.travel.domain.Destination;
@@ -27,16 +28,20 @@ public class TravelService {
 
     private final OutboxEventService outboxEventService;
 
+    private final UserApi userApi;
+
     public TravelService(TravelRepository travelRepository, EntityManager entityManager,
-            OutboxEventService outboxEventService) {
+            OutboxEventService outboxEventService, UserApi userApi) {
         this.travelRepository = travelRepository;
         this.entityManager = entityManager;
         this.outboxEventService = outboxEventService;
+        this.userApi = userApi;
     }
 
     public TravelDtos.TravelResponse create(TravelDtos.CreateTravelRequest request) {
 
         validateDates(request.startDate(), request.endDate());
+        requireTravelManager(request.managerId());
 
         Travel travel = new Travel(request.title(), request.description(), request.startDate(), request.endDate(),
                 request.capacity(), request.managerId());
@@ -96,6 +101,12 @@ public class TravelService {
                     "Travel was modified by another request. Please reload it and try again.");
         }
 
+        // Only a new manager is checked: user already refuses to demote or delete a
+        // manager who still has travels, so the current one stays valid.
+        if (!request.managerId().equals(travel.getManagerId())) {
+            requireTravelManager(request.managerId());
+        }
+
         travel.update(request.title(), request.description(), request.startDate(), request.endDate(),
                 request.capacity(), request.managerId());
 
@@ -113,6 +124,30 @@ public class TravelService {
         }
 
         return TravelDtos.TravelResponse.of(travel);
+    }
+
+    /**
+     * Moves every travel of one manager to another (TP-16). The source isn't
+     * checked: it may be a user who no longer exists. The target must be a
+     * TRAVEL_MANAGER.
+     */
+    public TravelDtos.ReassignResponse reassign(TravelDtos.ReassignRequest request) {
+        if (request.fromManagerId().equals(request.toManagerId())) {
+            throw new IllegalArgumentException("fromManagerId and toManagerId must be different.");
+        }
+        requireTravelManager(request.toManagerId());
+        return new TravelDtos.ReassignResponse(
+                travelRepository.reassignManager(request.fromManagerId(), request.toManagerId()));
+    }
+
+    /**
+     * Asks the user service (ADR-015). Unknown user → 404, user down → 503 (both
+     * thrown by the client), any other role → 409.
+     */
+    private void requireTravelManager(UUID userId) {
+        if (!userApi.get(userId).isTravelManager()) {
+            throw new TravelConflictException("User '" + userId + "' is not a TRAVEL_MANAGER.");
+        }
     }
 
     private Travel getTravel(UUID id) {

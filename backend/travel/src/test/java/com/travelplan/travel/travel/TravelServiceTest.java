@@ -6,6 +6,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.travelplan.travel.client.DependencyUnavailableException;
+import com.travelplan.travel.client.RemoteNotFoundException;
+import com.travelplan.travel.client.UserApi;
+import com.travelplan.travel.client.UserApi.UserInfo;
 import com.travelplan.travel.domain.Travel;
 import com.travelplan.travel.repository.TravelRepository;
 import com.travelplan.travel.service.TravelConflictException;
@@ -24,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.travelplan.travel.messaging.outbox.OutboxEventService;
 
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
@@ -37,6 +42,9 @@ class TravelServiceTest {
 
     @Mock
     private EntityManager entityManager;
+
+    @Mock
+    private UserApi userApi;
 
     @InjectMocks
     private TravelService travelService;
@@ -55,6 +63,7 @@ class TravelServiceTest {
 
     @Test
     void createSavesTravelWithManagerAndChildren() {
+        when(userApi.get(managerId)).thenReturn(manager(managerId));
         when(travelRepository.saveAndFlush(any(Travel.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         var request = new TravelDtos.CreateTravelRequest("Morocco Tour", "A trip around Morocco",
@@ -107,6 +116,7 @@ class TravelServiceTest {
 
         UUID newManagerId = UUID.randomUUID();
 
+        when(userApi.get(newManagerId)).thenReturn(manager(newManagerId));
         when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
         when(travelRepository.saveAndFlush(any(Travel.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -165,5 +175,100 @@ class TravelServiceTest {
         assertThatThrownBy(() -> travelService.delete(travelId)).isInstanceOf(TravelNotFoundException.class);
 
         verifyNoInteractions(outboxEventService);
+    }
+
+    // --- TP-16: the manager must be a TRAVEL_MANAGER (ADR-015)
+
+    @Test
+    void createWithUserWhoIsNotAManagerIs409() {
+        when(userApi.get(managerId)).thenReturn(new UserInfo(managerId, "ADMIN"));
+        var request = createRequest(managerId);
+
+        assertThatThrownBy(() -> travelService.create(request)).isInstanceOf(TravelConflictException.class)
+                .hasMessageContaining("is not a TRAVEL_MANAGER");
+        verify(travelRepository, never()).saveAndFlush(any(Travel.class));
+    }
+
+    @Test
+    void createWithUnknownManagerIs404() {
+        when(userApi.get(managerId)).thenThrow(new RemoteNotFoundException("user", managerId.toString()));
+        var request = createRequest(managerId);
+
+        assertThatThrownBy(() -> travelService.create(request)).isInstanceOf(RemoteNotFoundException.class);
+        verify(travelRepository, never()).saveAndFlush(any(Travel.class));
+    }
+
+    @Test
+    void createWhileUserIsDownIs503() {
+        when(userApi.get(managerId)).thenThrow(new DependencyUnavailableException("user", null));
+        var request = createRequest(managerId);
+
+        assertThatThrownBy(() -> travelService.create(request)).isInstanceOf(DependencyUnavailableException.class);
+        verify(travelRepository, never()).saveAndFlush(any(Travel.class));
+    }
+
+    @Test
+    void updateKeepingTheSameManagerDoesNotAskUser() {
+        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+        when(travelRepository.saveAndFlush(any(Travel.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        var request = new TravelDtos.UpdateTravelRequest("Renamed", null, LocalDate.of(2027, 5, 1),
+                LocalDate.of(2027, 5, 7), 20, travel.getVersion(), managerId,
+                List.of(new TravelDtos.DestinationRequest("Fes")), null, null, null);
+
+        travelService.update(travelId, request);
+
+        verifyNoInteractions(userApi);
+    }
+
+    @Test
+    void updateToAUserWhoIsNotAManagerIs409() {
+        UUID traveler = UUID.randomUUID();
+        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+        when(userApi.get(traveler)).thenReturn(new UserInfo(traveler, "TRAVELER"));
+        var request = new TravelDtos.UpdateTravelRequest("Renamed", null, LocalDate.of(2027, 5, 1),
+                LocalDate.of(2027, 5, 7), 20, travel.getVersion(), traveler,
+                List.of(new TravelDtos.DestinationRequest("Fes")), null, null, null);
+
+        assertThatThrownBy(() -> travelService.update(travelId, request)).isInstanceOf(TravelConflictException.class);
+        assertThat(travel.getManagerId()).isEqualTo(managerId);
+    }
+
+    @Test
+    void reassignMovesEveryTravelAndReturnsTheCount() {
+        UUID target = UUID.randomUUID();
+        when(userApi.get(target)).thenReturn(manager(target));
+        when(travelRepository.reassignManager(managerId, target)).thenReturn(3);
+
+        var response = travelService.reassign(new TravelDtos.ReassignRequest(managerId, target));
+
+        assertThat(response.reassigned()).isEqualTo(3);
+    }
+
+    @Test
+    void reassignToTheSameManagerIs400() {
+        var request = new TravelDtos.ReassignRequest(managerId, managerId);
+
+        assertThatThrownBy(() -> travelService.reassign(request)).isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(userApi);
+    }
+
+    @Test
+    void reassignToAUserWhoIsNotAManagerIs409() {
+        UUID target = UUID.randomUUID();
+        when(userApi.get(target)).thenReturn(new UserInfo(target, "TRAVELER"));
+        var request = new TravelDtos.ReassignRequest(managerId, target);
+
+        assertThatThrownBy(() -> travelService.reassign(request)).isInstanceOf(TravelConflictException.class);
+        verify(travelRepository, never()).reassignManager(any(), any());
+    }
+
+    private static UserInfo manager(UUID id) {
+        return new UserInfo(id, "TRAVEL_MANAGER");
+    }
+
+    private static TravelDtos.CreateTravelRequest createRequest(UUID manager) {
+        return new TravelDtos.CreateTravelRequest("Morocco Tour", null, LocalDate.of(2027, 5, 1),
+                LocalDate.of(2027, 5, 7), 20, manager, List.of(new TravelDtos.DestinationRequest("Marrakech")), null,
+                null, null);
     }
 }
