@@ -46,11 +46,13 @@ app_neo4j_uid: 7474
 app_rabbitmq_image: rabbitmq:4.4.1-management
 app_rabbitmq_vhost: travel-plan
 # RabbitMQ rights per service user on the vhost: configure, write, read.
-# TP-17 narrows them: keep this in step with scripts/rabbitmq-provision-dev.sh.
+# Keep this in step with scripts/rabbitmq-provision-dev.sh (service_rights). TP-17 narrows travel.
+# booking (TP-18): declares travel.events and its own booking.* queues + dead-letter exchange.
+# Single quotes: YAML keeps the backslashes as they are.
 app_rabbitmq_permissions:
   user: [".*", ".*", ".*"]
   travel: [".*", ".*", ".*"]
-  booking: [".*", ".*", ".*"]
+  booking: ['^(travel\.events|booking\..*)$', '^booking\..*$', '^(travel\.events|booking\..*)$']
 app_neo4j_constraints: 5
 
 # Vault (TP-24). Services trust its self-signed certificate.

@@ -47,8 +47,17 @@ environment variables, never on a command line.
 | `neo4j-schema-dev.sh` | applies `neo4j/constraints.cypher` | exactly 5 uniqueness constraints exist |
 | `rabbitmq-provision-dev.sh` | vhost `travel-plan`, `admin` user, one user per service, deletes `guest` | each service user logs in, has no tags (no UI) and rights only on `travel-plan`; `guest` is gone |
 
-RabbitMQ service users have full rights on the `travel-plan` vhost for now. TP-17 narrows
-them to the exchanges and queues it creates.
+RabbitMQ service users get only the rights they need on the `travel-plan` vhost
+(configure / write / read, as regexes). Same values in dev (`service_rights` in the script)
+and on the server (`app_rabbitmq_permissions` in the Ansible `app` role):
+
+| User | Configure | Write | Read | Why |
+|---|---|---|---|---|
+| `booking_svc` (TP-18) | `travel.events`, `booking.*` | `booking.*` | `travel.events`, `booking.*` | declares `travel.events` (same arguments as `travel`), its queue `booking.travel-deleted`, the dead-letter exchange `booking.dlx` and queue `booking.travel-deleted.dlq`; binding its queue needs write on the queue and read on the exchange |
+| `travel_svc`, `user_svc` | `.*` | `.*` | `.*` | narrowed by TP-17 part 2 (travel) and TP-16 part 2 (user) |
+
+Known limit: `configure` on `travel.events` also lets `booking_svc` delete that exchange.
+Booking never does; it is the price of declaring it in any start order.
 
 The RabbitMQ image allows `guest/guest` from the network (`loopback_users.guest = false`
 in its default config). Our config sets it back to `true`, and the script deletes `guest`.
