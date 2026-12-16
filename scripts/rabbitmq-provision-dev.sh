@@ -66,6 +66,20 @@ v_root status >/dev/null 2>&1 || die "Vault not reachable: run ./scripts/dev-up.
 dc exec -T rabbitmq rabbitmq-diagnostics -q ping >/dev/null \
   || die "RabbitMQ not ready: run 'docker compose -f compose.yaml -f compose.dev.yaml up -d --wait rabbitmq'"
 
+# Every Vault value first (TP-43): a failed read stops here, before anything is written to RabbitMQ.
+log "Reading the service passwords from dev Vault"
+declare -A PASSWORDS
+for s in "${SERVICES[@]}"; do
+  user="${s}_svc"
+  username="$(v_root kv get -field=username "secret/$s/rabbitmq" | tr -d '\r')" \
+    || die "$s: cannot read secret/$s/rabbitmq from Vault (check VAULT_DEV_ROOT_TOKEN, run ./scripts/vault-seed-dev.sh)"
+  password="$(v_root kv get -field=password "secret/$s/rabbitmq" | tr -d '\r')" \
+    || die "$s: cannot read the password in secret/$s/rabbitmq from Vault"
+  [ "$username" = "$user" ] || die "$s: Vault username is '$username', expected '$user'"
+  [ -n "$password" ] || die "$s: empty password in secret/$s/rabbitmq"
+  PASSWORDS[$s]="$password"
+done
+
 log "Vhost $VHOST"
 list list_vhosts name | grep -qx "$VHOST" \
   || rmq add_vhost "$VHOST" --description "Travel-Plan events (outbox relay, TP-17)" >/dev/null
@@ -74,18 +88,11 @@ log "Admin user (management UI)"
 upsert_user admin "$ADMIN_PW" '.*' '.*' '.*'
 rmq set_user_tags admin administrator >/dev/null
 
-declare -A PASSWORDS
 for s in "${SERVICES[@]}"; do
   user="${s}_svc"
-  username="$(v_root kv get -field=username "secret/$s/rabbitmq" | tr -d '\r')" \
-    || die "$s: cannot read secret/$s/rabbitmq from Vault (run ./scripts/vault-seed-dev.sh)"
-  password="$(v_root kv get -field=password "secret/$s/rabbitmq" | tr -d '\r')"
-  [ "$username" = "$user" ] || die "$s: Vault username is '$username', expected '$user'"
-  [ -n "$password" ] || die "$s: empty password in secret/$s/rabbitmq"
-  PASSWORDS[$s]="$password"
   log "Service user $user"
   { read -r configure; read -r write; read -r read; } < <(service_rights "$s")
-  upsert_user "$user" "$password" "$configure" "$write" "$read"
+  upsert_user "$user" "${PASSWORDS[$s]}" "$configure" "$write" "$read"
 done
 
 if list list_users | cut -f1 | grep -qx guest; then
