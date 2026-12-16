@@ -19,4 +19,17 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     @Modifying
     @Query("delete from Booking b where b.id = :id")
     int deleteNow(@Param("id") UUID id);
+
+    /**
+     * The travels this user is booked on, sorted: the {@code user.deleted} consumer
+     * locks their seats rows in this order, so two consumers never wait on each
+     * other (TP-16).
+     */
+    @Query("select distinct b.travelId from Booking b where b.userId = :userId order by b.travelId")
+    List<UUID> findTravelIdsOfUser(@Param("userId") UUID userId);
+
+    /** @return 1 if the booking was deleted, 0 if it was already gone */
+    @Modifying
+    @Query("delete from Booking b where b.travelId = :travelId and b.userId = :userId")
+    int deleteOfUserNow(@Param("travelId") UUID travelId, @Param("userId") UUID userId);
 }
