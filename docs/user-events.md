@@ -83,9 +83,10 @@ booking-2 … UserDeletedListener : user.deleted 1ac6ba2e-…: user db5a14a8-…
   claim expired after the queue existed: 4 events handled within 30 ms, nothing lost.
 - **Outbox rows** (`user_db.outbox_events`): every `user.deleted` row with `published_at` and
   `traceparent` set; `booking.user-deleted.dlq` empty.
-- **Postman** "Travel-Plan API", environment "Travel-Plan dev": RESULT_OF_THE_RUN tests, 0 failures.
-  Folder "user.deleted cascade": capacity-1 travel, traveler A booked (201), `DELETE` A (204),
-  after 3 s the travel's bookings are `[]` and traveler B books the only place (201).
+- **Postman** "Travel-Plan API", environment "Travel-Plan dev": 83 tests, 0 failures (also green
+  on the server). The cascade check is at the end of folder "3. Bookings": capacity-1 travel,
+  traveler 2 booked (201), `DELETE` traveler 2 (204), after 3 s the travel's bookings are `[]` and
+  traveler 1 books the freed place (201).
 
 ## Known limits
 
