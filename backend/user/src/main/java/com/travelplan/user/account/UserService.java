@@ -4,6 +4,7 @@ import com.travelplan.user.account.UserDtos.CreateUserRequest;
 import com.travelplan.user.account.UserDtos.UpdateUserRequest;
 import com.travelplan.user.auth.RefreshTokenRepository;
 import com.travelplan.user.client.TravelApi;
+import com.travelplan.user.messaging.outbox.OutboxEventService;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
@@ -28,14 +29,16 @@ class UserService {
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
     private final TravelApi travels;
+    private final OutboxEventService outbox;
 
     UserService(UserRepository users, RefreshTokenRepository refreshTokens, PasswordEncoder passwordEncoder,
-            Clock clock, TravelApi travels) {
+            Clock clock, TravelApi travels, OutboxEventService outbox) {
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.passwordEncoder = passwordEncoder;
         this.clock = clock;
         this.travels = travels;
+        this.outbox = outbox;
     }
 
     @Transactional
@@ -109,6 +112,9 @@ class UserService {
         if (user.getRole() == Role.TRAVEL_MANAGER) {
             requireNoTravels(id, "can't be deleted");
         }
+        // Same transaction as the delete (ADR-005): booking deletes this user's
+        // bookings when the event arrives (docs/user-events.md).
+        outbox.recordUserDeleted(user.getId());
         users.delete(user);
         users.flush();
     }

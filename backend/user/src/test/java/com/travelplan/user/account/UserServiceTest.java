@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -15,6 +16,7 @@ import com.travelplan.user.auth.RefreshTokenRepository;
 import com.travelplan.user.client.DependencyUnavailableException;
 import com.travelplan.user.client.TravelApi;
 import com.travelplan.user.client.TravelApi.TravelRef;
+import com.travelplan.user.messaging.outbox.OutboxEventService;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -23,6 +25,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -35,8 +38,9 @@ class UserServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final RefreshTokenRepository refreshTokens = mock(RefreshTokenRepository.class);
     private final TravelApi travels = mock(TravelApi.class);
+    private final OutboxEventService outbox = mock(OutboxEventService.class);
     private final UserService service = new UserService(users, refreshTokens, ENCODER, Clock.fixed(now, ZoneOffset.UTC),
-            travels);
+            travels, outbox);
 
     private final User admin = new User("admin", "admin@travel-plan.local", "Administrator", "{bcrypt}a", Role.ADMIN);
     private final User otherAdmin = new User("admin2", "admin2@example.com", "Second Admin", "{bcrypt}b", Role.ADMIN);
@@ -179,6 +183,7 @@ class UserServiceTest {
         assertThatThrownBy(() -> service.delete(id, id)).isInstanceOf(UserConflictException.class)
                 .hasMessageContaining("own account");
         verify(users, never()).delete(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -192,6 +197,7 @@ class UserServiceTest {
         assertThatThrownBy(() -> service.delete(id, caller)).isInstanceOf(UserConflictException.class)
                 .hasMessageContaining("last ADMIN");
         verify(users, never()).delete(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -214,6 +220,33 @@ class UserServiceTest {
         verify(users, never()).findByRoleForUpdate(any());
     }
 
+    // --- TP-16 part 2b: user.deleted (ADR-005)
+
+    @Test
+    void deletingAUserRecordsUserDeletedBeforeTheDelete() {
+        given(users.findById(traveler.getId())).willReturn(Optional.of(traveler));
+
+        service.delete(traveler.getId(), admin.getId());
+
+        InOrder order = inOrder(outbox, users);
+        order.verify(outbox).recordUserDeleted(traveler.getId());
+        order.verify(users).delete(traveler);
+    }
+
+    @Test
+    void deletingAManagerOrAnAdminRecordsUserDeletedToo() {
+        given(users.findById(manager.getId())).willReturn(Optional.of(manager));
+        given(travels.byManager(manager.getId())).willReturn(List.of());
+        given(users.findById(admin.getId())).willReturn(Optional.of(admin));
+        given(users.findByRoleForUpdate(Role.ADMIN)).willReturn(List.of(admin, otherAdmin));
+
+        service.delete(manager.getId(), otherAdmin.getId());
+        service.delete(admin.getId(), otherAdmin.getId());
+
+        verify(outbox).recordUserDeleted(manager.getId());
+        verify(outbox).recordUserDeleted(admin.getId());
+    }
+
     @Test
     void deletingAnUnknownIdIs404() {
         UUID id = UUID.randomUUID();
@@ -222,6 +255,7 @@ class UserServiceTest {
         UUID caller = admin.getId();
 
         assertThatThrownBy(() -> service.delete(id, caller)).isInstanceOf(UserNotFoundException.class);
+        verifyNoInteractions(outbox);
     }
 
     private static CreateUserRequest createRequest(String username, String email) {
@@ -241,6 +275,7 @@ class UserServiceTest {
         assertThatThrownBy(() -> service.delete(id, caller)).isInstanceOf(UserConflictException.class)
                 .hasMessageContaining("manage 2 travel(s)").hasMessageContaining("/api/travels/reassign");
         verify(users, never()).delete(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
@@ -262,6 +297,7 @@ class UserServiceTest {
 
         assertThatThrownBy(() -> service.delete(id, caller)).isInstanceOf(DependencyUnavailableException.class);
         verify(users, never()).delete(any());
+        verifyNoInteractions(outbox);
     }
 
     @Test
