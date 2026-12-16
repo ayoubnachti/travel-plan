@@ -3,6 +3,7 @@ package com.travelplan.user.account;
 import com.travelplan.user.account.UserDtos.CreateUserRequest;
 import com.travelplan.user.account.UserDtos.UpdateUserRequest;
 import com.travelplan.user.auth.RefreshTokenRepository;
+import com.travelplan.user.client.TravelApi;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
@@ -26,13 +27,15 @@ class UserService {
     private final RefreshTokenRepository refreshTokens;
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
+    private final TravelApi travels;
 
     UserService(UserRepository users, RefreshTokenRepository refreshTokens, PasswordEncoder passwordEncoder,
-            Clock clock) {
+            Clock clock, TravelApi travels) {
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.passwordEncoder = passwordEncoder;
         this.clock = clock;
+        this.travels = travels;
     }
 
     @Transactional
@@ -63,7 +66,7 @@ class UserService {
      * Replaces email, full name and role; changes the password only if one is
      * given. A new password ends the user's open sessions (refresh tokens). A new
      * role reaches the user's next access token: refresh reads the role from the
-     * database.
+     * database. A TRAVEL_MANAGER who still has travels keeps that role (ADR-015).
      */
     @Transactional
     public User update(UUID id, UpdateUserRequest request) {
@@ -74,6 +77,9 @@ class UserService {
         }
         if (user.getRole() == Role.ADMIN && request.role() != Role.ADMIN) {
             requireAnotherAdmin(id, "The last ADMIN can't lose the ADMIN role.");
+        }
+        if (user.getRole() == Role.TRAVEL_MANAGER && request.role() != Role.TRAVEL_MANAGER) {
+            requireNoTravels(id, "can't stop being a TRAVEL_MANAGER");
         }
         user.changeEmail(email);
         user.changeFullName(request.fullName().strip());
@@ -88,8 +94,8 @@ class UserService {
     /**
      * Hard delete (ADR-015). Refresh tokens go with the row (ON DELETE CASCADE); an
      * access token already issued stays valid until it expires (≤ 15 min, known
-     * limit). Part 1: a TRAVEL_MANAGER with travels is not checked yet (TP-16 part
-     * 2).
+     * limit). A TRAVEL_MANAGER who still has travels can't be deleted (ADR-015):
+     * reassign them first.
      */
     @Transactional
     public void delete(UUID id, UUID currentUserId) {
@@ -99,6 +105,9 @@ class UserService {
         User user = find(id);
         if (user.getRole() == Role.ADMIN) {
             requireAnotherAdmin(id, "The last ADMIN can't be deleted.");
+        }
+        if (user.getRole() == Role.TRAVEL_MANAGER) {
+            requireNoTravels(id, "can't be deleted");
         }
         users.delete(user);
         users.flush();
@@ -118,6 +127,19 @@ class UserService {
         boolean another = admins.stream().anyMatch(admin -> !admin.getId().equals(id));
         if (!another) {
             throw new UserConflictException(message);
+        }
+    }
+
+    /**
+     * Asks the travel service how many travels this manager has (TP-16). Travel
+     * down → 503 and nothing changes. Known limit: a travel created for this
+     * manager right after the count isn't seen (one admin, see docs/users-api.md).
+     */
+    private void requireNoTravels(UUID id, String what) {
+        int count = travels.byManager(id).size();
+        if (count > 0) {
+            throw new UserConflictException("This TRAVEL_MANAGER " + what + ": they manage " + count
+                    + " travel(s). Reassign them first with POST /api/travels/reassign.");
         }
     }
 

@@ -4,6 +4,7 @@ import com.travelplan.user.account.InvalidPasswordException;
 import com.travelplan.user.account.UserConflictException;
 import com.travelplan.user.account.UserNotFoundException;
 import com.travelplan.user.auth.InvalidCredentialsException;
+import com.travelplan.user.client.DependencyUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -60,6 +61,13 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail editConflict(ObjectOptimisticLockingFailureException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "This user was changed by another request. Reload it and try again.");
+    }
+
+    /** The travel service didn't answer: nothing was changed (TP-16). */
+    @ExceptionHandler(DependencyUnavailableException.class)
+    ProblemDetail unavailable(DependencyUnavailableException e) {
+        log.warn("{} service unavailable: {}", e.getService(), e.getCause() == null ? "error status" : e.getCause());
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
     }
 
     /** A real bug: logged with its stack trace, answered without it. */
