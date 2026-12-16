@@ -23,7 +23,11 @@ ADR-020. Cross-service consistency: ADR-005.
 4. **Deleting a travel deletes its bookings (cascade across services):** `travel` publishes
    `travel.deleted` to RabbitMQ; booking's consumer deletes the travel's `travel_seats` row, and
    the database deletes its bookings with it (`ON DELETE CASCADE`).
-5. **Each event is handled once:** RabbitMQ can deliver a message twice. The consumer writes the
+5. **Deleting a user deletes their bookings and frees their places** (TP-16): `user` publishes
+   `user.deleted`; booking's consumer, for each travel the user is booked on (in travel id order),
+   locks that travel's `travel_seats` row (the same lock as a new booking), deletes the booking and
+   gives the place back.
+6. **Each event is handled once:** RabbitMQ can deliver a message twice. The consumer writes the
    event id in `processed_events` in the same transaction as the delete; the second delivery finds
    it and does nothing. A message that keeps failing is retried 3 times, then moved to a
    dead-letter queue, never lost and never looping.
@@ -67,8 +71,34 @@ RabbitMQ is not part of booking's `/actuator/health` (`management.health.rabbit.
 TP-17): a broker outage must not remove booking from Eureka and the gateway; the listener reconnects
 by itself ([travel-events.md](travel-events.md)).
 
-`booking_svc` rights on the vhost: configure and read `travel.events` + `booking.*`, write
-`booking.*` ([data-stores.md](ops/data-stores.md)).
+## The `user.deleted` consumer
+
+| RabbitMQ object | Declared by | What it is |
+|---|---|---|
+| exchange `user.events` (topic, durable) | `user` and `booking` (same arguments) | where `user` publishes its events |
+| queue `booking.user-deleted` (durable) | `booking` | bound to `user.events` with key `user.deleted`; dead-letters to `booking.dlx` |
+| queue `booking.user-deleted.dlq` | `booking` | on the same `booking.dlx` |
+
+Message body (from `user`'s outbox, TP-16, [user-events.md](user-events.md)):
+`{"eventId":"<uuid>","userId":"<uuid>","occurredAt":"<ISO-8601>"}`.
+
+Handling, in one transaction (`UserDeletedListener`): insert `eventId` in `processed_events`;
+nothing inserted → already handled, stop. Else, for each travel id the user is booked on, sorted:
+lock the `travel_seats` row (`SELECT … FOR UPDATE`); no row → the travel was deleted meanwhile and
+its bookings with it, skip; else delete the `(travel, user)` booking and, only if a row was
+deleted, `booked - 1`. The sorted order means two `user.deleted` consumers sharing travels lock in
+the same order and can't deadlock; adding or removing a traveler and `travel.deleted` hold a single
+seats lock. Errors, retries and DLQ: same as `travel.deleted`.
+
+Tests: `UserDeletedListenerTest` (lock then delete per travel in order, `booked` 3→2 and 1→0;
+travel deleted meanwhile skipped; booking already gone gives no place back; repeat ignored; broken
+JSON and missing `userId` rejected) and `BookingApplicationTests` against a real PostgreSQL (user
+booked on two travels, one shared with another traveler; the same event twice → the user's two
+bookings gone, the other's kept, each travel one place back, once). End to end:
+[user-events.md](user-events.md#proof).
+
+`booking_svc` rights on the vhost: configure and read `travel.events` + `user.events` + `booking.*`,
+write `booking.*` ([data-stores.md](ops/data-stores.md)).
 
 ## Proof (dev stack, 2026-12-15)
 
@@ -113,7 +143,8 @@ the deleted travel" returns `[]`.
 - **A travel deleted while a booking for it is being made** can leave that one booking behind: the
   HTTP check passed just before the delete, and the `travel.deleted` message was already handled.
   The window is a few milliseconds.
-- **`configure` on `travel.events`** also lets `booking_svc` delete that exchange. Booking never
-  does; it is the price of declaring it whatever service starts first.
+- **A user deleted while a booking for them is being made** can leave that one booking behind, the
+  same way.
+- **`configure` on `travel.events` and `user.events`** also lets `booking_svc` delete them. Booking
+  never does; it is the price of declaring them whatever service starts first.
 - **Messages in the DLQ** are only looked at by hand (RabbitMQ UI); nothing alerts on them yet.
-- **`user.deleted`** (delete a user's bookings) comes with TP-16 part 2, same consumer pattern.

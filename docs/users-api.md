@@ -22,6 +22,9 @@ Login and tokens: [auth.md](auth.md). Rules for deletes: ADR-015. Error format: 
    `POST /api/travels/reassign`, then deletes. The other way round, `travel` asks `user` that a
    travel's manager really is a `TRAVEL_MANAGER`. If the other service is down, the answer is 503
    and nothing changes.
+7. **Deleting a user deletes their bookings** (TP-16 part 2b): the delete writes a `user.deleted`
+   event in `user`'s outbox in the same transaction; booking deletes the user's bookings and frees
+   their places shortly after ([user-events.md](user-events.md)). A refused delete sends nothing.
 
 ## Endpoints
 
@@ -135,9 +138,8 @@ in both services (fake remote service: fields, token, errors).
 
 ## Known limits
 
-- **Deleting a user doesn't remove their bookings yet.** The `user.deleted` event (ADR-005) comes
-  in TP-16 part 2b, with the same consumer pattern as `travel.deleted` in
-  [booking-api.md](booking-api.md).
+- **A user's bookings disappear shortly after the delete, not with it** (about 1 s, the outbox
+  relay; longer while RabbitMQ is down). Limits of the event: [user-events.md](user-events.md#known-limits).
 - **A travel created for a manager at the very moment that manager is deleted keeps a deleted
   manager.** `user` counts the travels, then deletes: a create in between isn't seen. It needs two
   admins acting at once, and phase 1 has one; it isn't locked across the two services.
