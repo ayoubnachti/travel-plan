@@ -41,6 +41,13 @@ final class TravelDtos {
             List<@Valid TransportRequest> transports) {
     }
 
+    /** Moves every travel of {@code fromManagerId} to {@code toManagerId}. */
+    record ReassignRequest(@NotNull UUID fromManagerId, @NotNull UUID toManagerId) {
+    }
+
+    record ReassignResponse(int reassigned) {
+    }
+
     record DestinationResponse(UUID id, String name) {
     }
 

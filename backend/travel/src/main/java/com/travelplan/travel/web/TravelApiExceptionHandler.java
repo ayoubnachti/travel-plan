@@ -1,5 +1,7 @@
 package com.travelplan.travel.web;
 
+import com.travelplan.travel.client.DependencyUnavailableException;
+import com.travelplan.travel.client.RemoteNotFoundException;
 import com.travelplan.travel.service.TravelConflictException;
 import com.travelplan.travel.service.TravelNotFoundException;
 import org.slf4j.Logger;
@@ -16,8 +18,8 @@ class TravelApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(TravelApiExceptionHandler.class);
 
-    @ExceptionHandler(TravelNotFoundException.class)
-    ProblemDetail notFound(TravelNotFoundException e) {
+    @ExceptionHandler({TravelNotFoundException.class, RemoteNotFoundException.class})
+    ProblemDetail notFound(RuntimeException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
     }
 
@@ -35,6 +37,13 @@ class TravelApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail editConflict(ObjectOptimisticLockingFailureException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "This travel was changed by another request. Reload it and try again.");
+    }
+
+    /** The user service didn't answer: nothing was changed (TP-16). */
+    @ExceptionHandler(DependencyUnavailableException.class)
+    ProblemDetail unavailable(DependencyUnavailableException e) {
+        log.warn("{} service unavailable: {}", e.getService(), e.getCause() == null ? "error status" : e.getCause());
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
     }
 
     @ExceptionHandler(Exception.class)

@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.travelplan.user.client.DependencyUnavailableException;
 import com.travelplan.user.security.TestSecurity;
 import java.util.List;
 import java.util.UUID;
@@ -248,6 +249,15 @@ class UserControllerTest {
         willThrow(new UserNotFoundException(id)).given(userService).delete(id, CURRENT_ADMIN);
 
         expectProblem(admin(delete("/api/users/" + id)), 404);
+    }
+
+    @Test
+    void travelServiceDownGives503() throws Exception {
+        willThrow(new DependencyUnavailableException("travel", null)).given(userService).delete(traveler.getId(),
+                CURRENT_ADMIN);
+
+        expectProblem(admin(delete("/api/users/" + traveler.getId())), 503).andExpect(jsonPath("$.detail")
+                .value("The travel service is not available right now. Try again in a few seconds."));
     }
 
     // --- security (ADR-013): every route ADMIN only

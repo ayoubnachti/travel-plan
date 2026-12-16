@@ -12,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.travelplan.travel.client.DependencyUnavailableException;
+import com.travelplan.travel.client.RemoteNotFoundException;
 import com.travelplan.travel.security.TestSecurity;
 import com.travelplan.travel.service.TravelConflictException;
 import com.travelplan.travel.service.TravelNotFoundException;
@@ -36,6 +38,11 @@ class TravelControllerTest {
     private static final UUID CURRENT_ADMIN = UUID.fromString("8b0d3f2e-5d55-4c39-9f5c-0d6f3c1f1a11");
 
     private static final UUID TRAVEL_ID = UUID.fromString("a7f13c12-ec9a-4f1a-8d25-7e3f6a4c2b10");
+
+    private static final UUID FROM = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID TO = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final String REASSIGN = """
+            {"fromManagerId": "%s", "toManagerId": "%s"}""".formatted(FROM, TO);
 
     private static final String VALID_CREATE = """
             {
@@ -253,5 +260,65 @@ class TravelControllerTest {
         doThrow(new TravelNotFoundException(TRAVEL_ID)).when(travelService).delete(TRAVEL_ID);
 
         expectProblem(admin(delete("/api/travels/" + TRAVEL_ID)), 404);
+    }
+
+    // --- TP-16: reassign and the manager check
+
+    @Test
+    void reassignGives200WithTheCount() throws Exception {
+        given(travelService.reassign(new TravelDtos.ReassignRequest(FROM, TO)))
+                .willReturn(new TravelDtos.ReassignResponse(3));
+
+        admin(post("/api/travels/reassign").content(REASSIGN)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reassigned").value(3));
+    }
+
+    @Test
+    void reassignWithMissingOrInvalidIdsGives400() throws Exception {
+        expectProblem(admin(post("/api/travels/reassign").content("{\"fromManagerId\": \"" + FROM + "\"}")), 400);
+        expectProblem(admin(post("/api/travels/reassign").content(REASSIGN.replace(TO.toString(), "nope"))), 400);
+    }
+
+    @Test
+    void reassignToTheSameManagerGives400() throws Exception {
+        given(travelService.reassign(any()))
+                .willThrow(new IllegalArgumentException("fromManagerId and toManagerId must be different."));
+
+        expectProblem(admin(post("/api/travels/reassign").content(REASSIGN)), 400);
+    }
+
+    @Test
+    void managerWhoIsNotATravelManagerGives409() throws Exception {
+        given(travelService.reassign(any()))
+                .willThrow(new TravelConflictException("User '" + TO + "' is not a TRAVEL_MANAGER."));
+        given(travelService.create(any()))
+                .willThrow(new TravelConflictException("User '" + CURRENT_ADMIN + "' is not a TRAVEL_MANAGER."));
+
+        expectProblem(admin(post("/api/travels/reassign").content(REASSIGN)), 409);
+        expectProblem(admin(post("/api/travels").content(VALID_CREATE)), 409);
+    }
+
+    @Test
+    void unknownManagerGives404() throws Exception {
+        given(travelService.reassign(any())).willThrow(new RemoteNotFoundException("user", TO.toString()));
+
+        expectProblem(admin(post("/api/travels/reassign").content(REASSIGN)), 404)
+                .andExpect(jsonPath("$.detail").value("No user with id " + TO + "."));
+    }
+
+    @Test
+    void userServiceDownGives503() throws Exception {
+        given(travelService.create(any())).willThrow(new DependencyUnavailableException("user", null));
+
+        expectProblem(admin(post("/api/travels").content(VALID_CREATE)), 503);
+    }
+
+    @Test
+    void reassignNeedsAdmin() throws Exception {
+        expectProblem(
+                mvc.perform(post("/api/travels/reassign").contentType(MediaType.APPLICATION_JSON).content(REASSIGN)),
+                401);
+        expectProblem(mvc.perform(post("/api/travels/reassign").contentType(MediaType.APPLICATION_JSON)
+                .content(REASSIGN).header("Authorization", "Bearer " + TestSecurity.token("TRAVEL_MANAGER"))), 403);
     }
 }

@@ -7,10 +7,14 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.travelplan.user.account.UserDtos.CreateUserRequest;
 import com.travelplan.user.account.UserDtos.UpdateUserRequest;
 import com.travelplan.user.auth.RefreshTokenRepository;
+import com.travelplan.user.client.DependencyUnavailableException;
+import com.travelplan.user.client.TravelApi;
+import com.travelplan.user.client.TravelApi.TravelRef;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -30,12 +34,15 @@ class UserServiceTest {
     private final Instant now = Instant.parse("2026-12-13T12:00:00Z");
     private final UserRepository users = mock(UserRepository.class);
     private final RefreshTokenRepository refreshTokens = mock(RefreshTokenRepository.class);
-    private final UserService service = new UserService(users, refreshTokens, ENCODER,
-            Clock.fixed(now, ZoneOffset.UTC));
+    private final TravelApi travels = mock(TravelApi.class);
+    private final UserService service = new UserService(users, refreshTokens, ENCODER, Clock.fixed(now, ZoneOffset.UTC),
+            travels);
 
     private final User admin = new User("admin", "admin@travel-plan.local", "Administrator", "{bcrypt}a", Role.ADMIN);
     private final User otherAdmin = new User("admin2", "admin2@example.com", "Second Admin", "{bcrypt}b", Role.ADMIN);
     private final User traveler = new User("traveler1", "t1@example.com", "Traveler One", "{bcrypt}t", Role.TRAVELER);
+    private final User manager = new User("manager1", "m1@example.com", "Manager One", "{bcrypt}m",
+            Role.TRAVEL_MANAGER);
 
     @BeforeEach
     void saveReturnsItsArgument() {
@@ -219,5 +226,82 @@ class UserServiceTest {
 
     private static CreateUserRequest createRequest(String username, String email) {
         return new CreateUserRequest(username, email, "Some One", "long-enough-pass", Role.TRAVELER);
+    }
+
+    // --- TP-16 part 2: a TRAVEL_MANAGER with travels (ADR-015)
+
+    @Test
+    void deletingAManagerWhoHasTravelsIs409() {
+        given(users.findById(manager.getId())).willReturn(Optional.of(manager));
+        given(travels.byManager(manager.getId()))
+                .willReturn(List.of(new TravelRef(UUID.randomUUID()), new TravelRef(UUID.randomUUID())));
+        UUID id = manager.getId();
+        UUID caller = admin.getId();
+
+        assertThatThrownBy(() -> service.delete(id, caller)).isInstanceOf(UserConflictException.class)
+                .hasMessageContaining("manage 2 travel(s)").hasMessageContaining("/api/travels/reassign");
+        verify(users, never()).delete(any());
+    }
+
+    @Test
+    void deletingAManagerWithoutTravelsIsFine() {
+        given(users.findById(manager.getId())).willReturn(Optional.of(manager));
+        given(travels.byManager(manager.getId())).willReturn(List.of());
+
+        service.delete(manager.getId(), admin.getId());
+
+        verify(users).delete(manager);
+    }
+
+    @Test
+    void deletingAManagerWhileTravelIsDownChangesNothing() {
+        given(users.findById(manager.getId())).willReturn(Optional.of(manager));
+        given(travels.byManager(manager.getId())).willThrow(new DependencyUnavailableException("travel", null));
+        UUID id = manager.getId();
+        UUID caller = admin.getId();
+
+        assertThatThrownBy(() -> service.delete(id, caller)).isInstanceOf(DependencyUnavailableException.class);
+        verify(users, never()).delete(any());
+    }
+
+    @Test
+    void demotingAManagerWhoHasTravelsIs409() {
+        given(users.findById(manager.getId())).willReturn(Optional.of(manager));
+        given(travels.byManager(manager.getId())).willReturn(List.of(new TravelRef(UUID.randomUUID())));
+        UUID id = manager.getId();
+        UpdateUserRequest request = new UpdateUserRequest("m1@example.com", "Manager One", null, Role.TRAVELER);
+
+        assertThatThrownBy(() -> service.update(id, request)).isInstanceOf(UserConflictException.class)
+                .hasMessageContaining("manage 1 travel(s)");
+        assertThat(manager.getRole()).isEqualTo(Role.TRAVEL_MANAGER);
+    }
+
+    @Test
+    void demotingAManagerWithoutTravelsIsFine() {
+        given(users.findById(manager.getId())).willReturn(Optional.of(manager));
+        given(travels.byManager(manager.getId())).willReturn(List.of());
+
+        service.update(manager.getId(), new UpdateUserRequest("m1@example.com", "Manager One", null, Role.TRAVELER));
+
+        assertThat(manager.getRole()).isEqualTo(Role.TRAVELER);
+    }
+
+    @Test
+    void editingAManagerWhoStaysAManagerDoesNotAskTravel() {
+        given(users.findById(manager.getId())).willReturn(Optional.of(manager));
+
+        service.update(manager.getId(), new UpdateUserRequest("m1@example.com", "Renamed", null, Role.TRAVEL_MANAGER));
+
+        verifyNoInteractions(travels);
+        assertThat(manager.getFullName()).isEqualTo("Renamed");
+    }
+
+    @Test
+    void deletingATravelerDoesNotAskTravel() {
+        given(users.findById(traveler.getId())).willReturn(Optional.of(traveler));
+
+        service.delete(traveler.getId(), admin.getId());
+
+        verifyNoInteractions(travels);
     }
 }

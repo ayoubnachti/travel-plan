@@ -34,6 +34,17 @@ public class TravelController {
         return ResponseEntity.status(HttpStatus.CREATED).body(travelService.create(request));
     }
 
+    /**
+     * Moves all travels of one manager to another (TP-16): the step before deleting
+     * or demoting a manager who still has travels (ADR-015).
+     */
+    @PostMapping("/reassign")
+    public ResponseEntity<TravelDtos.ReassignResponse> reassign(
+            @Valid @RequestBody TravelDtos.ReassignRequest request) {
+
+        return ResponseEntity.ok(travelService.reassign(request));
+    }
+
     @GetMapping
     public ResponseEntity<List<TravelDtos.TravelResponse>> findAll(@RequestParam(required = false) UUID managerId) {
 
