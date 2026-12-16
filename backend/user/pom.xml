@@ -78,6 +78,21 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
 		</dependency>
+		<!-- TP-16: user.deleted through the transactional outbox, published to RabbitMQ (ADR-005, same as travel TP-17) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-rabbitmq</artifactId>
+		</dependency>
+		<!-- TP-16: Micrometer Tracing on OpenTelemetry, W3C traceparent saved with each outbox row, no exporter yet.
+		     Same two as travel (TP-17); TP-32 swaps them for spring-boot-starter-opentelemetry once Tempo exists. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-micrometer-tracing-opentelemetry</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>io.micrometer</groupId>
+			<artifactId>micrometer-tracing-bridge-otel</artifactId>
+		</dependency>
 		<!-- Compile-time only: getters/constructors generated, nothing at runtime (version from the Boot BOM) -->
 		<dependency>
 			<groupId>org.projectlombok</groupId>
@@ -99,6 +114,22 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-oauth2-resource-server-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- TP-16: real PostgreSQL in tests (Flyway, Hibernate validate, the outbox claim). Versions from the Boot BOM. -->
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-postgresql</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-testcontainers</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
