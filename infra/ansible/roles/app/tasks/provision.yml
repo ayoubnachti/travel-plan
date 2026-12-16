@@ -18,13 +18,27 @@
           vault() { docker exec -e VAULT_TOKEN "$V" vault "$@"; }
           psql_admin() { docker exec -i "$P" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"; }
           psql_as() { docker exec -i -e PGPASSWORD "$P" psql -X -h 127.0.0.1 -U "$1" -d "$2" -tAc 'SELECT current_user'; }
+          fail() { echo "FAIL $*"; exit 1; }
+          # Same helper as in the RabbitMQ step (TP-43): one Vault value into VAR, on its own line.
+          get() {
+            local out
+            out=$(vault kv get -field="$3" "$2") || fail "Vault read $2 $3 failed (check VAULT_TOKEN)"
+            [ -n "$out" ] || fail "Vault value $2 $3 is empty"
+            printf -v "$1" '%s' "$out"
+          }
           services=({{ app_services | join(' ') }})
+
+          # Every Vault value first: a bad token stops here, before anything is written to PostgreSQL.
+          declare -A pw
+          for s in "${services[@]}"; do
+            get vault_user "secret/$s/db" username
+            [ "$vault_user" = "${s}_svc" ] || fail "$s: Vault username is not ${s}_svc"
+            get "pw[$s]" "secret/$s/db" password
+          done
 
           for s in "${services[@]}"; do
             role=${s}_svc; db=${s}_db
-            [ "$(vault kv get -field=username "secret/$s/db")" = "$role" ] \
-              || { echo "FAIL $s: Vault username is not $role"; exit 1; }
-            PGPASSWORD=$(vault kv get -field=password "secret/$s/db"); export PGPASSWORD
+            PGPASSWORD=${pw[$s]}; export PGPASSWORD
             owner=$(psql_admin -tAc "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$db'")
             if [ "$owner" = "$role" ] && [ "$(psql_as "$role" "$db" 2>/dev/null)" = "$role" ]; then
               continue
@@ -59,7 +73,7 @@
           n={{ app_services | length }}   # Jinja value: the bash array-length syntax would open a Jinja comment
           for i in "${!services[@]}"; do
             s=${services[$i]}; other=${services[$(( (i + 1) % n ))]}
-            PGPASSWORD=$(vault kv get -field=password "secret/$s/db"); export PGPASSWORD
+            PGPASSWORD=${pw[$s]}; export PGPASSWORD
             [ "$(psql_as "${s}_svc" "${s}_db")" = "${s}_svc" ] || { echo "FAIL $s: cannot open ${s}_db"; exit 1; }
             if out=$(psql_as "${s}_svc" "${other}_db" 2>&1); then echo "FAIL $s: CAN open ${other}_db"; exit 1; fi
             case "$out" in
