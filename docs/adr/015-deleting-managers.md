@@ -1,6 +1,6 @@
 # ADR-015: Deleting managers
 
-- **Status:** Accepted (partly implemented in TP-16 part 1, 2026-12-13: own account and last ADMIN → 409, hard delete in `user`, [docs/users-api.md](../users-api.md). The manager-with-travels check, the reassign endpoint and `user.deleted` come in TP-16 part 2.)
+- **Status:** Accepted. Implemented in TP-16: own account and last ADMIN → 409 (part 1, 2026-12-13); manager with travels → 409, `POST /api/travels/reassign`, and `travel` checks that a manager is a `TRAVEL_MANAGER` (part 2a, 2026-12-15), see [docs/users-api.md](../users-api.md). `user.deleted` comes in TP-16 part 2b. Amended 2026-12-15: bookings are deleted, not cancelled (TP-18).
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -28,7 +28,7 @@ Deleting a traveler is simple: their bookings must be cancelled. Deleting a mana
 **Other users are deleted for real (hard delete).**
 
 - `user` deletes the user and publishes `user.deleted` (ADR-005).
-- `booking` receives the event and cancels that user's bookings.
+- `booking` receives the event and deletes that user's bookings (TP-18 deletes rows, no "cancelled" status).
 
 ## Not adopted
 
@@ -41,4 +41,5 @@ Deleting a traveler is simple: their bookings must be cancelled. Deleting a mana
 - The admin cannot lose travels by accident.
 - Deleting a manager takes two steps when they have travels: reassign, then delete.
 - Deleting a user needs `travel` to be up (for managers) and RabbitMQ to deliver the event (for travelers).
-- A deleted user is gone. Their bookings stay, marked as cancelled.
+- A deleted user is gone, and so are their bookings.
+- A manager's travels are moved with one call, which also raises each travel's version, so an edit built on an older copy gets 409.

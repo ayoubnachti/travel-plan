@@ -127,8 +127,10 @@ the password. Changing the password in Vault later doesn't change the existing a
   Shorter timeouts need a custom `RestTemplate`, which is deprecated for removal (CI refuses the
   warning).
 - **Service-to-service HTTP calls** forward the caller's `Authorization` header, or they get 401.
-  Booking does this for its calls to `travel` and `user` ([booking-api.md](booking-api.md)): it acts
-  with the caller's token and has no service identity of its own.
+  Booking does this for its calls to `travel` and `user` ([booking-api.md](booking-api.md)), `user`
+  for its call to `travel` and `travel` for its call to `user` (manager checks,
+  [users-api.md](users-api.md)): they act with the caller's token and have no service identity of
+  their own.
 - **Changing a password** goes through `PUT /api/users/{id}` (ADMIN, [users-api.md](users-api.md)); it
   revokes that user's refresh tokens. There is no self-service password change in phase 1.
 - **Two refreshes of the same token at once end every session of that user.** The second request
