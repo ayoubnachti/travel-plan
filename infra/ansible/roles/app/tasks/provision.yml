@@ -86,10 +86,20 @@
           vault() { docker exec -e VAULT_TOKEN "$V" vault "$@"; }
           rmq() { docker exec -i "$R" rabbitmqctl -q "$@"; }
           list() { rmq "$@" --no-table-headers; }
+          fail() { echo "FAIL $*"; exit 1; }
+          # get VAR path field: read one Vault value into VAR, stop on a failed read or an empty value
+          # (TP-43). Call it on its own line, never as "$(get ...)": the exit would only end the subshell.
+          get() {
+            local out
+            out=$(vault kv get -field="$3" "$2") || fail "Vault read $2 $3 failed (check VAULT_TOKEN)"
+            [ -n "$out" ] || fail "Vault value $2 $3 is empty"
+            printf -v "$1" '%s' "$out"
+          }
 
           # user password tags configure write read
           ensure_user() {
             local u=$1 pw=$2 tags=$3 c=$4 w=$5 r=$6
+            [ -n "$u" ] && [ -n "$pw" ] || fail "empty user name or password for user '$u'"
             if ! list list_users | cut -f1 | grep -qx "$u"; then
               printf '%s\n' "$pw" | rmq add_user "$u" >/dev/null; echo "CHANGED user $u added"
             elif ! printf '%s\n' "$pw" | rmq authenticate_user "$u" >/dev/null 2>&1; then
@@ -106,13 +116,19 @@
             fi
           }
 
+          # Every Vault value first: a bad token stops here, before anything is written to RabbitMQ.
+          get admin_user secret/infra/rabbitmq username
+          get admin_pw secret/infra/rabbitmq password
+          {% for s in app_rabbitmq_services %}
+          get pw_{{ s }} secret/{{ s }}/rabbitmq password
+          {% endfor %}
+
           list list_vhosts name | grep -qx "$VHOST" \
             || { rmq add_vhost "$VHOST" >/dev/null; echo "CHANGED vhost $VHOST"; }
 
-          ensure_user "$(vault kv get -field=username secret/infra/rabbitmq)" \
-                      "$(vault kv get -field=password secret/infra/rabbitmq)" administrator '.*' '.*' '.*'
+          ensure_user "$admin_user" "$admin_pw" administrator '.*' '.*' '.*'
           {% for s in app_rabbitmq_services %}
-          ensure_user {{ s }}_svc "$(vault kv get -field=password secret/{{ s }}/rabbitmq)" '' \
+          ensure_user {{ s }}_svc "$pw_{{ s }}" '' \
                       '{{ app_rabbitmq_permissions[s][0] }}' '{{ app_rabbitmq_permissions[s][1] }}' '{{ app_rabbitmq_permissions[s][2] }}'
           {% endfor %}
 
