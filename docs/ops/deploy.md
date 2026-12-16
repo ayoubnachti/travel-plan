@@ -275,6 +275,7 @@ No `Server` header, also not from the `web` container's own Caddy (removed by th
 - **The Jenkins agent is root-equivalent on the host.** It has the Docker socket (shared with buy-01). The SSH path keeps the deploy auditable, not isolated.
 - **A collaborator could read the deploy key** by changing the `Jenkinsfile` in a PR (PR builds of origin branches run the PR's `Jenkinsfile`). The key is root on the server, so only people with write access are trusted.
 - **Jenkins can't add a new service.** A new service needs a root-token run from the laptop first (login file, database, RabbitMQ user).
+- **Jenkins can't change RabbitMQ rights either.** When a commit changes `app_rabbitmq_permissions` (TP-17 `travel_svc`, TP-16 `user_svc` and `booking_svc` on `user.events`), the services start with the new code but the old rights: booking can't declare `user.events` and stays unhealthy. Run `site.yml --tags app` with the root token right after the merge (it provisions RabbitMQ before starting the services), then once more to see `changed=0`.
 - **Jenkins and laptop deploys can overlap.** `disableConcurrentBuilds()` only stops two Jenkins builds. Don't deploy by hand while a `main` build is running.
 
 ## Troubleshooting

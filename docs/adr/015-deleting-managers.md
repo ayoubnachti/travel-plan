@@ -1,6 +1,6 @@
 # ADR-015: Deleting managers
 
-- **Status:** Accepted. Implemented in TP-16: own account and last ADMIN → 409 (part 1, 2026-12-13); manager with travels → 409, `POST /api/travels/reassign`, and `travel` checks that a manager is a `TRAVEL_MANAGER` (part 2a, 2026-12-15), see [docs/users-api.md](../users-api.md). `user.deleted` comes in TP-16 part 2b. Amended 2026-12-15: bookings are deleted, not cancelled (TP-18).
+- **Status:** Accepted. Implemented in TP-16: own account and last ADMIN → 409 (part 1, 2026-12-13); manager with travels → 409, `POST /api/travels/reassign`, and `travel` checks that a manager is a `TRAVEL_MANAGER` (part 2a, 2026-12-15), see [docs/users-api.md](../users-api.md). `user.deleted` through user's outbox, booking deletes the user's bookings and frees their places (part 2b, 2026-12-16, [docs/user-events.md](../user-events.md)). Amended 2026-12-15: bookings are deleted, not cancelled (TP-18).
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 

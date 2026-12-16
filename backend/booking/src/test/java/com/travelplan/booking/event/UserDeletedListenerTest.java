@@ -1,0 +1,130 @@
+package com.travelplan.booking.event;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import com.travelplan.booking.booking.BookingRepository;
+import com.travelplan.booking.booking.TravelSeats;
+import com.travelplan.booking.booking.TravelSeatsRepository;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.amqp.core.Message;
+import org.springframework.amqp.core.MessageProperties;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
+/** What the consumer does with a new, a repeated and a broken message. */
+class UserDeletedListenerTest {
+
+    private static final UUID EVENT = UUID.randomUUID();
+    private static final UUID USER = UUID.randomUUID();
+    private static final UUID TRAVEL_A = UUID.randomUUID();
+    private static final UUID TRAVEL_B = UUID.randomUUID();
+
+    private final ProcessedEventRepository processedEvents = mock(ProcessedEventRepository.class);
+    private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
+    private final BookingRepository bookings = mock(BookingRepository.class);
+    private final UserDeletedListener listener = new UserDeletedListener(JsonMapper.builder().build(), processedEvents,
+            seats, bookings);
+
+    @Test
+    void newEventDeletesEachBookingUnderItsSeatsLockAndGivesThePlaceBack() {
+        TravelSeats rowA = seatsWithBooked(TRAVEL_A, 3);
+        TravelSeats rowB = seatsWithBooked(TRAVEL_B, 1);
+        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of(TRAVEL_A, TRAVEL_B));
+        given(seats.findByIdForUpdate(TRAVEL_A)).willReturn(Optional.of(rowA));
+        given(seats.findByIdForUpdate(TRAVEL_B)).willReturn(Optional.of(rowB));
+        given(bookings.deleteOfUserNow(TRAVEL_A, USER)).willReturn(1);
+        given(bookings.deleteOfUserNow(TRAVEL_B, USER)).willReturn(1);
+
+        listener.onUserDeleted(message("""
+                {"eventId":"%s","userId":"%s","occurredAt":"2026-12-16T13:00:00Z"}""".formatted(EVENT, USER)));
+
+        InOrder order = inOrder(seats, bookings);
+        order.verify(seats).findByIdForUpdate(TRAVEL_A);
+        order.verify(bookings).deleteOfUserNow(TRAVEL_A, USER);
+        order.verify(seats).findByIdForUpdate(TRAVEL_B);
+        order.verify(bookings).deleteOfUserNow(TRAVEL_B, USER);
+        assertThat(rowA.getBooked()).isEqualTo(2);
+        assertThat(rowB.getBooked()).isZero();
+    }
+
+    @Test
+    void travelDeletedMeanwhileIsSkipped() {
+        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of(TRAVEL_A));
+        given(seats.findByIdForUpdate(TRAVEL_A)).willReturn(Optional.empty());
+
+        listener.onUserDeleted(message(body()));
+
+        verify(bookings, never()).deleteOfUserNow(any(), any());
+    }
+
+    @Test
+    void bookingAlreadyRemovedGivesNoPlaceBack() {
+        TravelSeats rowA = seatsWithBooked(TRAVEL_A, 2);
+        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of(TRAVEL_A));
+        given(seats.findByIdForUpdate(TRAVEL_A)).willReturn(Optional.of(rowA));
+        given(bookings.deleteOfUserNow(TRAVEL_A, USER)).willReturn(0);
+
+        listener.onUserDeleted(message(body()));
+
+        assertThat(rowA.getBooked()).isEqualTo(2);
+    }
+
+    @Test
+    void sameEventAgainDoesNothing() {
+        given(processedEvents.insertIfNew(EVENT)).willReturn(0);
+
+        listener.onUserDeleted(message(body()));
+
+        verify(bookings, never()).findTravelIdsOfUser(any());
+        verify(seats, never()).findByIdForUpdate(any());
+    }
+
+    @Test
+    void brokenJsonIsRejected() {
+        Message broken = message("{not json");
+
+        assertThatThrownBy(() -> listener.onUserDeleted(broken)).isInstanceOf(JacksonException.class);
+        verify(processedEvents, never()).insertIfNew(any());
+    }
+
+    @Test
+    void missingUserIdIsRejected() {
+        Message noUser = message("""
+                {"eventId":"%s"}""".formatted(EVENT));
+
+        assertThatThrownBy(() -> listener.onUserDeleted(noUser)).isInstanceOf(IllegalArgumentException.class);
+        verify(processedEvents, never()).insertIfNew(any());
+    }
+
+    private static String body() {
+        return """
+                {"eventId":"%s","userId":"%s"}""".formatted(EVENT, USER);
+    }
+
+    private static TravelSeats seatsWithBooked(UUID travelId, int booked) {
+        TravelSeats row = new TravelSeats(travelId);
+        for (int i = 0; i < booked; i++) {
+            row.tryBook(Integer.MAX_VALUE);
+        }
+        return row;
+    }
+
+    private static Message message(String body) {
+        return new Message(body.getBytes(StandardCharsets.UTF_8), new MessageProperties());
+    }
+}

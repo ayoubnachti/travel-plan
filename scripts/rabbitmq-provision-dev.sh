@@ -3,7 +3,7 @@
 # - vhost "travel-plan"
 # - one user per service that uses messaging (<service>_svc), password from dev Vault
 #   (secret/<service>/rabbitmq). No tags: they cannot log in to the management UI.
-#   Rights per service: see service_rights below (TP-18 narrowed booking; TP-17 narrows travel).
+#   Rights per service: see service_rights below (TP-18 booking, TP-17 travel, TP-16 user).
 # - "admin" (management UI) with the password from .env
 # - the default "guest" user deleted
 # - proof: each service user can log in, has no tags and no rights outside the vhost
@@ -29,14 +29,18 @@ list() { rmq "$@" --no-table-headers | tr -d '\r'; }
 
 # RabbitMQ rights of a service user on the vhost: configure, write, read (regexes).
 # Keep in step with app_rabbitmq_permissions in infra/ansible/roles/app/defaults/main.yml.
+# user (TP-16): declares user.events (same arguments as booking) and publishes to it; reads nothing.
 # travel (TP-17): declares travel.events (same arguments as booking) and publishes to it; reads nothing.
-# booking (TP-18): declares travel.events (same arguments as travel) and its own booking.* queues and
-# dead-letter exchange; binds its queue to travel.events (needs write on the queue, read on the exchange).
+# booking (TP-18, TP-16): declares travel.events and user.events (same arguments as their owners) and its
+# own booking.* queues and dead-letter exchange; binds its queues to both exchanges (needs write on the
+# queue, read on the exchange).
 service_rights() {
   case "$1" in
+    user)    printf '%s\n' '^user\.events$' '^user\.events$' '^$' ;;
     travel)  printf '%s\n' '^travel\.events$' '^travel\.events$' '^$' ;;
-    booking) printf '%s\n' '^(travel\.events|booking\..*)$' '^booking\..*$' '^(travel\.events|booking\..*)$' ;;
-    *) printf '%s\n' '.*' '.*' '.*' ;;
+    booking) printf '%s\n' '^(travel\.events|user\.events|booking\..*)$' '^booking\..*$' \
+               '^(travel\.events|user\.events|booking\..*)$' ;;
+    *) die "no RabbitMQ rights defined for service '$1'" ;;
   esac
 }
 
