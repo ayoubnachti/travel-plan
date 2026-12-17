@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 
 import { Booking } from '../../core/bookings/booking.models';
@@ -11,6 +11,7 @@ import { UsersService } from '../../core/users/users.service';
 import { TravelersPage } from './travelers-page';
 
 describe('TravelersPage', () => {
+  let fixture: ComponentFixture<TravelersPage>;
   let travelsResponse$: Subject<Travel[]>;
   let travelersResponse$: Subject<UserPage>;
   let bookingsResponse$: Subject<Booking[]>;
@@ -75,7 +76,9 @@ describe('TravelersPage', () => {
   });
 
   function createPage(): TravelersPage {
-    return TestBed.createComponent(TravelersPage).componentInstance;
+    fixture = TestBed.createComponent(TravelersPage);
+    fixture.detectChanges();
+    return fixture.componentInstance;
   }
 
   it('should load travels and select the first travel', () => {
@@ -197,5 +200,108 @@ describe('TravelersPage', () => {
     ]);
 
     expect(page.bookings()[0].travelId).toBe('travel-2');
+  });
+
+  it('should show an empty travels state', () => {
+    const page = createPage();
+
+    travelsResponse$.next([]);
+
+    expect(page.travels()).toEqual([]);
+    expect(page.selectedTravelId()).toBe('');
+  });
+
+  it('should display travel loading failure', () => {
+    const page = createPage();
+
+    travelsResponse$.error(
+      new HttpErrorResponse({
+        status: 503,
+        error: { detail: 'Travel service unavailable.' },
+      }),
+    );
+
+    expect(page.travelsError()).toBe('Travel service unavailable.');
+  });
+
+  it('should display traveler loading failure', () => {
+    const page = createPage();
+
+    travelersResponse$.error(
+      new HttpErrorResponse({
+        status: 503,
+        error: { detail: 'User service unavailable.' },
+      }),
+    );
+
+    expect(page.travelersError()).toBe('User service unavailable.');
+  });
+
+  it('should display booking loading failure', () => {
+    const page = createPage();
+    travelsResponse$.next([travel]);
+
+    bookingsResponse$.error(
+      new HttpErrorResponse({
+        status: 503,
+        error: { detail: 'Booking service unavailable.' },
+      }),
+    );
+
+    expect(page.bookingsError()).toBe('Booking service unavailable.');
+  });
+
+  it('should display invalid traveler role conflict', () => {
+    const page = createPage();
+    travelsResponse$.next([travel]);
+    page.selectedTravelerId.set('admin-1');
+
+    page.addTraveler();
+    addResponse$.error(
+      new HttpErrorResponse({
+        status: 409,
+        error: { detail: 'The user role is not TRAVELER.' },
+      }),
+    );
+
+    expect(page.actionError()).toContain('not a TRAVELER');
+  });
+
+  it('should display a network error when adding a traveler', () => {
+    const page = createPage();
+    travelsResponse$.next([travel]);
+    page.selectedTravelerId.set('traveler-1');
+
+    page.addTraveler();
+    addResponse$.error(
+      new HttpErrorResponse({
+        status: 0,
+        error: null,
+      }),
+    );
+
+    expect(page.actionError()).toBe('Unable to connect to the server. Please try again.');
+  });
+
+  it('should display removal failure', () => {
+    const page = createPage();
+    travelsResponse$.next([travel]);
+    const booking: Booking = {
+      id: 'booking-1',
+      travelId: 'travel-1',
+      userId: 'traveler-1',
+      createdAt: '',
+    };
+    page.deletingBooking.set(booking);
+
+    page.removeTraveler();
+    removeResponse$.error(
+      new HttpErrorResponse({
+        status: 503,
+        error: { detail: 'Booking service unavailable.' },
+      }),
+    );
+
+    expect(page.actionError()).toBe('Booking service unavailable.');
   });
 });
