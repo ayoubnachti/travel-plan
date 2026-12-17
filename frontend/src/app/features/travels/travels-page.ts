@@ -1,0 +1,343 @@
+import { CommonModule } from '@angular/common';
+import { Component, inject, signal } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+
+import { problemMessage } from '../../core/http/problem-message';
+import { CreateTravelRequest, Travel, UpdateTravelRequest } from '../../core/travels/travel.models';
+import { TravelsService } from '../../core/travels/travels.service';
+import { User } from '../../core/users/user.models';
+import { UsersService } from '../../core/users/users.service';
+
+@Component({
+  selector: 'app-travels-page',
+  imports: [CommonModule, ReactiveFormsModule],
+  styleUrl: './travels-page.scss',
+  templateUrl: './travels-page.html',
+})
+export class TravelsPage {
+  private readonly travelsService = inject(TravelsService);
+  private readonly usersService = inject(UsersService);
+  private readonly formBuilder = inject(FormBuilder);
+
+  readonly travels = signal<Travel[]>([]);
+  readonly managers = signal<User[]>([]);
+  readonly loading = signal(false);
+  readonly managersLoading = signal(false);
+  readonly errorMessage = signal('');
+  readonly managersErrorMessage = signal('');
+
+  readonly selectedTravel = signal<Travel | null>(null);
+
+  readonly showCreateForm = signal(false);
+  readonly creating = signal(false);
+  readonly createErrorMessage = signal('');
+
+  readonly editingTravel = signal<Travel | null>(null);
+  readonly updating = signal(false);
+  readonly updateErrorMessage = signal('');
+
+  readonly deletingTravel = signal<Travel | null>(null);
+  readonly deleting = signal(false);
+  readonly deleteErrorMessage = signal('');
+  readonly namedSections: {
+    key: 'activities' | 'accommodations' | 'transports';
+    label: string;
+  }[] = [
+    { key: 'activities', label: 'Activities' },
+    { key: 'accommodations', label: 'Accommodations' },
+    { key: 'transports', label: 'Transports' },
+  ];
+
+  readonly createForm = this.formBuilder.nonNullable.group({
+    title: ['', [Validators.required, Validators.maxLength(255)]],
+    description: [''],
+    startDate: ['', [Validators.required]],
+    endDate: ['', [Validators.required]],
+    capacity: [1, [Validators.required, Validators.min(1)]],
+    managerId: ['', [Validators.required]],
+    destinations: this.formBuilder.nonNullable.array([this.destinationGroup()]),
+    activities: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
+    accommodations: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
+    transports: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
+  });
+
+  readonly editForm = this.formBuilder.nonNullable.group({
+    title: ['', [Validators.required, Validators.maxLength(255)]],
+    description: [''],
+    startDate: ['', [Validators.required]],
+    endDate: ['', [Validators.required]],
+    capacity: [1, [Validators.required, Validators.min(1)]],
+    managerId: ['', [Validators.required]],
+    destinations: this.formBuilder.nonNullable.array([this.destinationGroup()]),
+    activities: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
+    accommodations: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
+    transports: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
+  });
+
+  constructor() {
+    this.load();
+    this.loadManagers();
+  }
+
+  load(): void {
+    this.loading.set(true);
+    this.errorMessage.set('');
+
+    this.travelsService.listAll().subscribe({
+      next: (travels) => {
+        this.travels.set(travels);
+        this.loading.set(false);
+      },
+      error: (error: unknown) => {
+        this.errorMessage.set(problemMessage(error, 'Unable to load travels.'));
+        this.loading.set(false);
+      },
+    });
+  }
+
+  loadManagers(): void {
+    this.managersLoading.set(true);
+    this.managersErrorMessage.set('');
+
+    this.usersService.list({ role: 'TRAVEL_MANAGER', page: 0, size: 100 }).subscribe({
+      next: (page) => {
+        this.managers.set(page.content);
+        this.managersLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.managersErrorMessage.set(problemMessage(error, 'Unable to load travel managers.'));
+        this.managersLoading.set(false);
+      },
+    });
+  }
+
+  select(travel: Travel): void {
+    this.selectedTravel.set(travel);
+  }
+
+  openCreate(): void {
+    this.createErrorMessage.set('');
+    this.createForm.reset({
+      title: '',
+      description: '',
+      startDate: '',
+      endDate: '',
+      capacity: 1,
+      managerId: '',
+    });
+    this.resetCreateChildren();
+    this.showCreateForm.set(true);
+  }
+
+  closeCreate(): void {
+    if (!this.creating()) {
+      this.showCreateForm.set(false);
+      this.createErrorMessage.set('');
+    }
+  }
+
+  create(): void {
+    if (this.createForm.invalid || this.creating()) {
+      this.createForm.markAllAsTouched();
+      return;
+    }
+
+    const values = this.createForm.getRawValue();
+    if (values.endDate < values.startDate) {
+      this.createErrorMessage.set('End date must be on or after start date.');
+      return;
+    }
+
+    this.creating.set(true);
+    this.createErrorMessage.set('');
+    const request: CreateTravelRequest = {
+      title: values.title,
+      description: values.description || null,
+      startDate: values.startDate,
+      endDate: values.endDate,
+      capacity: values.capacity,
+      managerId: values.managerId,
+      destinations: values.destinations,
+      activities: values.activities,
+      accommodations: values.accommodations,
+      transports: values.transports,
+    };
+
+    this.travelsService.create(request).subscribe({
+      next: () => {
+        this.creating.set(false);
+        this.showCreateForm.set(false);
+        this.load();
+      },
+      error: (error: unknown) => {
+        this.createErrorMessage.set(problemMessage(error, 'Unable to create travel.'));
+        this.creating.set(false);
+      },
+    });
+  }
+
+  openEdit(travel: Travel): void {
+    this.updateErrorMessage.set('');
+    this.editForm.reset({
+      title: travel.title,
+      description: travel.description ?? '',
+      startDate: travel.startDate,
+      endDate: travel.endDate,
+      capacity: travel.capacity,
+      managerId: travel.managerId,
+    });
+    this.editForm.controls.destinations.clear();
+    travel.destinations.forEach((item) =>
+      this.editForm.controls.destinations.push(this.destinationGroup(item.name)),
+    );
+    this.editForm.controls.activities.clear();
+    travel.activities.forEach((item) =>
+      this.editForm.controls.activities.push(this.namedTypeGroup(item.type, item.name)),
+    );
+    this.editForm.controls.accommodations.clear();
+    travel.accommodations.forEach((item) =>
+      this.editForm.controls.accommodations.push(this.namedTypeGroup(item.type, item.name)),
+    );
+    this.editForm.controls.transports.clear();
+    travel.transports.forEach((item) =>
+      this.editForm.controls.transports.push(this.namedTypeGroup(item.type, item.name)),
+    );
+    if (this.editForm.controls.destinations.length === 0) {
+      this.editForm.controls.destinations.push(this.destinationGroup());
+    }
+    this.editingTravel.set(travel);
+  }
+
+  closeEdit(): void {
+    if (!this.updating()) {
+      this.editingTravel.set(null);
+      this.updateErrorMessage.set('');
+    }
+  }
+
+  update(): void {
+    const travel = this.editingTravel();
+    if (!travel || this.editForm.invalid || this.updating()) {
+      this.editForm.markAllAsTouched();
+      return;
+    }
+
+    const values = this.editForm.getRawValue();
+    if (values.endDate < values.startDate) {
+      this.updateErrorMessage.set('End date must be on or after start date.');
+      return;
+    }
+
+    this.updating.set(true);
+    this.updateErrorMessage.set('');
+    const request: UpdateTravelRequest = {
+      title: values.title,
+      description: values.description || null,
+      startDate: values.startDate,
+      endDate: values.endDate,
+      capacity: values.capacity,
+      managerId: values.managerId,
+      version: travel.version,
+      destinations: values.destinations,
+      activities: values.activities,
+      accommodations: values.accommodations,
+      transports: values.transports,
+    };
+
+    this.travelsService.update(travel.id, request).subscribe({
+      next: (updated) => {
+        this.updating.set(false);
+        this.editingTravel.set(null);
+        this.selectedTravel.set(updated);
+        this.load();
+      },
+      error: (error: unknown) => {
+        this.updateErrorMessage.set(problemMessage(error, 'Unable to update travel.'));
+        this.updating.set(false);
+      },
+    });
+  }
+
+  openDelete(travel: Travel): void {
+    this.deleteErrorMessage.set('');
+    this.deletingTravel.set(travel);
+  }
+
+  closeDelete(): void {
+    if (!this.deleting()) {
+      this.deletingTravel.set(null);
+      this.deleteErrorMessage.set('');
+    }
+  }
+
+  delete(): void {
+    const travel = this.deletingTravel();
+    if (!travel || this.deleting()) {
+      return;
+    }
+
+    this.deleting.set(true);
+    this.deleteErrorMessage.set('');
+    this.travelsService.delete(travel.id).subscribe({
+      next: () => {
+        this.deleting.set(false);
+        this.deletingTravel.set(null);
+        if (this.selectedTravel()?.id === travel.id) {
+          this.selectedTravel.set(null);
+        }
+        this.load();
+      },
+      error: (error: unknown) => {
+        this.deleteErrorMessage.set(problemMessage(error, 'Unable to delete travel.'));
+        this.deleting.set(false);
+      },
+    });
+  }
+
+  addDestination(kind: 'create' | 'edit'): void {
+    this.form(kind).controls.destinations.push(this.destinationGroup());
+  }
+
+  removeDestination(kind: 'create' | 'edit', index: number): void {
+    if (this.form(kind).controls.destinations.length > 1) {
+      this.form(kind).controls.destinations.removeAt(index);
+    }
+  }
+
+  addNamed(kind: 'create' | 'edit', list: 'activities' | 'accommodations' | 'transports'): void {
+    this.form(kind).controls[list].push(this.namedTypeGroup());
+  }
+
+  removeNamed(
+    kind: 'create' | 'edit',
+    list: 'activities' | 'accommodations' | 'transports',
+    index: number,
+  ): void {
+    this.form(kind).controls[list].removeAt(index);
+  }
+
+  private form(kind: 'create' | 'edit') {
+    return kind === 'create' ? this.createForm : this.editForm;
+  }
+
+  private destinationGroup(name = '') {
+    return this.formBuilder.nonNullable.group({
+      name: [name, [Validators.required, Validators.maxLength(255)]],
+    });
+  }
+
+  private namedTypeGroup(type = '', name = '') {
+    return this.formBuilder.nonNullable.group({
+      type: [type, [Validators.required, Validators.maxLength(100)]],
+      name: [name, [Validators.required, Validators.maxLength(255)]],
+    });
+  }
+
+  private resetCreateChildren(): void {
+    this.createForm.controls.destinations.clear();
+    this.createForm.controls.destinations.push(this.destinationGroup());
+    this.createForm.controls.activities.clear();
+    this.createForm.controls.accommodations.clear();
+    this.createForm.controls.transports.clear();
+  }
+}
