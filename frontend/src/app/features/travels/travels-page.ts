@@ -195,18 +195,7 @@ export class TravelsPage {
     travel.destinations.forEach((item) =>
       this.editForm.controls.destinations.push(this.destinationGroup(item.name)),
     );
-    this.editForm.controls.activities.clear();
-    travel.activities.forEach((item) =>
-      this.editForm.controls.activities.push(this.namedTypeGroup(item.type, item.name)),
-    );
-    this.editForm.controls.accommodations.clear();
-    travel.accommodations.forEach((item) =>
-      this.editForm.controls.accommodations.push(this.namedTypeGroup(item.type, item.name)),
-    );
-    this.editForm.controls.transports.clear();
-    travel.transports.forEach((item) =>
-      this.editForm.controls.transports.push(this.namedTypeGroup(item.type, item.name)),
-    );
+    this.populateEditNamedChildren(travel);
     if (this.editForm.controls.destinations.length === 0) {
       this.editForm.controls.destinations.push(this.destinationGroup());
     }
@@ -337,8 +326,23 @@ export class TravelsPage {
   private resetCreateChildren(): void {
     this.createForm.controls.destinations.clear();
     this.createForm.controls.destinations.push(this.destinationGroup());
-    this.createForm.controls.activities.clear();
-    this.createForm.controls.accommodations.clear();
-    this.createForm.controls.transports.clear();
+    for (const section of this.namedSections) {
+      this.createForm.controls[section.key].clear();
+    }
+  }
+
+  private populateEditNamedChildren(travel: Travel): void {
+    for (const section of this.namedSections) {
+      const source =
+        section.key === 'activities'
+          ? travel.activities
+          : section.key === 'accommodations'
+            ? travel.accommodations
+            : travel.transports;
+      this.editForm.controls[section.key].clear();
+      source.forEach((item) =>
+        this.editForm.controls[section.key].push(this.namedTypeGroup(item.type, item.name)),
+      );
+    }
   }
 }
