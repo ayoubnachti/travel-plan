@@ -6,6 +6,7 @@ import { forkJoin } from 'rxjs';
 
 import { Booking } from '../../core/bookings/booking.models';
 import { BookingsService } from '../../core/bookings/bookings.service';
+import { problemMessage } from '../../core/http/problem-message';
 import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { User } from '../../core/users/user.models';
@@ -87,7 +88,7 @@ export class TravelersPage {
         }
       },
       error: (error: unknown) => {
-        this.travelsError.set(this.getApiErrorMessage(error, 'Unable to load travels.'));
+        this.travelsError.set(problemMessage(error, 'Unable to load travels.'));
         this.loadingTravels.set(false);
       },
     });
@@ -115,13 +116,13 @@ export class TravelersPage {
             this.loadingTravelers.set(false);
           },
           error: (error: unknown) => {
-            this.travelersError.set(this.getApiErrorMessage(error, 'Unable to load travelers.'));
+            this.travelersError.set(problemMessage(error, 'Unable to load travelers.'));
             this.loadingTravelers.set(false);
           },
         });
       },
       error: (error: unknown) => {
-        this.travelersError.set(this.getApiErrorMessage(error, 'Unable to load travelers.'));
+        this.travelersError.set(problemMessage(error, 'Unable to load travelers.'));
         this.loadingTravelers.set(false);
       },
     });
@@ -156,9 +157,7 @@ export class TravelersPage {
         if (sequence !== this.bookingRequestSequence || travelId !== this.selectedTravelId()) {
           return;
         }
-        this.bookingsError.set(
-          this.getApiErrorMessage(error, 'Unable to load travelers for this travel.'),
-        );
+        this.bookingsError.set(problemMessage(error, 'Unable to load travelers for this travel.'));
         this.loadingBookings.set(false);
       },
     });
@@ -223,7 +222,7 @@ export class TravelersPage {
         this.removing.set(false);
       },
       error: (error: unknown) => {
-        this.actionError.set(this.getApiErrorMessage(error, 'Unable to remove traveler.'));
+        this.actionError.set(problemMessage(error, 'Unable to remove traveler.'));
         this.removing.set(false);
       },
     });
@@ -257,21 +256,5 @@ export class TravelersPage {
     }
 
     return 'Unable to add traveler. Please try again.';
-  }
-
-  private getApiErrorMessage(error: unknown, fallback: string): string {
-    if (error instanceof HttpErrorResponse) {
-      if (error.status === 0) {
-        return 'Unable to connect to the server. Please try again.';
-      }
-      const detail = error.error?.detail;
-      if (typeof detail === 'string' && detail.trim()) {
-        return detail;
-      }
-      if (error.status === 503) {
-        return 'A required service is temporarily unavailable. Please try again.';
-      }
-    }
-    return fallback;
   }
 }

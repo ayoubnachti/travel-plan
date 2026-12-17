@@ -4,6 +4,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import { AuthService } from '../../../core/auth/auth.service';
+import { problemMessage } from '../../../core/http/problem-message';
 
 @Component({
   selector: 'app-login',
@@ -48,22 +49,10 @@ export class Login {
   }
 
   private getErrorMessage(error: unknown): string {
-    if (error instanceof HttpErrorResponse) {
-      if (error.status === 401) {
-        return 'Invalid username or password.';
-      }
-
-      if (error.status === 0) {
-        return 'Unable to connect to the server. Please try again.';
-      }
-
-      const detail = error.error?.detail;
-
-      if (typeof detail === 'string' && detail.trim()) {
-        return detail;
-      }
+    if (error instanceof HttpErrorResponse && error.status === 401) {
+      return 'Invalid username or password.';
     }
 
-    return 'Login failed. Please try again.';
+    return problemMessage(error, 'Login failed. Please try again.');
   }
 }

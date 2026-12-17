@@ -97,6 +97,47 @@ describe('Login', () => {
     expect(fixture.componentInstance.loading()).toBe(false);
   });
 
+  function submitAndFail(error: unknown): HTMLElement {
+    const fixture = TestBed.createComponent(Login);
+    fixture.detectChanges();
+
+    fixture.componentInstance.loginForm.setValue({ username: 'admin', password: 'secret' });
+    fixture.componentInstance.submit();
+    loginResponse$.error(error);
+    fixture.detectChanges();
+
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  it('should show the API detail when login fails with a ProblemDetail', () => {
+    const compiled = submitAndFail(
+      new HttpErrorResponse({
+        status: 503,
+        error: { detail: 'The user service is not available right now.' },
+      }),
+    );
+
+    expect(compiled.querySelector('.alert-danger')?.textContent?.trim()).toBe(
+      'The user service is not available right now.',
+    );
+  });
+
+  it('should show a connection message when the server cannot be reached', () => {
+    const compiled = submitAndFail(new HttpErrorResponse({ status: 0, error: null }));
+
+    expect(compiled.querySelector('.alert-danger')?.textContent).toContain(
+      'Unable to connect to the server.',
+    );
+  });
+
+  it('should show the login fallback when the error has no detail', () => {
+    const compiled = submitAndFail(new HttpErrorResponse({ status: 500 }));
+
+    expect(compiled.querySelector('.alert-danger')?.textContent?.trim()).toBe(
+      'Login failed. Please try again.',
+    );
+  });
+
   it('should clear loading after successful login', () => {
     const fixture = TestBed.createComponent(Login);
     fixture.detectChanges();

@@ -474,6 +474,57 @@ describe('UsersPage', () => {
     expect(fixture.nativeElement.textContent).toContain('This manager still has assigned travels.');
   });
 
+  it('should show the update fallback, not a username message, on 409 without detail', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openEditForm(users[0]);
+    component.updateUser();
+
+    updateResponse$.error(new HttpErrorResponse({ status: 409, error: null }));
+    fixture.detectChanges();
+
+    expect(component.updateErrorMessage()).toBe('Unable to update user. Please try again.');
+    expect(fixture.nativeElement.textContent).not.toContain('already in use');
+  });
+
+  it('should apply the shared password rules to the edit form', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const password = fixture.componentInstance.editUserForm.controls.password;
+
+    password.setValue('');
+    expect(password.valid).toBe(true);
+
+    password.setValue('short');
+    expect(password.hasError('minlength')).toBe(true);
+
+    password.setValue('é'.repeat(37));
+    expect(password.hasError('maxUtf8Bytes')).toBe(true);
+  });
+
+  it('should show the delete fallback when the error has no detail', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+    listResponse$.next(userPage);
+
+    const component = fixture.componentInstance;
+    const traveler = users.find((user) => user.role === 'TRAVELER') ?? users[0];
+    component.openDeleteConfirmation(traveler);
+    component.deleteUser();
+
+    deleteResponse$.error(new HttpErrorResponse({ status: 500 }));
+    fixture.detectChanges();
+
+    expect(component.deleteErrorMessage()).toBe('Unable to delete user. Please try again.');
+    expect(component.deleting()).toBe(false);
+    expect(fixture.nativeElement.querySelector('.alert-danger')?.textContent).toContain(
+      'Unable to delete user.',
+    );
+  });
+
   it('should not call the delete API before confirmation', () => {
     const fixture = TestBed.createComponent(UsersPage);
     fixture.detectChanges();

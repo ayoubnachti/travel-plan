@@ -3,9 +3,11 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 
+import { problemMessage } from '../../core/http/problem-message';
 import { CreateUserRequest, UpdateUserRequest, User, UserRole } from '../../core/users/user.models';
 import { UsersService } from '../../core/users/users.service';
 import { TravelsService } from '../../core/travels/travels.service';
+import { passwordValidators } from './password.validators';
 
 @Component({
   selector: 'app-users-page',
@@ -51,15 +53,7 @@ export class UsersPage {
     username: [{ value: '', disabled: true }],
     email: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
     fullName: ['', [Validators.required, Validators.maxLength(100)]],
-    password: [
-      '',
-      [
-        Validators.minLength(12),
-        Validators.maxLength(72),
-        (control: { value: string }) =>
-          new TextEncoder().encode(control.value).length > 72 ? { maxUtf8Bytes: true } : null,
-      ],
-    ],
+    password: ['', passwordValidators],
     role: ['TRAVELER' as UserRole, [Validators.required]],
   });
 
@@ -67,16 +61,7 @@ export class UsersPage {
     username: ['', [Validators.required, Validators.pattern(/^[A-Za-z0-9._-]{3,50}$/)]],
     email: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
     fullName: ['', [Validators.required, Validators.maxLength(100)]],
-    password: [
-      '',
-      [
-        Validators.required,
-        Validators.minLength(12),
-        Validators.maxLength(72),
-        (control: { value: string }) =>
-          new TextEncoder().encode(control.value).length > 72 ? { maxUtf8Bytes: true } : null,
-      ],
-    ],
+    password: ['', [Validators.required, ...passwordValidators]],
     role: ['TRAVELER' as UserRole, [Validators.required]],
   });
 
@@ -168,7 +153,9 @@ export class UsersPage {
         this.loadUsers();
       },
       error: (error: unknown) => {
-        this.createErrorMessage.set(this.getCreateErrorMessage(error));
+        this.createErrorMessage.set(
+          problemMessage(error, 'Unable to create user. Please try again.'),
+        );
         this.creating.set(false);
       },
       complete: () => {
@@ -231,7 +218,7 @@ export class UsersPage {
       },
       error: (error: unknown) => {
         this.updateErrorMessage.set(
-          this.getCreateErrorMessage(error).replace('create user', 'update user'),
+          problemMessage(error, 'Unable to update user. Please try again.'),
         );
         this.updating.set(false);
       },
@@ -239,30 +226,6 @@ export class UsersPage {
         this.updating.set(false);
       },
     });
-  }
-
-  private getCreateErrorMessage(error: unknown): string {
-    if (error instanceof HttpErrorResponse) {
-      if (error.status === 0) {
-        return 'Unable to connect to the server. Please try again.';
-      }
-
-      const detail = error.error?.detail;
-
-      if (typeof detail === 'string' && detail.trim()) {
-        return detail;
-      }
-
-      if (error.status === 409) {
-        return 'Username or email is already in use.';
-      }
-
-      if (error.status === 503) {
-        return 'User service is temporarily unavailable. Please try again.';
-      }
-    }
-
-    return 'Unable to create user. Please try again.';
   }
 
   onRoleChange(role: UserRole | ''): void {
@@ -283,10 +246,6 @@ export class UsersPage {
       this.page.update((current) => current + 1);
       this.loadUsers();
     }
-  }
-
-  trackById(_index: number, user: User): string {
-    return user.id;
   }
 
   openDeleteConfirmation(user: User): void {
@@ -438,26 +397,6 @@ export class UsersPage {
   }
 
   private getDeleteErrorMessage(error: unknown): string {
-    if (error instanceof HttpErrorResponse) {
-      if (error.status === 0) {
-        return 'Unable to connect to the server. Please try again.';
-      }
-
-      const detail = error.error?.detail;
-
-      if (typeof detail === 'string' && detail.trim()) {
-        return detail;
-      }
-
-      if (error.status === 409) {
-        return 'This user cannot be deleted because of existing restrictions.';
-      }
-
-      if (error.status === 503) {
-        return 'A service is temporarily unavailable. Please try again.';
-      }
-    }
-
-    return 'Unable to delete user. Please try again.';
+    return problemMessage(error, 'Unable to delete user. Please try again.');
   }
 }
