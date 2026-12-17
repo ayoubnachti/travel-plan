@@ -8,6 +8,14 @@ import { TravelsService } from '../../core/travels/travels.service';
 import { User } from '../../core/users/user.models';
 import { UsersService } from '../../core/users/users.service';
 
+type TravelFormKind = 'create' | 'edit';
+type TravelNamedList = 'activities' | 'accommodations' | 'transports';
+
+interface TravelNamedSection {
+  key: TravelNamedList;
+  label: string;
+}
+
 @Component({
   selector: 'app-travels-page',
   imports: [CommonModule, ReactiveFormsModule],
@@ -39,10 +47,7 @@ export class TravelsPage {
   readonly deletingTravel = signal<Travel | null>(null);
   readonly deleting = signal(false);
   readonly deleteErrorMessage = signal('');
-  readonly namedSections: {
-    key: 'activities' | 'accommodations' | 'transports';
-    label: string;
-  }[] = [
+  readonly namedSections: TravelNamedSection[] = [
     { key: 'activities', label: 'Activities' },
     { key: 'accommodations', label: 'Accommodations' },
     { key: 'transports', label: 'Transports' },
@@ -294,29 +299,25 @@ export class TravelsPage {
     });
   }
 
-  addDestination(kind: 'create' | 'edit'): void {
+  addDestination(kind: TravelFormKind): void {
     this.form(kind).controls.destinations.push(this.destinationGroup());
   }
 
-  removeDestination(kind: 'create' | 'edit', index: number): void {
+  removeDestination(kind: TravelFormKind, index: number): void {
     if (this.form(kind).controls.destinations.length > 1) {
       this.form(kind).controls.destinations.removeAt(index);
     }
   }
 
-  addNamed(kind: 'create' | 'edit', list: 'activities' | 'accommodations' | 'transports'): void {
+  addNamed(kind: TravelFormKind, list: TravelNamedList): void {
     this.form(kind).controls[list].push(this.namedTypeGroup());
   }
 
-  removeNamed(
-    kind: 'create' | 'edit',
-    list: 'activities' | 'accommodations' | 'transports',
-    index: number,
-  ): void {
+  removeNamed(kind: TravelFormKind, list: TravelNamedList, index: number): void {
     this.form(kind).controls[list].removeAt(index);
   }
 
-  private form(kind: 'create' | 'edit') {
+  private form(kind: TravelFormKind) {
     return kind === 'create' ? this.createForm : this.editForm;
   }
 
