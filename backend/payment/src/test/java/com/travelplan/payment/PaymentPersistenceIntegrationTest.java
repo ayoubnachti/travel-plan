@@ -74,10 +74,10 @@ class PaymentPersistenceIntegrationTest {
     @Test
     void duplicateProviderIsRejected() {
         service.create(new CreatePaymentMethodRequest(PaymentProvider.PAYPAL, "PayPal", true));
+        CreatePaymentMethodRequest duplicate = new CreatePaymentMethodRequest(PaymentProvider.PAYPAL, "Another PayPal",
+                false);
 
-        assertThatThrownBy(
-                () -> service.create(new CreatePaymentMethodRequest(PaymentProvider.PAYPAL, "Another PayPal", false)))
-                .isInstanceOf(PaymentMethodConflictException.class);
+        assertThatThrownBy(() -> service.create(duplicate)).isInstanceOf(PaymentMethodConflictException.class);
     }
 
     @Test
@@ -112,8 +112,9 @@ class PaymentPersistenceIntegrationTest {
                 INSERT INTO payment_method_references (id, payment_method_id, created_at)
                 VALUES (?, ?, now())
                 """, UUID.randomUUID(), referenced.getId());
+        UUID referencedId = referenced.getId();
 
-        assertThatThrownBy(() -> service.delete(referenced.getId())).isInstanceOf(PaymentMethodConflictException.class);
+        assertThatThrownBy(() -> service.delete(referencedId)).isInstanceOf(PaymentMethodConflictException.class);
 
         PaymentMethod unused = repository
                 .saveAndFlush(new PaymentMethod(PaymentProvider.STRIPE, "Unused Stripe", false));
