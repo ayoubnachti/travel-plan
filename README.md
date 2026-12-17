@@ -94,7 +94,8 @@ Endpoints, tokens, cookie and known limits: [docs/auth.md](docs/auth.md). Users 
 [docs/users-api.md](docs/users-api.md). Travelers per travel (bookings, capacity, `travel.deleted`):
 [docs/booking-api.md](docs/booking-api.md). How `travel` publishes `travel.deleted` (outbox, relay, contract):
 [docs/travel-events.md](docs/travel-events.md). How `user` publishes `user.deleted` and booking frees the
-places: [docs/user-events.md](docs/user-events.md).
+places: [docs/user-events.md](docs/user-events.md). Payment methods CRUD (Stripe marked unavailable, 409 on
+delete when in use): [docs/payment-api.md](docs/payment-api.md).
 
 ### Stop
 ```bash
