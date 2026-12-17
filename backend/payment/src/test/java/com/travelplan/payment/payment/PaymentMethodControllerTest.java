@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -139,6 +140,37 @@ class PaymentMethodControllerTest {
                 .when(service).delete(METHOD_ID);
 
         expectProblem(admin(delete("/api/payment-methods/" + METHOD_ID)), 409);
+    }
+
+    // --- security (ADR-013): every route ADMIN only
+
+    @Test
+    void noTokenGives401() throws Exception {
+        for (var request : allEndpoints()) {
+            expectProblem(mvc.perform(request.contentType(MediaType.APPLICATION_JSON)), 401);
+        }
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void otherRolesGive403() throws Exception {
+        for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER"}) {
+            String token = TestSecurity.token(role);
+            for (var request : allEndpoints()) {
+                expectProblem(mvc.perform(
+                        request.header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)),
+                        403);
+            }
+        }
+        verifyNoInteractions(service);
+    }
+
+    private static List<org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder> allEndpoints() {
+        return List.of(get("/api/payment-methods"), get("/api/payment-methods/" + METHOD_ID),
+                post("/api/payment-methods").content(VALID_STRIPE),
+                put("/api/payment-methods/" + METHOD_ID).content("""
+                        {"displayName":"Stripe","enabled":true}
+                        """), delete("/api/payment-methods/" + METHOD_ID));
     }
 
     private ResultActions admin(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request)
