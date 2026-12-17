@@ -1,0 +1,384 @@
+<section class="travels-page">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+      <h1 class="h3 fw-bold mb-1">Travels</h1>
+      <p class="text-secondary mb-0">Manage travel plans and their details.</p>
+    </div>
+    <button class="btn btn-primary" type="button" (click)="openCreate()">Create travel</button>
+  </div>
+
+  @if (showCreateForm()) {
+    <ng-container [ngTemplateOutlet]="travelForm" [ngTemplateOutletContext]="{ kind: 'create' }" />
+  }
+  @if (editingTravel(); as travel) {
+    <ng-container
+      [ngTemplateOutlet]="travelForm"
+      [ngTemplateOutletContext]="{ kind: 'edit', travel }"
+    />
+  }
+
+  <ng-template #travelForm let-kind="kind" let-travel="travel">
+    <section class="card border-0 shadow-sm mb-4">
+      <div class="card-body p-4">
+        <h2 class="h5 fw-bold">
+          {{ kind === 'create' ? 'Create travel' : 'Edit travel: ' + travel.title }}
+        </h2>
+
+        @if (kind === 'create' ? createErrorMessage() : updateErrorMessage(); as formError) {
+          <div class="alert alert-danger" role="alert">{{ formError }}</div>
+        }
+
+        @if (managersLoading()) {
+          <p class="text-secondary" role="status">Loading travel managers...</p>
+        } @else if (managersErrorMessage()) {
+          <div class="alert alert-danger" role="alert">{{ managersErrorMessage() }}</div>
+        } @else {
+          <form
+            [formGroup]="kind === 'create' ? createForm : editForm"
+            (ngSubmit)="kind === 'create' ? create() : update()"
+            novalidate
+          >
+            <div class="row g-3">
+              <div class="col-12 col-md-6">
+                <label [for]="kind + '-title'" class="form-label">Title</label>
+                <input [id]="kind + '-title'" class="form-control" formControlName="title" />
+              </div>
+              <div class="col-12 col-md-6">
+                <label [for]="kind + '-manager'" class="form-label">Travel manager</label>
+                <select [id]="kind + '-manager'" class="form-select" formControlName="managerId">
+                  <option value="">Select a travel manager</option>
+                  @for (manager of managers(); track manager.id) {
+                    <option [value]="manager.id">
+                      {{ manager.fullName }} ({{ manager.username }})
+                    </option>
+                  }
+                </select>
+              </div>
+              <div class="col-12">
+                <label [for]="kind + '-description'" class="form-label">Description</label>
+                <textarea
+                  [id]="kind + '-description'"
+                  class="form-control"
+                  rows="3"
+                  formControlName="description"
+                ></textarea>
+              </div>
+              <div class="col-12 col-md-4">
+                <label [for]="kind + '-start-date'" class="form-label">Start date</label>
+                <input
+                  [id]="kind + '-start-date'"
+                  class="form-control"
+                  type="date"
+                  formControlName="startDate"
+                />
+              </div>
+              <div class="col-12 col-md-4">
+                <label [for]="kind + '-end-date'" class="form-label">End date</label>
+                <input
+                  [id]="kind + '-end-date'"
+                  class="form-control"
+                  type="date"
+                  formControlName="endDate"
+                />
+              </div>
+              <div class="col-12 col-md-4">
+                <label [for]="kind + '-capacity'" class="form-label">Capacity</label>
+                <input
+                  [id]="kind + '-capacity'"
+                  class="form-control"
+                  type="number"
+                  min="1"
+                  formControlName="capacity"
+                />
+              </div>
+            </div>
+
+            <div class="mt-4">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <h3 class="h6 mb-0">Destinations</h3>
+                <button
+                  class="btn btn-sm btn-outline-primary"
+                  type="button"
+                  (click)="addDestination(kind)"
+                >
+                  Add destination
+                </button>
+              </div>
+              <div [formArrayName]="'destinations'">
+                @for (
+                  destination of (kind === 'create' ? createForm : editForm).controls.destinations
+                    .controls;
+                  track $index
+                ) {
+                  <div class="row g-2 mb-2" [formGroupName]="$index">
+                    <div class="col-10">
+                      <input
+                        class="form-control"
+                        formControlName="name"
+                        placeholder="Destination name"
+                      />
+                    </div>
+                    <div class="col-2 d-grid">
+                      <button
+                        class="btn btn-outline-danger"
+                        type="button"
+                        [disabled]="
+                          (kind === 'create' ? createForm : editForm).controls.destinations
+                            .length === 1
+                        "
+                        (click)="removeDestination(kind, $index)"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                }
+              </div>
+            </div>
+
+            @for (section of namedSections; track section.key) {
+              <div class="mt-4">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <h3 class="h6 mb-0">{{ section.label }}</h3>
+                  <button
+                    class="btn btn-sm btn-outline-primary"
+                    type="button"
+                    (click)="addNamed(kind, section.key)"
+                  >
+                    Add {{ section.label | lowercase }}
+                  </button>
+                </div>
+                <div [formArrayName]="section.key">
+                  @for (
+                    item of (kind === 'create' ? createForm : editForm).controls[section.key]
+                      .controls;
+                    track $index
+                  ) {
+                    <div class="row g-2 mb-2" [formGroupName]="$index">
+                      <div class="col-5">
+                        <input class="form-control" formControlName="type" placeholder="Type" />
+                      </div>
+                      <div class="col-5">
+                        <input class="form-control" formControlName="name" placeholder="Name" />
+                      </div>
+                      <div class="col-2 d-grid">
+                        <button
+                          class="btn btn-outline-danger"
+                          type="button"
+                          (click)="removeNamed(kind, section.key, $index)"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  } @empty {
+                    <p class="text-secondary small mb-0">
+                      No {{ section.label | lowercase }} added.
+                    </p>
+                  }
+                </div>
+              </div>
+            }
+
+            <div class="d-flex justify-content-end gap-2 mt-4">
+              <button
+                class="btn btn-outline-secondary"
+                type="button"
+                [disabled]="kind === 'create' ? creating() : updating()"
+                (click)="kind === 'create' ? closeCreate() : closeEdit()"
+              >
+                Cancel
+              </button>
+              <button
+                class="btn btn-primary"
+                type="submit"
+                [disabled]="kind === 'create' ? creating() : updating()"
+              >
+                @if (kind === 'create') {
+                  @if (creating()) {
+                    Creating...
+                  } @else {
+                    Create travel
+                  }
+                } @else {
+                  @if (updating()) {
+                    Saving...
+                  } @else {
+                    Save changes
+                  }
+                }
+              </button>
+            </div>
+          </form>
+        }
+      </div>
+    </section>
+  </ng-template>
+
+  @if (deletingTravel(); as travel) {
+    <div class="alert alert-warning" role="alert">
+      <strong>Confirm deletion</strong>
+      <p class="mb-2 mt-1">
+        Delete <strong>{{ travel.title }}</strong>? This cannot be undone.
+      </p>
+      @if (deleteErrorMessage()) {
+        <div class="alert alert-danger mb-3" role="alert">{{ deleteErrorMessage() }}</div>
+      }
+      <div class="d-flex justify-content-end gap-2">
+        <button
+          class="btn btn-sm btn-outline-secondary"
+          type="button"
+          [disabled]="deleting()"
+          (click)="closeDelete()"
+        >
+          Cancel
+        </button>
+        <button
+          class="btn btn-sm btn-danger"
+          type="button"
+          [disabled]="deleting()"
+          (click)="delete()"
+        >
+          @if (deleting()) {
+            Deleting...
+          } @else {
+            Delete
+          }
+        </button>
+      </div>
+    </div>
+  }
+
+  <div class="row g-4">
+    <div class="col-12 col-lg-7">
+      <div class="card border-0 shadow-sm">
+        <div class="card-body">
+          @if (loading()) {
+            <div class="text-center py-5" role="status">
+              <div class="spinner-border text-primary" aria-hidden="true"></div>
+              <p class="text-secondary mt-2 mb-0">Loading travels...</p>
+            </div>
+          } @else if (errorMessage()) {
+            <div class="alert alert-danger" role="alert">
+              {{ errorMessage() }}
+              <button class="btn btn-sm btn-outline-danger ms-2" type="button" (click)="load()">
+                Retry
+              </button>
+            </div>
+          } @else {
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th scope="col">Travel</th>
+                    <th scope="col">Dates</th>
+                    <th scope="col">Capacity</th>
+                    <th scope="col" class="text-end">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (travel of travels(); track travel.id) {
+                    <tr>
+                      <td>
+                        <button
+                          class="btn btn-link p-0 text-start fw-semibold"
+                          type="button"
+                          (click)="select(travel)"
+                        >
+                          {{ travel.title }}
+                        </button>
+                      </td>
+                      <td>{{ travel.startDate }} – {{ travel.endDate }}</td>
+                      <td>{{ travel.capacity }}</td>
+                      <td class="text-end">
+                        <button
+                          class="btn btn-sm btn-outline-secondary me-1"
+                          type="button"
+                          (click)="openEdit(travel)"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          class="btn btn-sm btn-outline-danger"
+                          type="button"
+                          [disabled]="deleting()"
+                          (click)="openDelete(travel)"
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td colspan="4" class="text-center text-secondary py-5">No travels found.</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+      @if (selectedTravel(); as travel) {
+        <aside class="card border-0 shadow-sm">
+          <div class="card-body">
+            <h2 class="h5 fw-bold">{{ travel.title }}</h2>
+            @if (travel.description) {
+              <p class="text-secondary">{{ travel.description }}</p>
+            }
+            <dl class="row small mb-0">
+              <dt class="col-5">Dates</dt>
+              <dd class="col-7">{{ travel.startDate }} – {{ travel.endDate }}</dd>
+              <dt class="col-5">Duration</dt>
+              <dd class="col-7">{{ travel.durationDays ?? '—' }} days</dd>
+              <dt class="col-5">Capacity</dt>
+              <dd class="col-7">{{ travel.capacity }}</dd>
+              <dt class="col-5">Manager</dt>
+              <dd class="col-7">{{ travel.managerId }}</dd>
+            </dl>
+            <hr />
+            <h3 class="h6">Destinations</h3>
+            <ul class="small">
+              @for (item of travel.destinations; track item.id) {
+                <li>{{ item.name }}</li>
+              } @empty {
+                <li class="text-secondary">None</li>
+              }
+            </ul>
+            <h3 class="h6">Activities</h3>
+            <ul class="small">
+              @for (item of travel.activities; track item.id) {
+                <li>{{ item.type }} — {{ item.name }}</li>
+              } @empty {
+                <li class="text-secondary">None</li>
+              }
+            </ul>
+            <h3 class="h6">Accommodations</h3>
+            <ul class="small">
+              @for (item of travel.accommodations; track item.id) {
+                <li>{{ item.type }} — {{ item.name }}</li>
+              } @empty {
+                <li class="text-secondary">None</li>
+              }
+            </ul>
+            <h3 class="h6">Transports</h3>
+            <ul class="small">
+              @for (item of travel.transports; track item.id) {
+                <li>{{ item.type }} — {{ item.name }}</li>
+              } @empty {
+                <li class="text-secondary">None</li>
+              }
+            </ul>
+          </div>
+        </aside>
+      } @else {
+        <div class="card border-0 shadow-sm">
+          <div class="card-body text-secondary">Select a travel to view details.</div>
+        </div>
+      }
+    </div>
+  </div>
+</section>
