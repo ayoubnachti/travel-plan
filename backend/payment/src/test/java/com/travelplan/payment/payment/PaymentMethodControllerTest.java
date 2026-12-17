@@ -167,8 +167,7 @@ class PaymentMethodControllerTest {
 
     private static List<org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder> allEndpoints() {
         return List.of(get("/api/payment-methods"), get("/api/payment-methods/" + METHOD_ID),
-                post("/api/payment-methods").content(VALID_STRIPE),
-                put("/api/payment-methods/" + METHOD_ID).content("""
+                post("/api/payment-methods").content(VALID_STRIPE), put("/api/payment-methods/" + METHOD_ID).content("""
                         {"displayName":"Stripe","enabled":true}
                         """), delete("/api/payment-methods/" + METHOD_ID));
     }
