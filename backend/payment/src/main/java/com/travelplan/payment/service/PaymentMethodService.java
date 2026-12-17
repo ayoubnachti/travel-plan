@@ -29,7 +29,7 @@ public class PaymentMethodService {
         PaymentMethod method = new PaymentMethod(request.provider(), request.displayName().trim(), request.enabled());
         try {
             return PaymentMethodResponse.of(methods.saveAndFlush(method));
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException _) {
             throw new PaymentMethodConflictException("A " + request.provider() + " payment method already exists.");
         }
     }
