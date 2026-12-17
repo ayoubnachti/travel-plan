@@ -23,6 +23,36 @@ Rules:
 
 The tables of each database are added here by the ticket that creates them.
 
+### `payment_db` (TP-21)
+
+Migrations: `backend/payment/src/main/resources/db/migration`.
+
+```mermaid
+erDiagram
+    payment_methods ||--o{ payment_method_references : "may be referenced by"
+
+    payment_methods {
+        uuid id PK
+        varchar provider UK "STRIPE | PAYPAL"
+        varchar display_name
+        boolean available
+        boolean enabled
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    payment_method_references {
+        uuid id PK
+        uuid payment_method_id FK
+        timestamptz created_at
+    }
+```
+
+| Table | Why it looks like this |
+|---|---|
+| `payment_methods` | One admin-managed record per provider. `available` is provider/system availability for the current region; Stripe is always unavailable in Morocco. `enabled` is the administrator's enable/disable setting. |
+| `payment_method_references` | Minimal reference-only table used to prove and enforce `ON DELETE RESTRICT`. Future transaction records or references can point to a payment method; they must not cascade-delete payment history. |
+
 
 ### `travel_db` (TP-20)
 
