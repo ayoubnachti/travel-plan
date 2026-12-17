@@ -1,0 +1,116 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import {
+  Observable,
+  catchError,
+  finalize,
+  of,
+  shareReplay,
+  switchMap,
+  tap,
+  throwError,
+} from 'rxjs';
+
+import { CurrentUser, LoginRequest, TokenResponse } from './auth.models';
+
+@Injectable({
+  providedIn: 'root',
+})
+export class AuthService {
+  private readonly http = inject(HttpClient);
+  private readonly authUrl = '/api/auth';
+  private readonly usersUrl = '/api/users';
+
+  private accessToken: string | null = null;
+  private currentUser: CurrentUser | null = null;
+  private refreshRequest$: Observable<TokenResponse> | null = null;
+
+  login(credentials: LoginRequest): Observable<CurrentUser> {
+    return this.http
+      .post<TokenResponse>(`${this.authUrl}/login`, credentials, {
+        withCredentials: true,
+      })
+      .pipe(
+        tap((response) => this.setAccessToken(response)),
+        switchMap(() => this.fetchCurrentUser()),
+        catchError((error: unknown) => {
+          this.clearSession();
+          return throwError(() => error);
+        }),
+      );
+  }
+
+  refresh(): Observable<TokenResponse> {
+    if (!this.refreshRequest$) {
+      this.refreshRequest$ = this.http
+        .post<TokenResponse>(
+          `${this.authUrl}/refresh`,
+          {},
+          {
+            withCredentials: true,
+          },
+        )
+        .pipe(
+          tap((response) => this.setAccessToken(response)),
+          catchError((error: unknown) => {
+            this.clearSession();
+            return throwError(() => error);
+          }),
+          finalize(() => {
+            this.refreshRequest$ = null;
+          }),
+          shareReplay({ bufferSize: 1, refCount: false }),
+        );
+    }
+
+    return this.refreshRequest$;
+  }
+
+  logout(): Observable<void> {
+    return this.http
+      .post<void>(
+        `${this.authUrl}/logout`,
+        {},
+        {
+          withCredentials: true,
+        },
+      )
+      .pipe(
+        catchError(() => of(undefined)),
+        tap(() => this.clearSession()),
+      );
+  }
+
+  getCurrentUser(): Observable<CurrentUser> {
+    if (this.currentUser) {
+      return of(this.currentUser);
+    }
+
+    return this.fetchCurrentUser();
+  }
+
+  getAccessToken(): string | null {
+    return this.accessToken;
+  }
+
+  isAuthenticated(): boolean {
+    return this.accessToken !== null;
+  }
+
+  clearSession(): void {
+    this.accessToken = null;
+    this.currentUser = null;
+  }
+
+  private fetchCurrentUser(): Observable<CurrentUser> {
+    return this.http.get<CurrentUser>(`${this.usersUrl}/me`).pipe(
+      tap((user) => {
+        this.currentUser = user;
+      }),
+    );
+  }
+
+  private setAccessToken(response: TokenResponse): void {
+    this.accessToken = response.accessToken;
+  }
+}

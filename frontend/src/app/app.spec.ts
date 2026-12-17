@@ -1,22 +1,23 @@
+import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
+
 import { App } from './app';
 
 describe('App', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
+      providers: [provideRouter([])],
     }).compileComponents();
   });
 
-  it('should render the TravelPlan navbar and router outlet', () => {
+  it('should render the router outlet', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
 
     const compiled = fixture.nativeElement as HTMLElement;
 
-    expect(compiled.querySelector('nav.navbar')).toBeTruthy();
-    expect(compiled.querySelector('.navbar-brand')?.textContent?.trim()).toBe('TravelPlan');
-    expect(compiled.textContent).toContain('Admin Dashboard');
     expect(compiled.querySelector('router-outlet')).toBeTruthy();
+    expect(compiled.querySelector('nav.navbar')).toBeNull();
   });
 });

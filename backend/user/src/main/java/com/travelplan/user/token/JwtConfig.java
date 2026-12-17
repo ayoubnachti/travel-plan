@@ -1,5 +1,6 @@
 package com.travelplan.user.token;
 
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyUse;
@@ -52,7 +53,7 @@ class JwtConfig {
 
     /** Public part only, published on the JWKS endpoint. */
     @Bean
-    JWKSet publicJwkSet(RSAPublicKey publicKey) throws Exception {
+    JWKSet publicJwkSet(RSAPublicKey publicKey) throws JOSEException {
         RSAKey jwk = new RSAKey.Builder(publicKey).keyUse(KeyUse.SIGNATURE).algorithm(JWSAlgorithm.RS256)
                 .keyIDFromThumbprint().build();
         return new JWKSet(jwk);
