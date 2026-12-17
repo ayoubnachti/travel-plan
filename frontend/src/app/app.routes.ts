@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 
-import { authGuard } from './core/auth/guards/auth.guard';
+import { roleGuard } from './core/auth/guards/auth.guard';
+import { ADMIN_DASHBOARD_ROLES } from './core/auth/roles';
 import { Login } from './features/auth/login/login';
 import { UsersPage } from './features/users/users-page';
 import { TravelersPage } from './features/travelers/travelers-page';
@@ -14,15 +15,17 @@ export const routes: Routes = [
   {
     path: '',
     component: AppShell,
-    canActivateChild: [authGuard],
+    canActivateChild: [roleGuard],
     children: [
       {
         path: 'users',
         component: UsersPage,
+        data: { roles: ADMIN_DASHBOARD_ROLES },
       },
       {
         path: 'travelers',
         component: TravelersPage,
+        data: { roles: ADMIN_DASHBOARD_ROLES },
       },
       {
         path: '',

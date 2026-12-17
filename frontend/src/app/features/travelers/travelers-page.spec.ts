@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 
-import { Booking } from '../../core/bookings/booking.models';
+import { AddBookingRequest, Booking } from '../../core/bookings/booking.models';
 import { BookingsService } from '../../core/bookings/bookings.service';
 import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
@@ -17,6 +17,7 @@ describe('TravelersPage', () => {
   let bookingsResponse$: Subject<Booking[]>;
   let addResponse$: Subject<Booking>;
   let removeResponse$: Subject<void>;
+  let addCalls: AddBookingRequest[];
 
   const travel: Travel = {
     id: 'travel-1',
@@ -54,7 +55,10 @@ describe('TravelersPage', () => {
 
   const bookingsServiceMock = {
     listForTravel: () => bookingsResponse$.asObservable(),
-    add: () => addResponse$.asObservable(),
+    add: (request: AddBookingRequest) => {
+      addCalls.push(request);
+      return addResponse$.asObservable();
+    },
     remove: () => removeResponse$.asObservable(),
   };
 
@@ -64,6 +68,7 @@ describe('TravelersPage', () => {
     bookingsResponse$ = new Subject<Booking[]>();
     addResponse$ = new Subject<Booking>();
     removeResponse$ = new Subject<void>();
+    addCalls = [];
 
     await TestBed.configureTestingModule({
       imports: [TravelersPage],
@@ -79,6 +84,50 @@ describe('TravelersPage', () => {
     fixture = TestBed.createComponent(TravelersPage);
     fixture.detectChanges();
     return fixture.componentInstance;
+  }
+
+  /** Renders the page down to the add form: travel selected, travelers and bookings loaded. */
+  function renderTravel(bookings: Booking[] = []): HTMLElement {
+    createPage();
+    travelsResponse$.next([travel]);
+    fixture.detectChanges();
+    travelersResponse$.next({
+      content: [traveler],
+      page: 0,
+      size: 100,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    fixture.detectChanges();
+    bookingsResponse$.next(bookings);
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  function addButton(element: HTMLElement): HTMLButtonElement {
+    const button = Array.from(element.querySelectorAll<HTMLButtonElement>('button')).find(
+      (candidate) => candidate.textContent?.includes('Add traveler'),
+    );
+    if (!button) {
+      throw new Error('Add traveler button not rendered');
+    }
+    return button;
+  }
+
+  /** Selects the traveler, clicks "Add traveler" and makes the API fail with this error. */
+  function addAndFail(error: unknown): HTMLElement {
+    const element = renderTravel();
+    fixture.componentInstance.selectedTravelerId.set('traveler-1');
+    fixture.detectChanges();
+
+    addButton(element).click();
+    addResponse$.error(error);
+    fixture.detectChanges();
+    return element;
+  }
+
+  function alertText(element: HTMLElement): string | undefined {
+    return element.querySelector('.alert-danger')?.textContent?.trim();
   }
 
   it('should load travels and select the first travel', () => {
@@ -135,34 +184,69 @@ describe('TravelersPage', () => {
     expect(page.adding()).toBe(false);
   });
 
-  it('should display duplicate booking conflict', () => {
-    const page = createPage();
-    travelsResponse$.next([travel]);
-    page.selectedTravelerId.set('traveler-1');
-    page.addTraveler();
+  // Texts sent by the booking service (BookingWriter, BookingService, RemoteNotFoundException,
+  // DependencyUnavailableException). The page must show them as they are (ADR-020).
+  it.each([
+    [409, 'This traveler is already booked on this travel.'],
+    [409, 'This travel is full (capacity 2).'],
+    [409, 'This travel has already started.'],
+    [409, 'User traveler-1 is not a TRAVELER.'],
+    [404, 'No user with id traveler-1.'],
+    [503, 'The user service is not available right now. Try again in a few seconds.'],
+  ])('should show the server detail as it is when adding fails with %i: %s', (status, detail) => {
+    const element = addAndFail(
+      new HttpErrorResponse({ status, error: { status, title: 'Conflict', detail } }),
+    );
 
+    expect(addCalls).toEqual([{ travelId: 'travel-1', userId: 'traveler-1' }]);
+    expect(alertText(element)).toBe(detail);
+  });
+
+  it('should show the server 409 when the travel filled up after the page loaded', () => {
+    // The page sees 1 of 2 places taken, so it lets the admin try; the server says full.
+    const element = renderTravel([
+      { id: 'booking-2', travelId: 'travel-1', userId: 'traveler-2', createdAt: '' },
+    ]);
+    fixture.componentInstance.selectedTravelerId.set('traveler-1');
+    fixture.detectChanges();
+
+    addButton(element).click();
     addResponse$.error(
       new HttpErrorResponse({
         status: 409,
-        error: { detail: 'This traveler is already booked for this travel.' },
+        error: { detail: 'This travel is full (capacity 2).' },
       }),
     );
+    fixture.detectChanges();
 
-    expect(page.actionError()).toContain('already booked');
+    expect(alertText(element)).toBe('This travel is full (capacity 2).');
+    expect(fixture.componentInstance.adding()).toBe(false);
   });
 
-  it('should display capacity conflict', () => {
-    const page = createPage();
-    travelsResponse$.next([travel]);
-    page.bookings.set([
-      { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-1', createdAt: '' },
-      { id: 'booking-2', travelId: 'travel-1', userId: 'traveler-2', createdAt: '' },
+  it('should show the add fallback when the error has no detail', () => {
+    const element = addAndFail(new HttpErrorResponse({ status: 409, error: null }));
+
+    expect(alertText(element)).toBe('Unable to add traveler. Please try again.');
+  });
+
+  it('should block adding without a request when the loaded bookings fill the travel', () => {
+    const element = renderTravel([
+      { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-2', createdAt: '' },
+      { id: 'booking-2', travelId: 'travel-1', userId: 'traveler-3', createdAt: '' },
     ]);
-    page.selectedTravelerId.set('traveler-3');
+    const button = Array.from(element.querySelectorAll<HTMLButtonElement>('button')).find(
+      (candidate) => candidate.textContent?.includes('Travel is full'),
+    );
 
-    page.addTraveler();
+    expect(element.textContent).toContain('2 / 2 occupied');
+    expect(button?.disabled).toBe(true);
 
-    expect(page.actionError()).toBe('This travel is full (capacity 2).');
+    fixture.componentInstance.selectedTravelerId.set('traveler-1');
+    fixture.componentInstance.addTraveler();
+    fixture.detectChanges();
+
+    expect(addCalls).toEqual([]);
+    expect(element.querySelector('.alert-danger')).toBeNull();
   });
 
   it('should remove a traveler after confirmation', () => {
@@ -251,36 +335,10 @@ describe('TravelersPage', () => {
     expect(page.bookingsError()).toBe('Booking service unavailable.');
   });
 
-  it('should display invalid traveler role conflict', () => {
-    const page = createPage();
-    travelsResponse$.next([travel]);
-    page.selectedTravelerId.set('admin-1');
-
-    page.addTraveler();
-    addResponse$.error(
-      new HttpErrorResponse({
-        status: 409,
-        error: { detail: 'The user role is not TRAVELER.' },
-      }),
-    );
-
-    expect(page.actionError()).toContain('not a TRAVELER');
-  });
-
   it('should display a network error when adding a traveler', () => {
-    const page = createPage();
-    travelsResponse$.next([travel]);
-    page.selectedTravelerId.set('traveler-1');
+    const element = addAndFail(new HttpErrorResponse({ status: 0, error: null }));
 
-    page.addTraveler();
-    addResponse$.error(
-      new HttpErrorResponse({
-        status: 0,
-        error: null,
-      }),
-    );
-
-    expect(page.actionError()).toBe('Unable to connect to the server. Please try again.');
+    expect(alertText(element)).toBe('Unable to connect to the server. Please try again.');
   });
 
   it('should display removal failure', () => {

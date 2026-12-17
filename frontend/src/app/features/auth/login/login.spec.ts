@@ -1,26 +1,34 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideHttpClient } from '@angular/common/http';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 
 import { AuthService } from '../../../core/auth/auth.service';
-import { Login } from './login';
+import { Login, NO_ACCESS_MESSAGE } from './login';
 
 describe('Login', () => {
   let loginCalls: unknown[];
   let loginResponse$: Subject<unknown>;
+  let logoutCalls: number;
+  let logoutResponse$: Subject<void>;
 
   const authServiceMock = {
     login: (credentials: unknown) => {
       loginCalls.push(credentials);
       return loginResponse$.asObservable();
     },
+    logout: () => {
+      logoutCalls++;
+      return logoutResponse$.asObservable();
+    },
   };
 
   beforeEach(async () => {
     loginCalls = [];
     loginResponse$ = new Subject<unknown>();
+    logoutCalls = 0;
+    logoutResponse$ = new Subject<void>();
 
     await TestBed.configureTestingModule({
       imports: [Login],
@@ -136,6 +144,46 @@ describe('Login', () => {
     expect(compiled.querySelector('.alert-danger')?.textContent?.trim()).toBe(
       'Login failed. Please try again.',
     );
+  });
+
+  it('should open the dashboard when an ADMIN signs in', async () => {
+    const fixture = TestBed.createComponent(Login);
+    fixture.detectChanges();
+
+    fixture.componentInstance.loginForm.setValue({ username: 'admin', password: 'secret' });
+    fixture.componentInstance.submit();
+    loginResponse$.next({ id: 'user-1', username: 'admin', role: 'ADMIN' });
+    loginResponse$.complete();
+    await fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/users');
+    expect(logoutCalls).toBe(0);
+    expect(fixture.componentInstance.errorMessage()).toBeNull();
+  });
+
+  it('should log a TRAVELER out and explain there is no access', async () => {
+    const fixture = TestBed.createComponent(Login);
+    fixture.detectChanges();
+
+    fixture.componentInstance.loginForm.setValue({ username: 'alice', password: 'secret' });
+    fixture.componentInstance.submit();
+    loginResponse$.next({ id: 'user-2', username: 'alice', role: 'TRAVELER' });
+    loginResponse$.complete();
+
+    // Still loading until the backend logout has revoked the refresh cookie.
+    expect(logoutCalls).toBe(1);
+    expect(fixture.componentInstance.loading()).toBe(true);
+
+    logoutResponse$.next();
+    logoutResponse$.complete();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.alert-danger')?.textContent?.trim()).toBe(NO_ACCESS_MESSAGE);
+    expect(NO_ACCESS_MESSAGE).toBe('This account has no access to the admin dashboard.');
+    expect(fixture.componentInstance.loading()).toBe(false);
+    expect(TestBed.inject(Router).url).toBe('/');
   });
 
   it('should clear loading after successful login', () => {

@@ -1,5 +1,4 @@
 import { CommonModule } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
@@ -171,8 +170,9 @@ export class TravelersPage {
       return;
     }
 
+    // The template already shows "Travel is full" and disables the button. If this data is
+    // out of date, the server answers 409 and its detail is shown.
     if (this.bookings().length >= travel.capacity) {
-      this.actionError.set(`This travel is full (capacity ${travel.capacity}).`);
       return;
     }
 
@@ -186,7 +186,7 @@ export class TravelersPage {
         this.adding.set(false);
       },
       error: (error: unknown) => {
-        this.actionError.set(this.getAddErrorMessage(error));
+        this.actionError.set(problemMessage(error, 'Unable to add traveler. Please try again.'));
         this.adding.set(false);
       },
     });
@@ -226,35 +226,5 @@ export class TravelersPage {
         this.removing.set(false);
       },
     });
-  }
-
-  private getAddErrorMessage(error: unknown): string {
-    if (error instanceof HttpErrorResponse) {
-      const detail = error.error?.detail;
-      if (typeof detail === 'string' && detail.trim()) {
-        const lowerDetail = detail.toLowerCase();
-        if (lowerDetail.includes('full') || lowerDetail.includes('capacity')) {
-          return `This travel is full. ${detail}`;
-        }
-        if (lowerDetail.includes('already') || lowerDetail.includes('duplicate')) {
-          return `This traveler is already booked for the selected travel. ${detail}`;
-        }
-        if (lowerDetail.includes('traveler') || lowerDetail.includes('role')) {
-          return `The selected user is not a TRAVELER. ${detail}`;
-        }
-        if (error.status === 503) {
-          return 'A required service is temporarily unavailable. Please try again.';
-        }
-        return detail;
-      }
-      if (error.status === 0) {
-        return 'Unable to connect to the server. Please try again.';
-      }
-      if (error.status === 409) {
-        return 'The traveler could not be added because the travel is full, already booked, or invalid.';
-      }
-    }
-
-    return 'Unable to add traveler. Please try again.';
   }
 }

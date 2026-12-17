@@ -2,9 +2,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { finalize, map, of, switchMap } from 'rxjs';
 
 import { AuthService } from '../../../core/auth/auth.service';
+import { ADMIN_DASHBOARD_ROLES, hasRole } from '../../../core/auth/roles';
 import { problemMessage } from '../../../core/http/problem-message';
+
+export const NO_ACCESS_MESSAGE = 'This account has no access to the admin dashboard.';
 
 @Component({
   selector: 'app-login',
@@ -34,18 +38,30 @@ export class Login {
     this.loading.set(true);
     this.errorMessage.set(null);
 
-    this.authService.login(this.loginForm.getRawValue()).subscribe({
-      next: () => {
-        void this.router.navigate(['/users']);
-      },
-      error: (error: unknown) => {
-        this.errorMessage.set(this.getErrorMessage(error));
-        this.loading.set(false);
-      },
-      complete: () => {
-        this.loading.set(false);
-      },
-    });
+    this.authService
+      .login(this.loginForm.getRawValue())
+      .pipe(
+        // A valid account without access must not keep a session: logout revokes the
+        // refresh cookie on the server and clears the token. Loading stays on until then.
+        switchMap((user) =>
+          hasRole(user, ADMIN_DASHBOARD_ROLES)
+            ? of(true)
+            : this.authService.logout().pipe(map(() => false)),
+        ),
+        finalize(() => this.loading.set(false)),
+      )
+      .subscribe({
+        next: (allowed) => {
+          if (allowed) {
+            void this.router.navigate(['/users']);
+          } else {
+            this.errorMessage.set(NO_ACCESS_MESSAGE);
+          }
+        },
+        error: (error: unknown) => {
+          this.errorMessage.set(this.getErrorMessage(error));
+        },
+      });
   }
 
   private getErrorMessage(error: unknown): string {
