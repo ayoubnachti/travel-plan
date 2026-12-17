@@ -172,7 +172,9 @@
     state: present
     wait: true
     wait_timeout: 600
-  when: ci_start | bool and not (ansible_check_mode and ci_copy is changed)
+  # A dry run (--check) can't simulate a rebuild: Compose's --dry-run builds nothing, then fails
+  # on the missing new image. So in a dry run this step runs only when nothing needs building.
+  when: ci_start | bool and not (ansible_check_mode and (ci_copy is changed or ci_rebuild))
 
 - name: Check Jenkins through Caddy
   delegate_to: localhost
