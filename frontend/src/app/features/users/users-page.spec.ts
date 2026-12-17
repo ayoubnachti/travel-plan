@@ -1,0 +1,692 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { Subject } from 'rxjs';
+
+import { ReassignTravelsResponse, Travel } from '../../core/travels/travel.models';
+import { TravelsService } from '../../core/travels/travels.service';
+import { CreateUserRequest, UpdateUserRequest, User, UserPage } from '../../core/users/user.models';
+import { UsersService } from '../../core/users/users.service';
+import { UsersPage } from './users-page';
+
+describe('UsersPage', () => {
+  let listCalls: unknown[];
+  let listResponse$: Subject<UserPage>;
+  let createCalls: CreateUserRequest[];
+  let createResponse$: Subject<User>;
+  let updateCalls: { id: string; request: UpdateUserRequest }[];
+  let updateResponse$: Subject<User>;
+  let deleteCalls: string[];
+  let deleteResponse$: Subject<void>;
+  let managerListResponse$: Subject<UserPage>;
+  let managerTravelCalls: string[];
+  let managerTravelResponse$: Subject<Travel[]>;
+  let reassignCalls: { fromManagerId: string; toManagerId: string }[];
+  let reassignResponse$: Subject<ReassignTravelsResponse>;
+
+  const users: User[] = [
+    {
+      id: 'user-1',
+      username: 'john',
+      email: 'john@example.com',
+      fullName: 'John Doe',
+      role: 'TRAVEL_MANAGER',
+      createdAt: '2026-12-16T10:00:00Z',
+      updatedAt: '2026-12-16T10:00:00Z',
+    },
+    {
+      id: 'user-2',
+      username: 'alice',
+      email: 'alice@example.com',
+      fullName: 'Alice Smith',
+      role: 'ADMIN',
+      createdAt: '2026-12-16T10:00:00Z',
+      updatedAt: '2026-12-16T10:00:00Z',
+    },
+  ];
+
+  const userPage: UserPage = {
+    content: users,
+    page: 0,
+    size: 10,
+    totalElements: 25,
+    totalPages: 3,
+  };
+
+  const usersServiceMock = {
+    list: (params: unknown) => {
+      listCalls.push(params);
+
+      if (
+        typeof params === 'object' &&
+        params !== null &&
+        'role' in params &&
+        params.role === 'TRAVEL_MANAGER'
+      ) {
+        return managerListResponse$.asObservable();
+      }
+
+      return listResponse$.asObservable();
+    },
+    create: (request: CreateUserRequest) => {
+      createCalls.push(request);
+      return createResponse$.asObservable();
+    },
+    update: (id: string, request: UpdateUserRequest) => {
+      updateCalls.push({ id, request });
+      return updateResponse$.asObservable();
+    },
+    delete: (id: string) => {
+      deleteCalls.push(id);
+      return deleteResponse$.asObservable();
+    },
+  };
+
+  const travelsServiceMock = {
+    listByManager: (managerId: string) => {
+      managerTravelCalls.push(managerId);
+      return managerTravelResponse$.asObservable();
+    },
+    reassignManager: (fromManagerId: string, toManagerId: string) => {
+      reassignCalls.push({ fromManagerId, toManagerId });
+      return reassignResponse$.asObservable();
+    },
+  };
+
+  beforeEach(async () => {
+    listCalls = [];
+    listResponse$ = new Subject<UserPage>();
+    createCalls = [];
+    createResponse$ = new Subject<User>();
+    updateCalls = [];
+    updateResponse$ = new Subject<User>();
+    deleteCalls = [];
+    deleteResponse$ = new Subject<void>();
+
+    managerListResponse$ = new Subject<UserPage>();
+    managerTravelCalls = [];
+    managerTravelResponse$ = new Subject<Travel[]>();
+    reassignCalls = [];
+    reassignResponse$ = new Subject<ReassignTravelsResponse>();
+
+    await TestBed.configureTestingModule({
+      imports: [UsersPage],
+      providers: [
+        { provide: UsersService, useValue: usersServiceMock },
+        { provide: TravelsService, useValue: travelsServiceMock },
+      ],
+    }).compileComponents();
+  });
+
+  it('should render the users page and start loading', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Users');
+    expect(fixture.nativeElement.textContent).toContain('Loading users...');
+    expect(fixture.componentInstance.loading()).toBe(true);
+    expect(listCalls).toEqual([{ page: 0, size: 10 }]);
+  });
+
+  it('should display users after a successful response', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    listResponse$.next(userPage);
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.textContent;
+
+    expect(content).toContain('John Doe');
+    expect(content).toContain('john@example.com');
+    expect(content).toContain('Alice Smith');
+    expect(fixture.componentInstance.loading()).toBe(false);
+    expect(fixture.componentInstance.totalElements()).toBe(25);
+    expect(fixture.componentInstance.totalPages()).toBe(3);
+  });
+
+  it('should filter users locally by username, email and full name', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    listResponse$.next(userPage);
+
+    const component = fixture.componentInstance;
+
+    component.searchTerm.set('alice');
+    expect(component.filteredUsers().map((user) => user.id)).toEqual(['user-2']);
+
+    component.searchTerm.set('john@example.com');
+    expect(component.filteredUsers().map((user) => user.id)).toEqual(['user-1']);
+
+    component.searchTerm.set('john');
+    expect(component.filteredUsers().map((user) => user.id)).toEqual(['user-1']);
+  });
+
+  it('should reload from the first page when the role changes', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    listResponse$.next(userPage);
+
+    fixture.componentInstance.page.set(2);
+    fixture.componentInstance.onRoleChange('ADMIN');
+
+    expect(fixture.componentInstance.page()).toBe(0);
+    expect(listCalls).toEqual([
+      { page: 0, size: 10 },
+      { page: 0, size: 10, role: 'ADMIN' },
+    ]);
+  });
+
+  it('should navigate between pages', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    listResponse$.next(userPage);
+
+    fixture.componentInstance.nextPage();
+
+    expect(fixture.componentInstance.page()).toBe(1);
+    expect(listCalls[1]).toEqual({ page: 1, size: 10 });
+
+    fixture.componentInstance.previousPage();
+
+    expect(fixture.componentInstance.page()).toBe(0);
+    expect(listCalls[2]).toEqual({ page: 0, size: 10 });
+  });
+
+  it('should not navigate outside available pages', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    fixture.componentInstance.previousPage();
+
+    expect(listCalls).toHaveLength(1);
+    expect(fixture.componentInstance.page()).toBe(0);
+
+    listResponse$.next({
+      ...userPage,
+      totalPages: 1,
+    });
+
+    fixture.componentInstance.nextPage();
+
+    expect(listCalls).toHaveLength(1);
+    expect(fixture.componentInstance.page()).toBe(0);
+  });
+
+  it('should show an error and allow retry', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    listResponse$.error(
+      new HttpErrorResponse({
+        status: 503,
+        statusText: 'Service Unavailable',
+      }),
+    );
+
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.errorMessage()).toContain('Unable to load users');
+    expect(fixture.componentInstance.loading()).toBe(false);
+
+    listResponse$ = new Subject<UserPage>();
+    fixture.componentInstance.loadUsers();
+
+    expect(listCalls).toHaveLength(2);
+    expect(fixture.componentInstance.errorMessage()).toBe('');
+    expect(fixture.componentInstance.loading()).toBe(true);
+  });
+
+  it('should open and reset the create user form', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.createUserForm.controls.username.setValue('old-user');
+    component.openCreateForm();
+    fixture.detectChanges();
+
+    expect(component.showCreateForm()).toBe(true);
+    expect(component.createUserForm.getRawValue()).toEqual({
+      username: '',
+      email: '',
+      fullName: '',
+      password: '',
+      role: 'TRAVELER',
+    });
+    expect(fixture.nativeElement.textContent).toContain('Create user');
+  });
+
+  it('should mark invalid create form fields as touched without calling the API', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openCreateForm();
+    component.createUser();
+
+    expect(component.createUserForm.invalid).toBe(true);
+    expect(component.createUserForm.controls.username.touched).toBe(true);
+    expect(component.createUserForm.controls.password.touched).toBe(true);
+    expect(createCalls).toHaveLength(0);
+  });
+
+  it('should reject passwords exceeding 72 UTF-8 bytes', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.createUserForm.controls.password.setValue('é'.repeat(37));
+
+    expect(component.createUserForm.controls.password.hasError('maxUtf8Bytes')).toBe(true);
+  });
+
+  it('should create a user and reload the first page after success', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openCreateForm();
+    component.createUserForm.setValue({
+      username: 'new.user',
+      email: 'new@example.com',
+      fullName: 'New User',
+      password: 'StrongPassword123',
+      role: 'TRAVELER',
+    });
+    component.page.set(2);
+
+    component.createUser();
+
+    expect(component.creating()).toBe(true);
+    expect(createCalls).toEqual([
+      {
+        username: 'new.user',
+        email: 'new@example.com',
+        fullName: 'New User',
+        password: 'StrongPassword123',
+        role: 'TRAVELER',
+      },
+    ]);
+
+    createResponse$.next({
+      ...users[0],
+      id: 'user-3',
+      username: 'new.user',
+      email: 'new@example.com',
+      fullName: 'New User',
+    });
+    createResponse$.complete();
+
+    expect(component.showCreateForm()).toBe(false);
+    expect(component.creating()).toBe(false);
+    expect(component.page()).toBe(0);
+    expect(listCalls).toHaveLength(2);
+    expect(listCalls[1]).toEqual({ page: 0, size: 10 });
+
+    listResponse$.next(userPage);
+    fixture.detectChanges();
+
+    expect(component.users()).toEqual(users);
+  });
+
+  it('should display the API detail when user creation returns 409', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openCreateForm();
+    component.createUserForm.setValue({
+      username: 'john',
+      email: 'john@example.com',
+      fullName: 'John Duplicate',
+      password: 'StrongPassword123',
+      role: 'TRAVELER',
+    });
+
+    component.createUser();
+    createResponse$.error(
+      new HttpErrorResponse({
+        status: 409,
+        error: { detail: 'Username is already in use.' },
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(component.createErrorMessage()).toBe('Username is already in use.');
+    expect(component.showCreateForm()).toBe(true);
+    expect(component.creating()).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('Username is already in use.');
+  });
+
+  it('should open the edit form with the selected user data', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openEditForm(users[0]);
+    fixture.detectChanges();
+
+    expect(component.editingUser()).toEqual(users[0]);
+    expect(component.editUserForm.getRawValue()).toEqual({
+      username: 'john',
+      email: 'john@example.com',
+      fullName: 'John Doe',
+      password: '',
+      role: 'TRAVEL_MANAGER',
+    });
+    expect(component.editUserForm.controls.username.disabled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Edit user: john');
+  });
+
+  it('should reject an invalid edit form without calling the API', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openEditForm(users[0]);
+    component.editUserForm.controls.email.setValue('invalid-email');
+
+    component.updateUser();
+
+    expect(component.editUserForm.invalid).toBe(true);
+    expect(component.editUserForm.controls.email.touched).toBe(true);
+    expect(updateCalls).toHaveLength(0);
+  });
+
+  it('should update a user without sending an empty password', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openEditForm(users[0]);
+    component.editUserForm.controls.email.setValue('john.updated@example.com');
+    component.editUserForm.controls.fullName.setValue('John Updated');
+
+    component.updateUser();
+
+    expect(component.updating()).toBe(true);
+    expect(updateCalls).toEqual([
+      {
+        id: 'user-1',
+        request: {
+          email: 'john.updated@example.com',
+          fullName: 'John Updated',
+          role: 'TRAVEL_MANAGER',
+        },
+      },
+    ]);
+
+    updateResponse$.next({
+      ...users[0],
+      email: 'john.updated@example.com',
+      fullName: 'John Updated',
+    });
+    updateResponse$.complete();
+
+    expect(component.editingUser()).toBeNull();
+    expect(component.updating()).toBe(false);
+    expect(listCalls).toHaveLength(2);
+  });
+
+  it('should include a new password when updating a user', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openEditForm(users[0]);
+    component.editUserForm.controls.password.setValue('NewStrongPassword123');
+
+    component.updateUser();
+
+    expect(updateCalls[0]).toEqual({
+      id: 'user-1',
+      request: {
+        email: 'john@example.com',
+        fullName: 'John Doe',
+        role: 'TRAVEL_MANAGER',
+        password: 'NewStrongPassword123',
+      },
+    });
+  });
+
+  it('should display the API detail when user update returns 409', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openEditForm(users[0]);
+    component.updateUser();
+
+    updateResponse$.error(
+      new HttpErrorResponse({
+        status: 409,
+        error: { detail: 'This manager still has assigned travels.' },
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(component.updateErrorMessage()).toBe('This manager still has assigned travels.');
+    expect(component.editingUser()).toEqual(users[0]);
+    expect(component.updating()).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('This manager still has assigned travels.');
+  });
+
+  it('should not call the delete API before confirmation', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    listResponse$.next(userPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+
+    component.openDeleteConfirmation(users[0]);
+
+    expect(component.deletingUser()).toEqual(users[0]);
+    expect(deleteCalls).toHaveLength(0);
+  });
+
+  it('should display the delete confirmation for the selected user', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    listResponse$.next(userPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openDeleteConfirmation(users[0]);
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.textContent;
+
+    expect(content).toContain('Confirm user deletion');
+    expect(content).toContain('John Doe');
+    expect(content).toContain('john');
+    expect(content).toContain('Confirm deletion');
+    expect(deleteCalls).toHaveLength(0);
+  });
+
+  it('should close the delete confirmation without calling the API', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    listResponse$.next(userPage);
+
+    const component = fixture.componentInstance;
+    component.openDeleteConfirmation(users[0]);
+    fixture.detectChanges();
+
+    component.closeDeleteConfirmation();
+    fixture.detectChanges();
+
+    expect(component.deletingUser()).toBeNull();
+    expect(component.deleteErrorMessage()).toBe('');
+    expect(deleteCalls).toHaveLength(0);
+    expect(fixture.nativeElement.textContent).not.toContain('Confirm user deletion');
+  });
+
+  it('should delete the selected user after confirmation and reload the list', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    listResponse$.next(userPage);
+
+    const component = fixture.componentInstance;
+    component.openDeleteConfirmation(users[0]);
+    component.deleteUser();
+
+    expect(deleteCalls).toEqual(['user-1']);
+    expect(component.deleting()).toBe(true);
+
+    deleteResponse$.next();
+    deleteResponse$.complete();
+
+    expect(component.deletingUser()).toBeNull();
+    expect(component.deleting()).toBe(false);
+    expect(listCalls).toHaveLength(2);
+
+    listResponse$.next(userPage);
+    fixture.detectChanges();
+
+    expect(component.users()).toEqual(users);
+  });
+
+  it('should load replacement managers when deleting a manager with assigned travels returns 409', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openDeleteConfirmation(users[0]);
+    component.deleteUser();
+
+    deleteResponse$.error(
+      new HttpErrorResponse({
+        status: 409,
+        error: { detail: 'This manager has assigned travels.' },
+      }),
+    );
+
+    expect(managerTravelCalls).toEqual(['user-1']);
+
+    managerTravelResponse$.next([{} as Travel]);
+
+    expect(listCalls[1]).toEqual({
+      role: 'TRAVEL_MANAGER',
+      page: 0,
+      size: 100,
+    });
+
+    const replacementManager: User = {
+      ...users[0],
+      id: 'user-3',
+      username: 'jane',
+      email: 'jane@example.com',
+      fullName: 'Jane Manager',
+    };
+
+    managerListResponse$.next({
+      content: [users[0], replacementManager],
+      page: 0,
+      size: 100,
+      totalElements: 2,
+      totalPages: 1,
+    });
+
+    managerListResponse$.complete();
+
+    expect(component.availableManagers()).toEqual([replacementManager]);
+    expect(component.selectedReplacementManagerId()).toBe('');
+    expect(component.loadingManagers()).toBe(false);
+    expect(component.deleting()).toBe(false);
+    expect(component.deleteErrorMessage()).toBe('');
+  });
+
+  it('should reassign a manager travels and delete the manager after success', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    const replacementManager: User = {
+      ...users[0],
+      id: 'user-3',
+      username: 'jane',
+      email: 'jane@example.com',
+      fullName: 'Jane Manager',
+    };
+
+    component.openDeleteConfirmation(users[0]);
+    component.deleteUser();
+
+    // First deletion fails because the manager has assigned travels.
+    deleteResponse$.error(
+      new HttpErrorResponse({
+        status: 409,
+        error: { detail: 'This manager has assigned travels.' },
+      }),
+    );
+
+    managerTravelResponse$.next([{} as Travel]);
+    managerTravelResponse$.complete();
+
+    managerListResponse$.next({
+      content: [users[0], replacementManager],
+      page: 0,
+      size: 100,
+      totalElements: 2,
+      totalPages: 1,
+    });
+    managerListResponse$.complete();
+
+    component.selectedReplacementManagerId.set('user-3');
+
+    // The retry must use a fresh Subject because the first one already errored.
+    deleteResponse$ = new Subject<void>();
+
+    component.reassignAndDeleteUser();
+
+    expect(reassignCalls).toEqual([
+      {
+        fromManagerId: 'user-1',
+        toManagerId: 'user-3',
+      },
+    ]);
+    expect(component.reassigning()).toBe(true);
+
+    reassignResponse$.next({ reassigned: 1 });
+
+    expect(component.reassigning()).toBe(false);
+    expect(deleteCalls).toEqual(['user-1', 'user-1']);
+    expect(component.deleting()).toBe(true);
+
+    deleteResponse$.next();
+    deleteResponse$.complete();
+
+    expect(component.deletingUser()).toBeNull();
+    expect(component.deleting()).toBe(false);
+    expect(listCalls).toHaveLength(3);
+  });
+
+  it('should show a fallback message when the server is unreachable', () => {
+    const fixture = TestBed.createComponent(UsersPage);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.openCreateForm();
+    component.createUserForm.setValue({
+      username: 'new.user',
+      email: 'new@example.com',
+      fullName: 'New User',
+      password: 'StrongPassword123',
+      role: 'TRAVELER',
+    });
+
+    component.createUser();
+    createResponse$.error(new HttpErrorResponse({ status: 0 }));
+
+    expect(component.createErrorMessage()).toContain('Unable to connect to the server');
+    expect(component.creating()).toBe(false);
+  });
+});
