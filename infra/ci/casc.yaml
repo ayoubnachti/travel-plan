@@ -99,6 +99,17 @@ credentials:
               scope: GLOBAL
               description: "SonarQube jenkins-ci token (travel-plan-* projects only)"
               secret: "${SONAR_TRAVEL_PLAN_TOKEN}"
+          # Key the Deploy stage uses to SSH to the host as `deploy` (TP-25). That account
+          # has full sudo: the key is as powerful as root (ADR-017). GLOBAL, because the
+          # pipeline uses it; only the travel-plan job runs on this controller (TP-29).
+          - basicSSHUserPrivateKey:
+              id: "travel-plan-deploy-ssh"
+              scope: GLOBAL
+              username: "deploy"
+              description: "SSH key of the deploy user on the OCI host"
+              privateKeySource:
+                directEntry:
+                  privateKey: "${decodeBase64:${TRAVEL_PLAN_DEPLOY_KEY_B64}}"
           # Secret SonarQube signs quality-gate webhooks with (HMAC-SHA256); checked by
           # waitForQualityGate via the installation's webhookSecretId (TP-54). GLOBAL, not
           # SYSTEM: the step looks the credential up in the job's context.
@@ -137,3 +148,69 @@ tool:
     installations:
       - name: "jdk25"
         home: "/opt/java/jdk25"
+
+# The travel-plan Multibranch job (TP-29), created or updated on every start by Job DSL.
+# Same settings as the job first made in the UI (TP-7/TP-8); never change it in the UI.
+# The script must not contain a dollar sign: JCasC would read it as a variable.
+# Syntax reference: https://jenkins.ayoubnachti.dev/plugin/job-dsl/api-viewer/
+jobs:
+  - script: |
+      multibranchPipelineJob('travel-plan') {
+        displayName('Travel Plan CI')
+        description('Travel-Plan CI/CD: builds changed services, tests, SonarQube, deploys main. Managed by JCasC (infra/ci/casc.yaml).')
+        branchSources {
+          branchSource {
+            source {
+              github {
+                // Same id as the UI job: branch and PR jobs (and their history) are keyed by it.
+                id('1')
+                apiUri('https://api.github.com')
+                credentialsId('github-app-travel-plan')
+                repoOwner('ayoubnachti')
+                repository('travel-plan')
+                // Required by the constructor even when configuredByUrl is false (then unused).
+                repositoryUrl('https://github.com/ayoubnachti/travel-plan.git')
+                configuredByUrl(false)
+                traits {
+                  // 1 = skip branches that are also filed as PRs
+                  gitHubBranchDiscovery { strategyId(1) }
+                  // 1 = build PRs merged with the target branch (status pr-merge)
+                  gitHubPullRequestDiscovery { strategyId(1) }
+                  gitHubForkDiscovery {
+                    strategyId(1)
+                    // fork PRs run their Jenkinsfile only for users with write or admin access
+                    trust { gitHubTrustPermissions() }
+                  }
+                  headWildcardFilter {
+                    includes('main PR-*')
+                    excludes('')
+                  }
+                }
+              }
+            }
+            strategy { allBranchesSame {} }
+          }
+        }
+        orphanedItemStrategy {
+          // delete jobs of deleted branches and closed PRs, keep all builds otherwise
+          discardOldItems {}
+        }
+        triggers {
+          periodicFolderTrigger { interval('1d') }   // re-scan once a day if a webhook was missed
+        }
+        factory {
+          workflowBranchProjectFactory { scriptPath('Jenkinsfile') }
+        }
+        properties {
+          authorizationMatrix {
+            // Same as the UI job: inherit from the parent (for a top-level job: the global matrix).
+            inheritanceStrategy { inheriting() }
+            entries {
+              user {
+                name('Jaouhar-Yossef')
+                permissions(['Job/Build', 'Job/Cancel', 'Job/Read', 'Job/Workspace'])
+              }
+            }
+          }
+        }
+      }

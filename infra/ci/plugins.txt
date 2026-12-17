@@ -11,6 +11,7 @@ pipeline-graph-view:1053.v9df19e6ceed2       # pipeline graph + logs
 
 # Configuration as Code (>= 2148.v9d0c041b_a_13c: SECURITY-4429, advisory 2026-11-25)
 configuration-as-code:2153.v419360f1db_66
+job-dsl:3759.v91c1108cc4dd                    # jobs: block in casc.yaml (TP-29)
 
 # Authorization (no longer bundled in jenkins.war since 2.574; used by casc.yaml matrix auth)
 matrix-auth:3.3
