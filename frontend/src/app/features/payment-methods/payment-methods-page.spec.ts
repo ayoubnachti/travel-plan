@@ -135,4 +135,113 @@ describe('PaymentMethodsPage', () => {
 
     expect(page.deleteErrorMessage()).toContain('cannot be deleted');
   });
+
+  it('should display list loading failure', () => {
+    fixture.detectChanges();
+    listResponse$.error(
+      new HttpErrorResponse({
+        status: 503,
+        error: { detail: 'Payment service unavailable.' },
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.errorMessage()).toBe('Payment service unavailable.');
+  });
+
+  it('should validate create form fields', () => {
+    fixture.detectChanges();
+    const page = fixture.componentInstance;
+    page.openCreate();
+    page.createForm.setValue({
+      provider: 'STRIPE',
+      displayName: '',
+      enabled: true,
+    });
+
+    page.create();
+
+    expect(page.createForm.invalid).toBe(true);
+  });
+
+  it('should close create form', () => {
+    fixture.detectChanges();
+    const page = fixture.componentInstance;
+    page.openCreate();
+    page.closeCreate();
+
+    expect(page.showCreateForm()).toBe(false);
+  });
+
+  it('should update a payment method', () => {
+    fixture.detectChanges();
+    listResponse$.next([method]);
+    const page = fixture.componentInstance;
+    page.openEdit(method);
+    page.editForm.setValue({
+      displayName: 'PayPal EU',
+      enabled: false,
+    });
+
+    page.update();
+    updateResponse$.next({ ...method, displayName: 'PayPal EU', enabled: false });
+
+    expect(page.editingMethod()).toBeNull();
+  });
+
+  it('should display update ProblemDetail conflict', () => {
+    fixture.detectChanges();
+    listResponse$.next([method]);
+    const page = fixture.componentInstance;
+    page.openEdit(method);
+
+    page.update();
+    updateResponse$.error(
+      new HttpErrorResponse({
+        status: 404,
+        error: { detail: 'Payment method was not found.' },
+      }),
+    );
+
+    expect(page.updateErrorMessage()).toContain('not found');
+  });
+
+  it('should validate edit form fields', () => {
+    fixture.detectChanges();
+    const page = fixture.componentInstance;
+    page.openEdit(method);
+    page.editForm.setValue({
+      displayName: '',
+      enabled: false,
+    });
+
+    page.update();
+
+    expect(page.editForm.invalid).toBe(true);
+  });
+
+  it('should close edit and delete confirmations', () => {
+    fixture.detectChanges();
+    const page = fixture.componentInstance;
+    page.openEdit(method);
+    page.closeEdit();
+    page.openDelete(method);
+    page.closeDelete();
+
+    expect(page.editingMethod()).toBeNull();
+    expect(page.deletingMethod()).toBeNull();
+  });
+
+  it('should delete a payment method successfully', () => {
+    fixture.detectChanges();
+    listResponse$.next([method]);
+    const page = fixture.componentInstance;
+    page.openDelete(method);
+
+    page.delete();
+    deleteResponse$.next();
+    deleteResponse$.complete();
+
+    expect(page.deletingMethod()).toBeNull();
+  });
 });
