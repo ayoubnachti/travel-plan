@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.JOSEException;
 import com.travelplan.user.account.Role;
 import com.travelplan.user.account.User;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
@@ -32,7 +34,7 @@ class AccessTokenIssuerTest {
     private static RSAPrivateKey privateKey;
 
     @BeforeAll
-    static void keys() throws Exception {
+    static void keys() throws NoSuchAlgorithmException {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         KeyPair pair = generator.generateKeyPair();
@@ -68,8 +70,10 @@ class AccessTokenIssuerTest {
         // matches.
         String forged = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString("{\"sub\":\"x\",\"role\":\"ADMIN\",\"exp\":9999999999}".getBytes());
+        NimbusJwtDecoder decoder = decoderAt(now);
+        String tamperedToken = parts[0] + "." + forged + "." + parts[2];
 
-        assertThatThrownBy(() -> decoderAt(now).decode(parts[0] + "." + forged + "." + parts[2]))
+        assertThatThrownBy(() -> decoder.decode(tamperedToken))
                 .isInstanceOf(JwtException.class);
     }
 
@@ -77,14 +81,15 @@ class AccessTokenIssuerTest {
     void expiredTokenIsRejected() {
         Instant now = Instant.parse("2026-12-10T12:00:00Z");
         String token = issuer(now).issue(admin).value();
+        NimbusJwtDecoder decoder = decoderAt(now.plus(Duration.ofMinutes(17)));
 
         // Default validator allows 60 s of clock skew.
-        assertThatThrownBy(() -> decoderAt(now.plus(Duration.ofMinutes(17))).decode(token))
+        assertThatThrownBy(() -> decoder.decode(token))
                 .isInstanceOf(JwtException.class);
     }
 
     @Test
-    void jwksPublishesThePublicKeyOnlyWithTheTokenKeyId() throws Exception {
+    void jwksPublishesThePublicKeyOnlyWithTheTokenKeyId() throws JOSEException {
         Instant now = Instant.parse("2026-12-10T12:00:00Z");
         Jwt jwt = decoderAt(now).decode(issuer(now).issue(admin).value());
         JWKSet jwks = CONFIG.publicJwkSet(publicKey);
