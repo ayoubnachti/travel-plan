@@ -275,6 +275,7 @@ No `Server` header, also not from the `web` container's own Caddy (removed by th
 - **The Jenkins agent is root-equivalent on the host.** It has the Docker socket (shared with buy-01). The SSH path keeps the deploy auditable, not isolated.
 - **A collaborator could read the deploy key** by changing the `Jenkinsfile` in a PR (PR builds of origin branches run the PR's `Jenkinsfile`). The key is root on the server, so only people with write access are trusted.
 - **Jenkins can't add a new service.** A new service needs a root-token run from the laptop first (login file, database, RabbitMQ user).
+- **Jenkins can't change RabbitMQ rights either.** When a commit changes `app_rabbitmq_permissions` (TP-17 `travel_svc`, TP-16 `user_svc` and `booking_svc` on `user.events`), the services start with the new code but the old rights: booking can't declare `user.events` and stays unhealthy. Run `site.yml --tags app` with the root token right after the merge (it provisions RabbitMQ before starting the services), then once more to see `changed=0`.
 - **Jenkins and laptop deploys can overlap.** `disableConcurrentBuilds()` only stops two Jenkins builds. Don't deploy by hand while a `main` build is running.
 
 ## Troubleshooting
@@ -285,6 +286,8 @@ No `Server` header, also not from the `web` container's own Caddy (removed by th
 | `Check Vault is unsealed` fails | Vault sealed (reboot or restart) | `scripts/vault-unseal.sh`, then re-run |
 | `Check the admin dashboard answers through Caddy` fails | `web` not healthy, or the Caddy site file still sends `/` to the gateways | `docker ps` (web healthy?), then `site.yml --tags caddy` (the site file is only written by `site.yml`, not `deploy.yml`) |
 | `Check the app answers through Caddy` fails after 12 tries | A service did not register in Eureka, or Caddy can't reach the gateways | `docker ps` (all healthy?), `docker logs travel-plan-gateway-1`, `docker network inspect travel-plan-edge` (Caddy listed?) |
+| `Stop if the Vault token is not valid` fails | `VAULT_TOKEN` is wrong, expired or from another Vault (TP-43). No Vault login, password file or data store was changed | `echo "${#VAULT_TOKEN}"` (0 or an unexpected length = wrong variable), set the right token, re-run |
+| Provisioning `FAIL Vault read <path> <field> failed` or `FAIL Vault value <path> <field> is empty` | The token can't read that secret, or the secret is missing or empty in Vault. All values are read before anything is written, so PostgreSQL and RabbitMQ were not changed (TP-43, after the Dec 16 incident) | Check the token as above; `vault kv get <path>` with the root token; re-seed the secret (vault role), then re-run |
 | Provisioning `FAIL ...` lines | The proof found a problem | Re-run with `-e app_no_log=false` to see the error. That prints passwords: never keep that output |
 | Dry run: "Compose can't be checked now" | New commit, image or secret file | Expected; the real run builds and starts it |
 | Jenkins Deploy: `Host key verification failed` | Server key changed, or `HostKeyAlias` missing | See ansible.md, "The server's host key" |

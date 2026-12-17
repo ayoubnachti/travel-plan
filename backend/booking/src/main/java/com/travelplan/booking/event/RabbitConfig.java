@@ -21,6 +21,10 @@ import org.springframework.context.annotation.Configuration;
  * {@code travel.deleted}. A message rejected after its retries goes to
  * {@code booking.dlx} → {@code booking.travel-deleted.dlq}, where it waits to
  * be looked at.</li>
+ * <li>{@code user.events}: user's exchange, declared here with the same
+ * arguments as in user (TP-16).</li>
+ * <li>{@code booking.user-deleted}: booking's queue for {@code user.deleted},
+ * dead-lettered the same way to {@code booking.user-deleted.dlq}.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -31,6 +35,11 @@ class RabbitConfig {
     static final String QUEUE = "booking.travel-deleted";
     static final String DEAD_LETTER_EXCHANGE = "booking.dlx";
     static final String DEAD_LETTER_QUEUE = "booking.travel-deleted.dlq";
+
+    static final String USER_EVENTS = "user.events";
+    static final String USER_DELETED_KEY = "user.deleted";
+    static final String USER_DELETED_QUEUE = "booking.user-deleted";
+    static final String USER_DELETED_DEAD_LETTER_QUEUE = "booking.user-deleted.dlq";
 
     @Bean
     TopicExchange travelEvents() {
@@ -61,5 +70,35 @@ class RabbitConfig {
     @Bean
     Binding travelDeletedDeadLetterBinding(Queue travelDeletedDeadLetterQueue, DirectExchange deadLetterExchange) {
         return BindingBuilder.bind(travelDeletedDeadLetterQueue).to(deadLetterExchange).with(DEAD_LETTER_QUEUE);
+    }
+
+    // --- user.deleted (TP-16). Bean names = parameter names: there are several
+    // Queue and TopicExchange beans.
+
+    @Bean
+    TopicExchange userEvents() {
+        return new TopicExchange(USER_EVENTS, true, false);
+    }
+
+    @Bean
+    Queue userDeletedQueue() {
+        return QueueBuilder.durable(USER_DELETED_QUEUE).deadLetterExchange(DEAD_LETTER_EXCHANGE)
+                .deadLetterRoutingKey(USER_DELETED_DEAD_LETTER_QUEUE).build();
+    }
+
+    @Bean
+    Binding userDeletedBinding(Queue userDeletedQueue, TopicExchange userEvents) {
+        return BindingBuilder.bind(userDeletedQueue).to(userEvents).with(USER_DELETED_KEY);
+    }
+
+    @Bean
+    Queue userDeletedDeadLetterQueue() {
+        return QueueBuilder.durable(USER_DELETED_DEAD_LETTER_QUEUE).build();
+    }
+
+    @Bean
+    Binding userDeletedDeadLetterBinding(Queue userDeletedDeadLetterQueue, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(userDeletedDeadLetterQueue).to(deadLetterExchange)
+                .with(USER_DELETED_DEAD_LETTER_QUEUE);
     }
 }

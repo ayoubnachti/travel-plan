@@ -3,7 +3,7 @@
 # - vhost "travel-plan"
 # - one user per service that uses messaging (<service>_svc), password from dev Vault
 #   (secret/<service>/rabbitmq). No tags: they cannot log in to the management UI.
-#   Rights per service: see service_rights below (TP-18 narrowed booking; TP-17 narrows travel).
+#   Rights per service: see service_rights below (TP-18 booking, TP-17 travel, TP-16 user).
 # - "admin" (management UI) with the password from .env
 # - the default "guest" user deleted
 # - proof: each service user can log in, has no tags and no rights outside the vhost
@@ -29,14 +29,18 @@ list() { rmq "$@" --no-table-headers | tr -d '\r'; }
 
 # RabbitMQ rights of a service user on the vhost: configure, write, read (regexes).
 # Keep in step with app_rabbitmq_permissions in infra/ansible/roles/app/defaults/main.yml.
+# user (TP-16): declares user.events (same arguments as booking) and publishes to it; reads nothing.
 # travel (TP-17): declares travel.events (same arguments as booking) and publishes to it; reads nothing.
-# booking (TP-18): declares travel.events (same arguments as travel) and its own booking.* queues and
-# dead-letter exchange; binds its queue to travel.events (needs write on the queue, read on the exchange).
+# booking (TP-18, TP-16): declares travel.events and user.events (same arguments as their owners) and its
+# own booking.* queues and dead-letter exchange; binds its queues to both exchanges (needs write on the
+# queue, read on the exchange).
 service_rights() {
   case "$1" in
+    user)    printf '%s\n' '^user\.events$' '^user\.events$' '^$' ;;
     travel)  printf '%s\n' '^travel\.events$' '^travel\.events$' '^$' ;;
-    booking) printf '%s\n' '^(travel\.events|booking\..*)$' '^booking\..*$' '^(travel\.events|booking\..*)$' ;;
-    *) printf '%s\n' '.*' '.*' '.*' ;;
+    booking) printf '%s\n' '^(travel\.events|user\.events|booking\..*)$' '^booking\..*$' \
+               '^(travel\.events|user\.events|booking\..*)$' ;;
+    *) die "no RabbitMQ rights defined for service '$1'" ;;
   esac
 }
 
@@ -62,6 +66,20 @@ v_root status >/dev/null 2>&1 || die "Vault not reachable: run ./scripts/dev-up.
 dc exec -T rabbitmq rabbitmq-diagnostics -q ping >/dev/null \
   || die "RabbitMQ not ready: run 'docker compose -f compose.yaml -f compose.dev.yaml up -d --wait rabbitmq'"
 
+# Every Vault value first (TP-43): a failed read stops here, before anything is written to RabbitMQ.
+log "Reading the service passwords from dev Vault"
+declare -A PASSWORDS
+for s in "${SERVICES[@]}"; do
+  user="${s}_svc"
+  username="$(v_root kv get -field=username "secret/$s/rabbitmq" | tr -d '\r')" \
+    || die "$s: cannot read secret/$s/rabbitmq from Vault (check VAULT_DEV_ROOT_TOKEN, run ./scripts/vault-seed-dev.sh)"
+  password="$(v_root kv get -field=password "secret/$s/rabbitmq" | tr -d '\r')" \
+    || die "$s: cannot read the password in secret/$s/rabbitmq from Vault"
+  [ "$username" = "$user" ] || die "$s: Vault username is '$username', expected '$user'"
+  [ -n "$password" ] || die "$s: empty password in secret/$s/rabbitmq"
+  PASSWORDS[$s]="$password"
+done
+
 log "Vhost $VHOST"
 list list_vhosts name | grep -qx "$VHOST" \
   || rmq add_vhost "$VHOST" --description "Travel-Plan events (outbox relay, TP-17)" >/dev/null
@@ -70,18 +88,11 @@ log "Admin user (management UI)"
 upsert_user admin "$ADMIN_PW" '.*' '.*' '.*'
 rmq set_user_tags admin administrator >/dev/null
 
-declare -A PASSWORDS
 for s in "${SERVICES[@]}"; do
   user="${s}_svc"
-  username="$(v_root kv get -field=username "secret/$s/rabbitmq" | tr -d '\r')" \
-    || die "$s: cannot read secret/$s/rabbitmq from Vault (run ./scripts/vault-seed-dev.sh)"
-  password="$(v_root kv get -field=password "secret/$s/rabbitmq" | tr -d '\r')"
-  [ "$username" = "$user" ] || die "$s: Vault username is '$username', expected '$user'"
-  [ -n "$password" ] || die "$s: empty password in secret/$s/rabbitmq"
-  PASSWORDS[$s]="$password"
   log "Service user $user"
   { read -r configure; read -r write; read -r read; } < <(service_rights "$s")
-  upsert_user "$user" "$password" "$configure" "$write" "$read"
+  upsert_user "$user" "${PASSWORDS[$s]}" "$configure" "$write" "$read"
 done
 
 if list list_users | cut -f1 | grep -qx guest; then

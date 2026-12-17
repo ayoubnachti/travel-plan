@@ -18,13 +18,27 @@
           vault() { docker exec -e VAULT_TOKEN "$V" vault "$@"; }
           psql_admin() { docker exec -i "$P" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"; }
           psql_as() { docker exec -i -e PGPASSWORD "$P" psql -X -h 127.0.0.1 -U "$1" -d "$2" -tAc 'SELECT current_user'; }
+          fail() { echo "FAIL $*"; exit 1; }
+          # Same helper as in the RabbitMQ step (TP-43): one Vault value into VAR, on its own line.
+          get() {
+            local out
+            out=$(vault kv get -field="$3" "$2") || fail "Vault read $2 $3 failed (check VAULT_TOKEN)"
+            [ -n "$out" ] || fail "Vault value $2 $3 is empty"
+            printf -v "$1" '%s' "$out"
+          }
           services=({{ app_services | join(' ') }})
+
+          # Every Vault value first: a bad token stops here, before anything is written to PostgreSQL.
+          declare -A pw
+          for s in "${services[@]}"; do
+            get vault_user "secret/$s/db" username
+            [ "$vault_user" = "${s}_svc" ] || fail "$s: Vault username is not ${s}_svc"
+            get "pw[$s]" "secret/$s/db" password
+          done
 
           for s in "${services[@]}"; do
             role=${s}_svc; db=${s}_db
-            [ "$(vault kv get -field=username "secret/$s/db")" = "$role" ] \
-              || { echo "FAIL $s: Vault username is not $role"; exit 1; }
-            PGPASSWORD=$(vault kv get -field=password "secret/$s/db"); export PGPASSWORD
+            PGPASSWORD=${pw[$s]}; export PGPASSWORD
             owner=$(psql_admin -tAc "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$db'")
             if [ "$owner" = "$role" ] && [ "$(psql_as "$role" "$db" 2>/dev/null)" = "$role" ]; then
               continue
@@ -59,7 +73,7 @@
           n={{ app_services | length }}   # Jinja value: the bash array-length syntax would open a Jinja comment
           for i in "${!services[@]}"; do
             s=${services[$i]}; other=${services[$(( (i + 1) % n ))]}
-            PGPASSWORD=$(vault kv get -field=password "secret/$s/db"); export PGPASSWORD
+            PGPASSWORD=${pw[$s]}; export PGPASSWORD
             [ "$(psql_as "${s}_svc" "${s}_db")" = "${s}_svc" ] || { echo "FAIL $s: cannot open ${s}_db"; exit 1; }
             if out=$(psql_as "${s}_svc" "${other}_db" 2>&1); then echo "FAIL $s: CAN open ${other}_db"; exit 1; fi
             case "$out" in
@@ -86,10 +100,20 @@
           vault() { docker exec -e VAULT_TOKEN "$V" vault "$@"; }
           rmq() { docker exec -i "$R" rabbitmqctl -q "$@"; }
           list() { rmq "$@" --no-table-headers; }
+          fail() { echo "FAIL $*"; exit 1; }
+          # get VAR path field: read one Vault value into VAR, stop on a failed read or an empty value
+          # (TP-43). Call it on its own line, never as "$(get ...)": the exit would only end the subshell.
+          get() {
+            local out
+            out=$(vault kv get -field="$3" "$2") || fail "Vault read $2 $3 failed (check VAULT_TOKEN)"
+            [ -n "$out" ] || fail "Vault value $2 $3 is empty"
+            printf -v "$1" '%s' "$out"
+          }
 
           # user password tags configure write read
           ensure_user() {
             local u=$1 pw=$2 tags=$3 c=$4 w=$5 r=$6
+            [ -n "$u" ] && [ -n "$pw" ] || fail "empty user name or password for user '$u'"
             if ! list list_users | cut -f1 | grep -qx "$u"; then
               printf '%s\n' "$pw" | rmq add_user "$u" >/dev/null; echo "CHANGED user $u added"
             elif ! printf '%s\n' "$pw" | rmq authenticate_user "$u" >/dev/null 2>&1; then
@@ -106,13 +130,19 @@
             fi
           }
 
+          # Every Vault value first: a bad token stops here, before anything is written to RabbitMQ.
+          get admin_user secret/infra/rabbitmq username
+          get admin_pw secret/infra/rabbitmq password
+          {% for s in app_rabbitmq_services %}
+          get pw_{{ s }} secret/{{ s }}/rabbitmq password
+          {% endfor %}
+
           list list_vhosts name | grep -qx "$VHOST" \
             || { rmq add_vhost "$VHOST" >/dev/null; echo "CHANGED vhost $VHOST"; }
 
-          ensure_user "$(vault kv get -field=username secret/infra/rabbitmq)" \
-                      "$(vault kv get -field=password secret/infra/rabbitmq)" administrator '.*' '.*' '.*'
+          ensure_user "$admin_user" "$admin_pw" administrator '.*' '.*' '.*'
           {% for s in app_rabbitmq_services %}
-          ensure_user {{ s }}_svc "$(vault kv get -field=password secret/{{ s }}/rabbitmq)" '' \
+          ensure_user {{ s }}_svc "$pw_{{ s }}" '' \
                       '{{ app_rabbitmq_permissions[s][0] }}' '{{ app_rabbitmq_permissions[s][1] }}' '{{ app_rabbitmq_permissions[s][2] }}'
           {% endfor %}
 

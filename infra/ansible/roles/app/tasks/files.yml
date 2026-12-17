@@ -71,6 +71,29 @@
   check_mode: false
   when: (app_missing_logins + app_missing_passwords) | length > 0 or (app_provision | bool)
 
+# TP-43: a wrong or expired VAULT_TOKEN stops the run here, before any file or data store is touched.
+# The output holds the token, so it stays hidden; the assert below gives the message.
+- name: Check the Vault token
+  community.docker.docker_container_exec:
+    container: "{{ app_vault_container }}"
+    argv: [vault, token, lookup, -format=json]
+    env: {VAULT_TOKEN: "{{ app_vault_token }}"}
+  register: app_vault_token_check
+  changed_when: false
+  failed_when: false   # judged below, with a readable message
+  check_mode: false
+  no_log: true
+  when: app_provision | bool
+
+- name: Stop if the Vault token is not valid
+  ansible.builtin.assert:
+    that: app_vault_token_check.rc | int == 0
+    fail_msg: >-
+      VAULT_TOKEN is not valid for this Vault (wrong, expired or from another Vault). No Vault login,
+      password file or data store was changed. See docs/ops/deploy.md, "Troubleshooting".
+    quiet: true
+  when: app_provision | bool
+
 # --- one Vault login per service -------------------------------------------------------------------
 # role_id + a new secret_id, written straight from Vault into a root-only env file.
 # The env names are Spring Cloud Vault's properties (spring.cloud.vault.app-role.role-id / secret-id).

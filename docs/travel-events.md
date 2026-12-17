@@ -17,7 +17,8 @@ RabbitMQ rights: [data-stores.md](ops/data-stores.md).
    returned because no queue is bound → the row stays unsent and is tried again when the claim
    expires. So an event can be sent twice, never lost. Booking handles each `eventId` once.
 4. **The trace goes along.** The row keeps the request's W3C `traceparent`; the relay puts it on
-   the message, so the delete request and the booking clean-up belong to the same trace (ADR-012).
+   the message (ADR-012). Booking doesn't continue it yet: it has no tracing library until TP-32,
+   so its log lines show no trace id.
 5. **RabbitMQ down doesn't stop travel.** RabbitMQ is left out of travel's (and booking's) health
    check on purpose: otherwise Eureka and the gateway would drop both replicas and every travel route
    would answer 503 (seen in dev before the fix). Deletes keep working; events wait in the outbox.

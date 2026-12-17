@@ -53,12 +53,13 @@ and on the server (`app_rabbitmq_permissions` in the Ansible `app` role):
 
 | User | Configure | Write | Read | Why |
 |---|---|---|---|---|
-| `booking_svc` (TP-18) | `travel.events`, `booking.*` | `booking.*` | `travel.events`, `booking.*` | declares `travel.events` (same arguments as `travel`), its queue `booking.travel-deleted`, the dead-letter exchange `booking.dlx` and queue `booking.travel-deleted.dlq`; binding its queue needs write on the queue and read on the exchange |
+| `booking_svc` (TP-18, TP-16) | `travel.events`, `user.events`, `booking.*` | `booking.*` | `travel.events`, `user.events`, `booking.*` | declares `travel.events` and `user.events` (same arguments as their owners), its queues `booking.travel-deleted` and `booking.user-deleted`, the dead-letter exchange `booking.dlx` and the two `.dlq` queues; binding a queue needs write on the queue and read on the exchange |
 | `travel_svc` (TP-17) | `travel.events` | `travel.events` | nothing | declares `travel.events` (same arguments as `booking`) and publishes to it ([travel-events.md](../travel-events.md)) |
-| `user_svc` | `.*` | `.*` | `.*` | narrowed by TP-16 part 2 |
+| `user_svc` (TP-16) | `user.events` | `user.events` | nothing | declares `user.events` (same arguments as `booking`) and publishes to it ([user-events.md](../user-events.md)) |
 
-Known limit: `configure` on `travel.events` also lets `travel_svc` and `booking_svc` delete that exchange.
-Booking never does; it is the price of declaring it in any start order.
+Known limit: `configure` on an exchange also lets its users delete it (`travel.events`: `travel_svc`,
+`booking_svc`; `user.events`: `user_svc`, `booking_svc`).
+No service ever does; it is the price of declaring them in any start order.
 
 The RabbitMQ image allows `guest/guest` from the network (`loopback_users.guest = false`
 in its default config). Our config sets it back to `true`, and the script deletes `guest`.

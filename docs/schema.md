@@ -134,16 +134,28 @@ erDiagram
         timestamptz revoked_at "null = not revoked"
         timestamptz created_at
     }
+    outbox_events {
+        uuid id PK "= eventId"
+        uuid aggregate_id "user id, no FK"
+        varchar event_type
+        jsonb payload
+        varchar traceparent
+        timestamptz created_at
+        timestamptz published_at "null = not sent"
+        varchar claimed_by
+        timestamptz locked_until
+    }
 ```
 
 | Table | Why it looks like this |
 |---|---|
 | `users` | One row per account. `role` is text with a CHECK, not a PostgreSQL enum: JPA maps it with `@Enumerated(STRING)`, and adding a role later is one CHECK change. `username` is unique and must be lower case, so `Admin` and `admin` can't both exist. Only a BCrypt hash of the password is stored. `email` (unique, lower case) and `full_name` were added by V2 (TP-16): nullable first, existing rows filled (the seeded `admin` got `admin@travel-plan.local`), then `NOT NULL`, so V2 also runs on a database that already holds data. |
 | `refresh_tokens` | Only a SHA-256 hash of each refresh token is stored: a copy of the database gives no usable token. Each refresh revokes the old row and adds a new one (rotation, ADR-013). |
+| `outbox_events` (TP-16, V3) | Same table as travel's outbox (travel's V2 + V3 in one migration): the `user.deleted` row is written in the same transaction as the delete (ADR-005). `aggregate_id` has no foreign key: the user is gone when the row is sent. Details: [user-events.md](user-events.md). |
 
 | Delete | Effect |
 |---|---|
-| a user | its refresh tokens are deleted (`ON DELETE CASCADE`). Its bookings are deleted by the `user.deleted` event (ADR-005, TP-16 part 2). The API refuses to delete your own account or the last ADMIN (ADR-015, [users-api.md](users-api.md)). |
+| a user | its refresh tokens are deleted (`ON DELETE CASCADE`). Its bookings are deleted, and their places freed, by the `user.deleted` event (ADR-005, [user-events.md](user-events.md)). The API refuses to delete your own account or the last ADMIN (ADR-015, [users-api.md](users-api.md)). |
 
 ### `booking_db` (TP-18)
 
