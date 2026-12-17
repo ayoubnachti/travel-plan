@@ -15,10 +15,7 @@ jenkins:
       users:
         - id: "${JENKINS_ADMIN_ID}"
           password: "${JENKINS_ADMIN_PASSWORD}"
-          properties:
-            - mailer:
-                emailAddress: "${NOTIFY_EMAIL}"
-        # Travel-Plan developer (Youssef). Password from jenkins/.env.
+        # Travel-Plan developer (Youssef). Password from .env.
         # JCasC re-applies it on every start: a password changed in the UI is reset.
         - id: "Jaouhar-Yossef"
           password: "${JENKINS_YOUSSEF_PASSWORD}"
@@ -73,13 +70,6 @@ credentials:
   system:
     domainCredentials:
       - credentials:
-          # Git host token (used by the Multibranch job + checkouts)
-          - usernamePassword:
-              id: "git-token"
-              scope: GLOBAL
-              username: "${GIT_USERNAME}"
-              password: "${GIT_TOKEN}"
-              description: "Git host PAT, read-only"
           # SSH key the controller uses to launch agents (System scope)
           - basicSSHUserPrivateKey:
               id: "agent-ssh-key"
@@ -89,33 +79,6 @@ credentials:
               privateKeySource:
                 directEntry:
                   privateKey: "${decodeBase64:${AGENT_SSH_KEY_B64}}"
-          # The app's runtime settings (.env for compose.yml), used by the deploy
-          - file:
-              id: "ecommerce-env"
-              scope: GLOBAL
-              fileName: "app.env"
-              secretBytes: "${APP_ENV_B64}"
-              description: "App .env for deploys (base64 in jenkins/.env)"
-          # Gmail app password for notifications
-          - usernamePassword:
-              id: "gmail-smtp"
-              scope: GLOBAL
-              username: "${SMTP_USERNAME}"
-              password: "${SMTP_APP_PASSWORD}"
-              description: "Gmail SMTP app password"
-          #
-          - string:
-              scope: GLOBAL
-              id: sonar-token
-              description: SonarQube analysis token
-              secret: "${SONAR_TOKEN}"
-          # Nexus CI user: resolves dependencies, publishes JARs and images (no admin, no delete)
-          - usernamePassword:
-              id: "nexus-ci"
-              scope: GLOBAL
-              username: "${NEXUS_CI_USER}"
-              password: "${NEXUS_CI_PASSWORD}"
-              description: "Nexus ci-deployer"
           # GitHub App for the travel-plan Multibranch job (TP-8): checkout + commit statuses.
           # Installed on ayoubnachti/travel-plan only. Key: PKCS#8 PEM, base64 in jenkins/.env.
           - gitHubApp:
@@ -148,7 +111,6 @@ credentials:
 unclassified:
   location:
     url: "${JENKINS_URL}"             # http://localhost:8080/ locally; https://jenkins... on the server
-    adminAddress: "${NOTIFY_EMAIL}"
 
   # GitHub webhook endpoint advertised to the hook config
   gitHubPluginConfig:
@@ -156,35 +118,11 @@ unclassified:
     hookSecretConfigs:
       - credentialsId: "github-webhook-secret"
 
-  # Extended E-mail (emailext) — 587/TLS, authenticated. NOT 465/SSL.
-  email-ext:
-    charset: "UTF-8"
-    defaultContentType: "text/plain"
-    defaultRecipients: "${NOTIFY_EMAIL}"
-    defaultSubject: "$PROJECT_NAME - Build #$BUILD_NUMBER - $BUILD_STATUS"
-    defaultBody: |-
-      $PROJECT_NAME - Build #$BUILD_NUMBER - $BUILD_STATUS
-      Console: $BUILD_URL console
-    mailAccount:
-      credentialsId: "gmail-smtp"
-      smtpHost: "smtp.gmail.com"
-      smtpPort: "587"
-      useTls: true
-      useSsl: false
-
-  # Plain Mailer (kept consistent with emailext; some plugins read it)
-  mailer:
-    charset: "UTF-8"
-    useSsl: false
-    useTls: true
-    smtpHost: "smtp.gmail.com"
-    smtpPort: "587"
-
   sonarglobalconfiguration:
     installations:
       - name: sonarqube
         serverUrl: http://sonarqube:9000
-        credentialsId: sonar-token
+        credentialsId: sonar-travel-plan
         webhookSecretId: sonar-webhook-secret
 
 tool:
@@ -194,7 +132,7 @@ tool:
         home: "git"
   # JDK 25 for travel-plan (TP-8). Path is on agent-backend only: use
   # `tools { jdk 'jdk25' }` in stages on `agent { label 'backend' }`.
-  # Agents' default JAVA_HOME stays JDK 21 (buy-01).
+  # The agents' default JAVA_HOME stays JDK 21 (it runs the agent process).
   jdk:
     installations:
       - name: "jdk25"

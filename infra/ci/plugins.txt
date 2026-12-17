@@ -1,4 +1,4 @@
-# Plugins for the shared CI controller (buy-01 + travel-plan), pinned.
+# Plugins for the Travel-Plan CI controller, pinned. buy-01 CI dropped in TP-29.
 # Checked 2026-12-04 (TP-8) against the Jenkins 2.580.3 update center
 # (jenkins-plugin-cli --available-updates) and the security advisories up to 2026-11-25.
 # Bump together when Jenkins is upgraded. Never install or update plugins from the UI:
@@ -30,10 +30,8 @@ plain-credentials:199.v9f8e1f741799
 # Agents over SSH
 ssh-slaves:3.1097.v868116049892
 
-# Tests + email
+# Tests
 junit:1458.1460.vd53b_087eeb_2c
-email-ext:2038.v7b_8817a_499d9
-mailer:534.v1b_36f5864073
 
 # Quality-of-life used in the pipeline
 timestamper:1.31
