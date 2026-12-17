@@ -11,11 +11,13 @@ public final class PaymentMethodDtos {
     private PaymentMethodDtos() {
     }
 
+    // enabled is a required Boolean: a missing or null value is a validation 400
+    // (ADR-020), whatever Jackson's null-for-primitives setting is.
     public record CreatePaymentMethodRequest(@NotNull PaymentProvider provider,
-            @NotBlank @Size(max = 100) String displayName, boolean enabled) {
+            @NotBlank @Size(max = 100) String displayName, @NotNull Boolean enabled) {
     }
 
-    public record UpdatePaymentMethodRequest(@NotBlank @Size(max = 100) String displayName, boolean enabled) {
+    public record UpdatePaymentMethodRequest(@NotBlank @Size(max = 100) String displayName, @NotNull Boolean enabled) {
     }
 
     public record PaymentMethodResponse(UUID id, PaymentProvider provider, String displayName, boolean available,

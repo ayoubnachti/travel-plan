@@ -127,6 +127,23 @@ class PaymentMethodControllerTest {
     }
 
     @Test
+    void missingOrNullEnabledGives400() throws Exception {
+        expectProblem(admin(post("/api/payment-methods").content("""
+                {"provider":"PAYPAL","displayName":"PayPal"}
+                """)), 400);
+        expectProblem(admin(post("/api/payment-methods").content("""
+                {"provider":"PAYPAL","displayName":"PayPal","enabled":null}
+                """)), 400);
+        expectProblem(admin(put("/api/payment-methods/" + METHOD_ID).content("""
+                {"displayName":"PayPal"}
+                """)), 400);
+        expectProblem(admin(put("/api/payment-methods/" + METHOD_ID).content("""
+                {"displayName":"PayPal","enabled":null}
+                """)), 400);
+        verifyNoInteractions(service);
+    }
+
+    @Test
     void deleteGives204() throws Exception {
         admin(delete("/api/payment-methods/" + METHOD_ID)).andExpect(status().isNoContent());
         verify(service).delete(METHOD_ID);
