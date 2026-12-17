@@ -31,4 +31,10 @@ The development server is available at `http://localhost:4200/`.
 
 - `/users` provides user search, role filtering, pagination, account CRUD, and travel-manager reassignment when deletion conflicts with assigned travels.
 - `/travelers` provides travel selection, traveler listing and capacity, adding TRAVELER accounts to a travel, and confirmed traveler removal.
+- `/travels` provides travel list/details, CRUD, optimistic-locking updates, and management of destinations, activities, accommodations, and transports.
+- `/payment-methods` provides payment-method CRUD and HTTP 409 handling for in-use provider records.
 - Search on `/users` is performed in the browser against the currently loaded page because the users API exposes no search parameter.
+
+The TP-21 payment backend only implements payment-method records. Stripe Checkout, PayPal Orders,
+webhooks, transactions, test-payment execution and a payment result page are not exposed by the API
+and are therefore intentionally not included in this TP-22 frontend implementation.
