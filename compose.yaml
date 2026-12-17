@@ -209,7 +209,7 @@ services:
   # Not read-only: the image entrypoint writes environment settings into conf/neo4j.conf
   # on every start. Every other hardening rule applies (ADR-017, exceptions in docs/ops/).
   neo4j:
-    image: neo4j:2026.10.2-community
+    image: neo4j:2026.11.0-community
     restart: unless-stopped
     user: "7474:7474"
     environment:
