@@ -1,0 +1,33 @@
+---
+# ci role (TP-29): the CI stack (Jenkins controller, 2 agents, SonarQube + its database).
+# Runbook: docs/ops/ci-server.md. Never run by Jenkins: a controller must not restart itself.
+
+# Compose project name. Kept from the nexus setup: Docker named the volumes after it
+# (jenkins_jenkins_home, jenkins_sonar_db, ...), so the same name keeps every job, build and Sonar result.
+ci_project: jenkins
+
+# Server folder, owned by root. Holds the files below plus .env (secrets, never in the repo).
+ci_dir: /opt/travel-plan/ci
+
+# Files copied from infra/ci/ in the checkout Ansible runs from. Listed one by one on purpose:
+# copying the whole folder would also copy a local .env from the laptop over the server's.
+ci_files:
+  - .dockerignore
+  - .env.example
+  - docker-compose.yml
+  - docker-compose.server.yml
+  - Dockerfile.controller
+  - casc.yaml
+  - plugins.txt
+  - agent-backend/Dockerfile
+  - agent-backend/docker-socket-access.sh
+  - agent-frontend/Dockerfile
+  - sonarqube/Dockerfile
+
+# false = only copy the files and check them (secrets, Compose); the running CI stack is not touched.
+# Used to test the role before a maintenance window (docs/ops/ci-server.md).
+ci_start: true
+
+# Checked through Caddy after the stack is up: 200 once JCasC has applied the config
+# (a broken casc.yaml stops Jenkins from starting, so the check fails).
+ci_public_url: https://jenkins.ayoubnachti.dev/login

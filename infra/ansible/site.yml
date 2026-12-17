@@ -1,6 +1,6 @@
 ---
 # Sets up the whole server. Roles are added ticket by ticket:
-#   TP-23 common, docker -> TP-24 vault -> TP-26 caddy -> TP-25 app (also alone in deploy.yml)
+#   TP-23 common, docker -> TP-24 vault -> TP-26 caddy -> TP-25 app (also alone in deploy.yml) -> TP-29 ci
 # Always dry-run first:  scripts/ansible.sh ansible-playbook site.yml --check --diff
 - name: Configure the OCI server
   hosts: oci
@@ -29,3 +29,6 @@
     # Build and run the app (TP-25). deploy.yml runs only this role (Jenkins).
     - role: app
       tags: [app]
+    # The CI stack (TP-29). Only by hand: Jenkins never runs this role.
+    - role: ci
+      tags: [ci]

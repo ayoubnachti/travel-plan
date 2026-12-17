@@ -1,0 +1,2 @@
+# Never sent to the Docker daemon as build context (secrets for Compose and JCasC only).
+.env

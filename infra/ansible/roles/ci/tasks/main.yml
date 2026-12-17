@@ -1,0 +1,198 @@
+---
+# ci role (TP-29): copy the CI config, check the secrets file, build and start the CI stack.
+# Runbook: docs/ops/ci-server.md. Order: files -> secrets check -> Compose -> check through Caddy.
+
+- name: Create the CI folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - "{{ ci_dir }}"
+    - "{{ ci_dir }}/agent-backend"
+    - "{{ ci_dir }}/agent-frontend"
+    - "{{ ci_dir }}/sonarqube"
+
+- name: Copy the CI config from infra/ci
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../ci/{{ item }}"
+    dest: "{{ ci_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ ci_files }}"
+  register: ci_copy
+
+# .env is made by hand once (docs/ops/ci-server.md, "Secrets"). Ansible never writes it.
+- name: Look for the secrets file
+  ansible.builtin.stat:
+    path: "{{ ci_dir }}/.env"
+  register: ci_env
+
+- name: Stop if the secrets file is missing
+  ansible.builtin.assert:
+    that: ci_env.stat.exists
+    fail_msg: >-
+      {{ ci_dir }}/.env is missing. Create it from .env.example (docs/ops/ci-server.md, "Secrets"), then re-run.
+    quiet: true
+
+- name: Keep the secrets file readable by root only
+  ansible.builtin.file:
+    path: "{{ ci_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+
+# Prints key NAMES only, never values. A key counts as missing when it is absent, empty or
+# still the placeholder "change-me". In a dry run the example file may not be copied yet: then
+# the check reads the server's current one, or is skipped on the very first run.
+- name: Find secrets missing from .env
+  ansible.builtin.shell: |
+    set -eu
+    cd {{ ci_dir }}
+    [ -f .env.example ] || exit 0
+    missing=""
+    for key in $(sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p' .env.example); do
+      if ! grep -Eq "^${key}=.+" .env || grep -Eq "^${key}=change-me$" .env; then
+        missing="$missing $key"
+      fi
+    done
+    echo "$missing"
+  args:
+    executable: /bin/bash
+  register: ci_missing
+  changed_when: false
+  check_mode: false
+
+- name: Stop if a secret is missing
+  ansible.builtin.assert:
+    that: ci_missing.stdout | trim == ''
+    fail_msg: "Missing or placeholder in {{ ci_dir }}/.env:{{ ci_missing.stdout }}"
+    quiet: true
+
+# Validates both files together with .env (a ${VAR:?} without a value fails here, not at start).
+# Skipped only in a dry run whose files are not on the server yet.
+- name: Check the Compose files
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --project-directory={{ ci_dir }}
+      - --project-name={{ ci_project }}
+      - --file={{ ci_dir }}/docker-compose.yml
+      - --file={{ ci_dir }}/docker-compose.server.yml
+      - config
+      - --quiet
+  changed_when: false
+  check_mode: false
+  when: not (ansible_check_mode and ci_copy is changed)
+
+# What the running stack was last started from: .applied holds a hash of all CI files and one of
+# the controller's plugin inputs, written after a successful start. Comparing against it (not
+# against "did the copy change") keeps a test run with ci_start=false from hiding a change from
+# the next real run.
+- name: Hash the CI files
+  ansible.builtin.set_fact:
+    ci_hash_config: >-
+      {{ query('ansible.builtin.file', *(ci_files | map('regex_replace', '^', playbook_dir ~ '/../ci/')))
+         | join('\n') | hash('sha256') }}
+    ci_hash_plugins: >-
+      {{ query('ansible.builtin.file', playbook_dir ~ '/../ci/plugins.txt', playbook_dir ~ '/../ci/Dockerfile.controller')
+         | join('\n') | hash('sha256') }}
+
+- name: Look for the last applied state
+  ansible.builtin.stat:
+    path: "{{ ci_dir }}/.applied"
+  register: ci_applied_file
+
+- name: Read the last applied state
+  ansible.builtin.slurp:
+    path: "{{ ci_dir }}/.applied"
+  register: ci_applied_raw
+  when: ci_applied_file.stat.exists
+
+# No .applied yet (first run of this role): everything counts as changed.
+# The controller image copies its plugins into jenkins_home only when they are missing there, so
+# a changed plugin list would never reach the running controller. When plugins.txt or the
+# controller Dockerfile changed: stop the controller and empty jenkins_home/plugins; the new image
+# then copies its own plugins in on start (TP-8 rule, docs/ops/ci-server.md "How to upgrade").
+- name: Compare with the last applied state
+  vars:
+    ci_applied: "{{ (ci_applied_raw.content | b64decode | from_yaml) if ci_applied_file.stat.exists else {} }}"
+  ansible.builtin.set_fact:
+    ci_rebuild: "{{ ci_applied.get('config') != ci_hash_config }}"
+    ci_plugins_changed: "{{ ci_applied.get('plugins') != ci_hash_plugins }}"
+
+- name: Show what will change
+  ansible.builtin.debug:
+    msg: "Rebuild images: {{ ci_rebuild }}. Replace controller plugins: {{ ci_plugins_changed }}. Start: {{ ci_start | bool }}."
+
+- name: Stop the controller before replacing its plugins
+  community.docker.docker_compose_v2:
+    project_src: "{{ ci_dir }}"
+    project_name: "{{ ci_project }}"
+    files:
+      - docker-compose.yml
+      - docker-compose.server.yml
+    services: [jenkins]
+    state: stopped
+  when: ci_start | bool and ci_plugins_changed and not ansible_check_mode
+
+- name: Empty jenkins_home/plugins
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --network=none
+      - --user=0
+      - --entrypoint=sh
+      - --volume={{ ci_project }}_jenkins_home:/var/jenkins_home
+      # The controller's base image, read from its FROM line (one place for the version).
+      - "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../ci/Dockerfile.controller') | regex_search('^FROM (\\S+)', '\\1', multiline=True) | first }}"
+      - -c
+      - rm -rf /var/jenkins_home/plugins && mkdir /var/jenkins_home/plugins && chown 1000:1000 /var/jenkins_home/plugins
+  changed_when: true
+  when: ci_start | bool and ci_plugins_changed and not ansible_check_mode
+
+# Images are rebuilt only when a CI file changed since the last start (layer cache: unchanged
+# images keep their id, so only those containers are recreated). remove_orphans removes containers of services that
+# are no longer in the file (mongo-test, TP-29).
+- name: Build and start the CI stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ ci_dir }}"
+    project_name: "{{ ci_project }}"
+    files:
+      - docker-compose.yml
+      - docker-compose.server.yml
+    build: "{{ 'always' if ci_rebuild else 'never' }}"
+    remove_orphans: true
+    state: present
+    wait: true
+    wait_timeout: 600
+  when: ci_start | bool and not (ansible_check_mode and ci_copy is changed)
+
+- name: Check Jenkins through Caddy
+  delegate_to: localhost
+  become: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  ansible.builtin.uri:
+    url: "{{ ci_public_url }}"
+  register: ci_login
+  until: ci_login.status == 200
+  retries: 30
+  delay: 10
+  check_mode: false
+  when: ci_start | bool and not ansible_check_mode
+
+- name: Record what the stack now runs
+  ansible.builtin.copy:
+    dest: "{{ ci_dir }}/.applied"
+    content: "{{ {'config': ci_hash_config, 'plugins': ci_hash_plugins} | to_nice_yaml }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: ci_start | bool and not ansible_check_mode
