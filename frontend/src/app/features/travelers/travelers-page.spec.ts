@@ -130,6 +130,34 @@ describe('TravelersPage', () => {
     return element.querySelector('.alert-danger')?.textContent?.trim();
   }
 
+  it('should announce each loading state with an output element', () => {
+    createPage();
+    const element = fixture.nativeElement as HTMLElement;
+    const outputs = () =>
+      Array.from(element.querySelectorAll('output')).map((output) => output.textContent?.trim());
+
+    expect(outputs()).toEqual(['Loading travels...']);
+
+    travelsResponse$.next([travel]);
+    fixture.detectChanges();
+
+    // Travels loaded: travelers and the selected travel's bookings are still loading.
+    expect(outputs()).toEqual(['Loading available travelers...', 'Loading bookings...']);
+
+    travelersResponse$.next({
+      content: [traveler],
+      page: 0,
+      size: 100,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    bookingsResponse$.next([]);
+    fixture.detectChanges();
+
+    expect(outputs()).toEqual([]);
+    expect(element.querySelector('[role="status"]')).toBeNull();
+  });
+
   it('should load travels and select the first travel', () => {
     const page = createPage();
 

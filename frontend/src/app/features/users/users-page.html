@@ -312,7 +312,7 @@
           }
 
           @if (loadingManagers()) {
-            <p class="mb-3" role="status">Loading available travel managers...</p>
+            <output class="d-block mb-3">Loading available travel managers...</output>
           }
 
           @if (availableManagers().length > 0) {
@@ -423,10 +423,10 @@
       </div>
 
       @if (loading()) {
-        <div class="text-center py-5" role="status">
-          <div class="spinner-border text-primary" aria-hidden="true"></div>
-          <p class="text-secondary mt-2 mb-0">Loading users...</p>
-        </div>
+        <output class="d-block text-center py-5">
+          <span class="spinner-border text-primary" aria-hidden="true"></span>
+          <span class="d-block text-secondary mt-2 mb-0">Loading users...</span>
+        </output>
       } @else if (errorMessage()) {
         <div class="alert alert-danger" role="alert">
           {{ errorMessage() }}

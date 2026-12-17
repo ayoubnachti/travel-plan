@@ -123,6 +123,10 @@ describe('UsersPage', () => {
 
     expect(fixture.nativeElement.textContent).toContain('Users');
     expect(fixture.nativeElement.textContent).toContain('Loading users...');
+    expect(fixture.nativeElement.querySelector('output')?.textContent?.trim()).toBe(
+      'Loading users...',
+    );
+    expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
     expect(fixture.componentInstance.loading()).toBe(true);
     expect(listCalls).toEqual([{ page: 0, size: 10 }]);
   });
@@ -623,12 +627,18 @@ describe('UsersPage', () => {
     expect(managerTravelCalls).toEqual(['user-1']);
 
     managerTravelResponse$.next([{} as Travel]);
+    fixture.detectChanges();
 
     expect(listCalls[1]).toEqual({
       role: 'TRAVEL_MANAGER',
       page: 0,
       size: 100,
     });
+    expect(
+      Array.from(fixture.nativeElement.querySelectorAll('output') as NodeListOf<HTMLElement>).map(
+        (output) => output.textContent?.trim(),
+      ),
+    ).toContain('Loading available travel managers...');
 
     const replacementManager: User = {
       ...users[0],
