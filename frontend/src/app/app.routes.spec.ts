@@ -18,9 +18,12 @@ describe('app routes', () => {
     expect(shell.canActivateChild).toEqual([roleGuard]);
   });
 
-  it.each(['users', 'travelers'])('should open /%s to ADMIN only', (path) => {
-    expect(child(path)?.data?.['roles']).toEqual(['ADMIN']);
-  });
+  it.each(['users', 'travelers', 'travels', 'payment-methods'])(
+    'should open /%s to ADMIN only',
+    (path) => {
+      expect(child(path)?.data?.['roles']).toEqual(['ADMIN']);
+    },
+  );
 
   it('should send the empty path to users and unknown paths to the shell', () => {
     expect(child('')?.redirectTo).toBe('users');
