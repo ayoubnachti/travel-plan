@@ -1,0 +1,48 @@
+# Plugins for the Travel-Plan CI controller, pinned. buy-01 CI dropped in TP-29.
+# Checked 2026-12-04 (TP-8) against the Jenkins 2.580.3 update center
+# (jenkins-plugin-cli --available-updates); security advisories checked up to 2026-12-09 (TP-29).
+# Bump together when Jenkins is upgraded. Never install or update plugins from the UI:
+# JENKINS_HOME/plugins is wiped and re-seeded from this image on upgrades (TP-8).
+# Other dependencies resolve at build time, except the security-critical ones pinned at the bottom.
+
+# Pipeline (Declarative + core)
+workflow-aggregator:608.v67378e9d3db_1
+pipeline-graph-view:1053.v9df19e6ceed2       # pipeline graph + logs
+
+# Configuration as Code (>= 2148.v9d0c041b_a_13c: SECURITY-4429, advisory 2026-11-25)
+configuration-as-code:2153.v419360f1db_66
+job-dsl:3759.v91c1108cc4dd                    # jobs: block in casc.yaml (TP-29)
+
+# Authorization (no longer bundled in jenkins.war since 2.574; used by casc.yaml matrix auth)
+matrix-auth:3.3
+
+# Git / SCM / Multibranch
+git:5.11.1                                   # >= 5.11.1: SECURITY-3675/3680, advisory 2026-12-09
+workflow-multibranch:842.v3a_b_59b_57b_e6e   # >= 842: SECURITY-3729, advisory 2026-09-16
+github:1.48.0                                # GitHub webhook endpoint (/github-webhook/)
+github-branch-source:1989.v8b_98b_d4859b_7  # >= 1989: SECURITY-3876, advisory 2026-12-09
+
+# Credentials
+credentials:1521.v1e4763284417
+credentials-binding:728.v902a_273b_8947
+ssh-credentials:372.va_250881b_08cd
+plain-credentials:199.v9f8e1f741799
+
+# Agents over SSH
+ssh-slaves:3.1097.v868116049892
+
+# Tests
+junit:1458.1460.vd53b_087eeb_2c
+
+# Quality-of-life used in the pipeline
+timestamper:1.31
+ws-cleanup:0.49                              # cleanWs() / workspace cleanup
+
+# SonarQube
+sonar:2.19.1
+
+# Security-critical dependencies, pinned on purpose (TP-8)
+script-security:1436.1438.v3dc5ef7d16f2      # >= 1436.1438: SECURITY-4278, advisory 2026-11-25
+workflow-cps:4403.4405.va_b_cdb_b_d0b_89f    # Pipeline: Groovy, >= 4403.4405: SECURITY-4152, advisory 2026-11-25
+git-client:6.7.2                             # >= 6.7.2: SECURITY-4266 (High), advisory 2026-12-09
+pipeline-input-step:569.v0f8e151653c2        # >= 569: SECURITY-3715, advisory 2026-12-09

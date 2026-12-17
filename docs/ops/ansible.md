@@ -3,9 +3,9 @@
 Ansible sets up the server and, from TP-25, deploys Travel-Plan. Decisions: ADR-011 (Ansible)
 and ADR-017 (hardening). Everything lives in `infra/ansible/`.
 
-## What it does today (TP-23, TP-24, TP-26, TP-25)
+## What it does today (TP-23, TP-24, TP-26, TP-25, TP-29)
 
-`site.yml` runs five roles on the OCI server (`oci-demo`). `deploy.yml` runs only `app`:
+`site.yml` runs six roles on the OCI server (`oci-demo`). `deploy.yml` runs only `app`:
 
 | Role | What it does |
 |---|---|
@@ -14,8 +14,9 @@ and ADR-017 (hardening). Everything lives in `infra/ansible/`.
 | `vault` | Runs Vault in server mode (hardened container on the internal `travel-plan-data` network, TLS with a self-signed certificate). Initialises it once, then writes the same policies, AppRoles and secrets as dev. Runbook: [vault-server.md](vault-server.md). |
 | `caddy` | Writes our site file `travel-plan.caddy` for the shared Caddy (Let's Encrypt issuer, HSTS, two gateway upstreams), validates the whole config and reloads Caddy without a restart. Creates the `travel-plan-edge` network. Never touches the Caddy container or the other sites. Runbook: [caddy.md](caddy.md). |
 | `app` | Checks out one commit, builds the images on the server, writes the Compose file and each service's Vault login, provisions PostgreSQL, RabbitMQ and Neo4j from Vault, starts everything (2 gateways, 2 replicas per service, the admin dashboard) and checks the public URL and the dashboard. Runbook: [deploy.md](deploy.md). |
+| `ci` | Copies the CI config from `infra/ci/` to `/opt/travel-plan/ci`, checks the secrets file and the Compose files, rebuilds and restarts Jenkins and SonarQube only when the files changed (and replaces the controller's plugins when the plugin list changed), then checks Jenkins through Caddy. Run by hand only (`--tags ci`); Jenkins never runs it. `-e ci_start=false` only copies and checks. Runbook: [ci-server.md](ci-server.md). |
 
-Nothing in these roles touches buy-01, Jenkins or SonarQube. The `caddy` role only adds our own site file to the shared Caddy and reloads it.
+Nothing in these roles touches buy-01. The `caddy` role only adds our own site file to the shared Caddy and reloads it.
 
 ## Layout
 
@@ -37,6 +38,7 @@ infra/ansible/
     vault/   defaults/ tasks/ templates/
     caddy/   defaults/ tasks/ templates/
     app/     defaults/ tasks/ templates/
+    ci/      defaults/ tasks/
 ```
 
 ## Run it

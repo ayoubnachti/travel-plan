@@ -15,7 +15,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [007](007-postgresql-layout.md) | PostgreSQL layout | Accepted |
 | [008](008-neo4j-in-phase-1.md) | Neo4j in phase 1 | Accepted (known risk) |
 | [009](009-ci-cd.md) | CI/CD | Accepted (agent setup still to decide) |
-| [010](010-ci-home-and-tool-access.md) | CI home and tool access | Accepted |
+| [010](010-ci-home-and-tool-access.md) | CI home and tool access | Accepted (amended in TP-29) |
 | [011](011-ansible.md) | Ansible | Accepted |
 | [012](012-observability.md) | Observability | Accepted |
 | [013](013-authentication-and-authorization.md) | Authentication and authorization | Accepted |
