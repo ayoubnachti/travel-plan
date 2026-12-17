@@ -4,26 +4,24 @@
     <button
       class="navbar-toggler"
       type="button"
-      data-bs-toggle="collapse"
-      data-bs-target="#admin-navigation"
-      aria-controls="admin-navigation"
-      aria-expanded="false"
-      aria-label="Toggle navigation"
+      aria-label="Open navigation menu"
+      (click)="openMenu(menuDrawer)"
     >
       <span class="navbar-toggler-icon"></span>
     </button>
-    <div id="admin-navigation" class="collapse navbar-collapse">
+    <div class="collapse navbar-collapse">
       <ul class="navbar-nav me-auto">
-        <li class="nav-item">
-          <a class="nav-link" routerLink="/users" routerLinkActive="active">Users</a>
-        </li>
-        <li class="nav-item">
-          <a class="nav-link" routerLink="/travelers" routerLinkActive="active">Travelers</a>
-        </li>
+        @for (link of links; track link.path) {
+          <li class="nav-item">
+            <a class="nav-link" [routerLink]="link.path" routerLinkActive="active">{{
+              link.label
+            }}</a>
+          </li>
+        }
       </ul>
       <span class="navbar-text text-white">Admin Dashboard</span>
       <button
-        class="btn btn-outline-light btn-sm ms-lg-3 mt-2 mt-lg-0"
+        class="btn btn-outline-light btn-sm ms-3"
         type="button"
         [disabled]="loggingOut()"
         (click)="logout()"
@@ -37,6 +35,44 @@
     </div>
   </div>
 </nav>
+
+<!-- Below the lg breakpoint the hamburger opens this drawer from the left. -->
+<ng-template #menuDrawer let-drawer>
+  <div class="offcanvas-header">
+    <h2 id="menu-drawer-title" class="offcanvas-title h5 fw-semibold">TravelPlan</h2>
+    <button
+      type="button"
+      class="btn-close"
+      aria-label="Close navigation menu"
+      (click)="drawer.dismiss()"
+    ></button>
+  </div>
+  <div class="offcanvas-body d-flex flex-column">
+    <ul class="nav flex-column">
+      @for (link of links; track link.path) {
+        <li class="nav-item">
+          <a
+            class="nav-link px-0 text-body"
+            [routerLink]="link.path"
+            routerLinkActive="fw-semibold"
+            (click)="drawer.close()"
+            >{{ link.label }}</a
+          >
+        </li>
+      }
+    </ul>
+    <hr />
+    <p class="text-secondary small mb-2">Admin Dashboard</p>
+    <button
+      class="btn btn-outline-dark btn-sm align-self-start"
+      type="button"
+      [disabled]="loggingOut()"
+      (click)="drawer.close(); logout()"
+    >
+      Log out
+    </button>
+  </div>
+</ng-template>
 
 <main class="container-fluid py-4">
   <router-outlet />
