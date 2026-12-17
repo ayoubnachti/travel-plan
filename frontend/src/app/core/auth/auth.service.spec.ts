@@ -1,0 +1,166 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+
+import { AuthService } from './auth.service';
+import { CurrentUser, TokenResponse } from './auth.models';
+
+describe('AuthService', () => {
+  let service: AuthService;
+  let httpTesting: HttpTestingController;
+
+  const tokenResponse: TokenResponse = {
+    accessToken: 'test-access-token',
+    tokenType: 'Bearer',
+    expiresIn: 900,
+  };
+
+  const currentUser: CurrentUser = {
+    id: 'user-1',
+    username: 'admin',
+    role: 'ADMIN',
+  };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), AuthService],
+    });
+
+    service = TestBed.inject(AuthService);
+    httpTesting = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    httpTesting.verify();
+  });
+
+  it('should login and fetch the current user', () => {
+    let result: CurrentUser | undefined;
+
+    service.login({ username: 'admin', password: 'password' }).subscribe((user) => {
+      result = user;
+    });
+
+    const loginRequest = httpTesting.expectOne('/api/auth/login');
+
+    expect(loginRequest.request.method).toBe('POST');
+    expect(loginRequest.request.body).toEqual({
+      username: 'admin',
+      password: 'password',
+    });
+    expect(loginRequest.request.withCredentials).toBe(true);
+
+    loginRequest.flush(tokenResponse);
+
+    const userRequest = httpTesting.expectOne('/api/users/me');
+
+    expect(userRequest.request.method).toBe('GET');
+    userRequest.flush(currentUser);
+
+    expect(result).toEqual(currentUser);
+    expect(service.getAccessToken()).toBe(tokenResponse.accessToken);
+    expect(service.isAuthenticated()).toBe(true);
+  });
+
+  it('should refresh the access token using credentials', () => {
+    let result: TokenResponse | undefined;
+
+    service.refresh().subscribe((response) => {
+      result = response;
+    });
+
+    const request = httpTesting.expectOne('/api/auth/refresh');
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.withCredentials).toBe(true);
+
+    request.flush(tokenResponse);
+
+    expect(result).toEqual(tokenResponse);
+    expect(service.getAccessToken()).toBe(tokenResponse.accessToken);
+  });
+
+  it('should share one refresh request between concurrent subscribers', () => {
+    let firstResult: TokenResponse | undefined;
+    let secondResult: TokenResponse | undefined;
+
+    service.refresh().subscribe((response) => {
+      firstResult = response;
+    });
+
+    service.refresh().subscribe((response) => {
+      secondResult = response;
+    });
+
+    const requests = httpTesting.match('/api/auth/refresh');
+
+    expect(requests.length).toBe(1);
+
+    requests[0].flush(tokenResponse);
+
+    expect(firstResult).toEqual(tokenResponse);
+    expect(secondResult).toEqual(tokenResponse);
+  });
+
+  it('should clear the session when refresh fails', () => {
+    service.login({ username: 'admin', password: 'password' }).subscribe();
+
+    httpTesting.expectOne('/api/auth/login').flush(tokenResponse);
+    httpTesting.expectOne('/api/users/me').flush(currentUser);
+
+    expect(service.isAuthenticated()).toBe(true);
+
+    service.refresh().subscribe({
+      error: () => {
+        expect(service.getAccessToken()).toBeNull();
+        expect(service.isAuthenticated()).toBe(false);
+      },
+    });
+
+    httpTesting
+      .expectOne('/api/auth/refresh')
+      .flush({ detail: 'Refresh token is invalid' }, { status: 401, statusText: 'Unauthorized' });
+  });
+
+  it('should clear the session after logout, even when the request fails', () => {
+    service.login({ username: 'admin', password: 'password' }).subscribe();
+
+    httpTesting.expectOne('/api/auth/login').flush(tokenResponse);
+    httpTesting.expectOne('/api/users/me').flush(currentUser);
+
+    service.logout().subscribe();
+
+    const request = httpTesting.expectOne('/api/auth/logout');
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.withCredentials).toBe(true);
+
+    request.flush(
+      { detail: 'Service unavailable' },
+      { status: 503, statusText: 'Service Unavailable' },
+    );
+
+    expect(service.getAccessToken()).toBeNull();
+    expect(service.isAuthenticated()).toBe(false);
+  });
+
+  it('should reuse the current user from memory', () => {
+    let firstResult: CurrentUser | undefined;
+    let secondResult: CurrentUser | undefined;
+
+    service.getCurrentUser().subscribe((user) => {
+      firstResult = user;
+    });
+
+    httpTesting.expectOne('/api/users/me').flush(currentUser);
+
+    service.getCurrentUser().subscribe((user) => {
+      secondResult = user;
+    });
+
+    expect(firstResult).toEqual(currentUser);
+    expect(secondResult).toEqual(currentUser);
+
+    httpTesting.expectNone('/api/users/me');
+  });
+});

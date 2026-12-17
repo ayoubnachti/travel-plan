@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.travelplan.user.security.TestSecurity;
 import java.security.interfaces.RSAPublicKey;
@@ -25,7 +26,7 @@ class JwksControllerTest {
     @TestConfiguration
     static class Keys {
         @Bean
-        JWKSet publicJwkSet(RSAPublicKey jwtPublicKey) throws Exception {
+        JWKSet publicJwkSet(RSAPublicKey jwtPublicKey) throws JOSEException {
             return new JwtConfig().publicJwkSet(jwtPublicKey);
         }
     }

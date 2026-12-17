@@ -225,21 +225,7 @@ pipeline {
                             }
                         }
 
-                        // Public link to this analysis, fixed so it opens from a browser (not SONAR_HOST_URL).
-                        def sonarLink = "https://sonar.ayoubnachti.dev/dashboard?id=${projectKey}" +
-                            (env.CHANGE_ID ? "&pullRequest=${env.CHANGE_ID}" : "&branch=${env.BRANCH_NAME}")
-                        currentBuild.description = ((currentBuild.description ?: '') + "Sonar ${moduleName}: ${sonarLink}\n")
-
-                        echo "Waiting for ${moduleName} Quality Gate"
-
-                        def gate
-                        timeout(time: 10, unit: 'MINUTES') {
-                            gate = waitForQualityGate(abortPipeline: false)
-                        }
-                        echo "Quality Gate ${moduleName}: ${gate.status} -> ${sonarLink}"
-                        if (gate.status != 'OK') {
-                            error("Quality Gate failed for ${moduleName} (${gate.status}): ${sonarLink}")
-                        }
+                        checkQualityGate(moduleName, projectKey)
                     }
                 }
             }
@@ -306,11 +292,7 @@ pipeline {
                         }
                     }
 
-                    echo 'Waiting for Frontend Quality Gate'
-
-                    timeout(time: 10, unit: 'MINUTES') {
-                        waitForQualityGate(abortPipeline: true)
-                    }
+                    checkQualityGate('web', 'travel-plan-web')
                 }
             }
         }
@@ -352,5 +334,33 @@ pipeline {
         cleanup {
             cleanWs()
         }
+    }
+}
+
+/**
+ * Waits for the quality gate of the Sonar analysis this build just ran and fails the build
+ * when it is not OK. The direct link to the result goes to the log and to the build page.
+ *
+ * The link uses the public address on purpose: SONAR_HOST_URL (set by withSonarQubeEnv) is
+ * the address Jenkins uses inside Docker, which does not open from a browser.
+ * waitForQualityGate returns an object whose only field is `status` (sonar-scanner-jenkins
+ * QGStatus); with abortPipeline: false it never fails by itself, so the check is here.
+ */
+def checkQualityGate(String label, String projectKey) {
+    def sonarLink = "https://sonar.ayoubnachti.dev/dashboard?id=${projectKey}" +
+        (env.CHANGE_ID ? "&pullRequest=${env.CHANGE_ID}" : "&branch=${env.BRANCH_NAME}")
+
+    echo "Sonar ${label}: ${sonarLink}"
+    // Added before waiting, so the link is on the build page even if the wait times out.
+    currentBuild.description = (currentBuild.description ?: '') + "Sonar ${label}: ${sonarLink}\n"
+
+    def gate
+    timeout(time: 10, unit: 'MINUTES') {
+        gate = waitForQualityGate(abortPipeline: false)
+    }
+
+    echo "Quality gate ${label}: ${gate.status} -> ${sonarLink}"
+    if (gate.status != 'OK') {
+        error("Quality gate ${gate.status}: ${sonarLink}")
     }
 }

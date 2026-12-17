@@ -1,1 +1,6 @@
 /* You can add global styles to this file, and also import other style files */
+
+/* Navigation drawer (app-shell). NgbOffcanvas appends it to <body>, outside component styles. */
+.app-menu-drawer {
+  --bs-offcanvas-width: min(80vw, 20rem);
+}

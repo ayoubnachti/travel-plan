@@ -1,0 +1,68 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+
+import { Booking } from './booking.models';
+import { BookingsService } from './bookings.service';
+
+describe('BookingsService', () => {
+  let service: BookingsService;
+  let httpTesting: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    service = TestBed.inject(BookingsService);
+    httpTesting = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    httpTesting.verify();
+  });
+
+  it('should list bookings for a travel', () => {
+    const bookings: Booking[] = [
+      {
+        id: 'booking-1',
+        travelId: 'travel-1',
+        userId: 'traveler-1',
+        createdAt: '2026-12-17T00:00:00Z',
+      },
+    ];
+
+    service.listForTravel('travel-1').subscribe((response) => {
+      expect(response).toEqual(bookings);
+    });
+
+    const request = httpTesting.expectOne(
+      (req) => req.url === '/api/bookings' && req.params.get('travelId') === 'travel-1',
+    );
+    expect(request.request.method).toBe('GET');
+    request.flush(bookings);
+  });
+
+  it('should add a traveler to a travel', () => {
+    const body = { travelId: 'travel-1', userId: 'traveler-1' };
+
+    service.add(body).subscribe();
+
+    const request = httpTesting.expectOne('/api/bookings');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    request.flush({
+      id: 'booking-1',
+      travelId: 'travel-1',
+      userId: 'traveler-1',
+      createdAt: '2026-12-17T00:00:00Z',
+    });
+  });
+
+  it('should remove a booking', () => {
+    service.remove('booking-1').subscribe();
+
+    const request = httpTesting.expectOne('/api/bookings/booking-1');
+    expect(request.request.method).toBe('DELETE');
+    request.flush(null);
+  });
+});
