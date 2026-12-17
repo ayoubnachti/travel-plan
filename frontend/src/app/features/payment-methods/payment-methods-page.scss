@@ -1,0 +1,20 @@
+.payment-methods-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 1.5rem 0;
+}
+
+.table th {
+  white-space: nowrap;
+  font-size: 0.875rem;
+}
+
+.table td {
+  font-size: 0.9rem;
+}
+
+@media (max-width: 576px) {
+  .payment-methods-page {
+    padding-top: 1rem;
+  }
+}
