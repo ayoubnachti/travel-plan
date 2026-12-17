@@ -333,16 +333,25 @@ export class TravelsPage {
 
   private populateEditNamedChildren(travel: Travel): void {
     for (const section of this.namedSections) {
-      const source =
-        section.key === 'activities'
-          ? travel.activities
-          : section.key === 'accommodations'
-            ? travel.accommodations
-            : travel.transports;
+      const source = this.namedChildrenSource(travel, section.key);
       this.editForm.controls[section.key].clear();
       source.forEach((item) =>
         this.editForm.controls[section.key].push(this.namedTypeGroup(item.type, item.name)),
       );
+    }
+  }
+
+  private namedChildrenSource(
+    travel: Travel,
+    list: TravelNamedList,
+  ): { type: string; name: string }[] {
+    switch (list) {
+      case 'activities':
+        return travel.activities;
+      case 'accommodations':
+        return travel.accommodations;
+      case 'transports':
+        return travel.transports;
     }
   }
 }
