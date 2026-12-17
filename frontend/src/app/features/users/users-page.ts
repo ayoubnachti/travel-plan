@@ -371,8 +371,7 @@ export class UsersPage {
     const replacementManagerId = this.selectedReplacementManagerId();
 
     if (
-      !user ||
-      user.role !== 'TRAVEL_MANAGER' ||
+      user?.role !== 'TRAVEL_MANAGER' ||
       !replacementManagerId ||
       this.deleting() ||
       this.reassigning()

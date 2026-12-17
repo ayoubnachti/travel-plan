@@ -2,10 +2,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { finalize, map, of, switchMap } from 'rxjs';
+import { finalize } from 'rxjs';
 
 import { AuthService } from '../../../core/auth/auth.service';
-import { ADMIN_DASHBOARD_ROLES, hasRole } from '../../../core/auth/roles';
+import { hasDashboardAccess } from '../../../core/auth/roles';
 import { problemMessage } from '../../../core/http/problem-message';
 
 export const NO_ACCESS_MESSAGE = 'This account has no access to the admin dashboard.';
@@ -38,30 +38,35 @@ export class Login {
     this.loading.set(true);
     this.errorMessage.set(null);
 
+    this.authService.login(this.loginForm.getRawValue()).subscribe({
+      next: (user) => {
+        if (hasDashboardAccess(user)) {
+          this.openDashboard();
+        } else {
+          this.denyAccess();
+        }
+      },
+      error: (error: unknown) => {
+        this.errorMessage.set(this.getErrorMessage(error));
+        this.loading.set(false);
+      },
+    });
+  }
+
+  private openDashboard(): void {
+    this.loading.set(false);
+    void this.router.navigate(['/users']);
+  }
+
+  /**
+   * A valid account without access must not keep a session: logout revokes the refresh
+   * cookie on the server and clears the token. Loading stays on until then.
+   */
+  private denyAccess(): void {
     this.authService
-      .login(this.loginForm.getRawValue())
-      .pipe(
-        // A valid account without access must not keep a session: logout revokes the
-        // refresh cookie on the server and clears the token. Loading stays on until then.
-        switchMap((user) =>
-          hasRole(user, ADMIN_DASHBOARD_ROLES)
-            ? of(true)
-            : this.authService.logout().pipe(map(() => false)),
-        ),
-        finalize(() => this.loading.set(false)),
-      )
-      .subscribe({
-        next: (allowed) => {
-          if (allowed) {
-            void this.router.navigate(['/users']);
-          } else {
-            this.errorMessage.set(NO_ACCESS_MESSAGE);
-          }
-        },
-        error: (error: unknown) => {
-          this.errorMessage.set(this.getErrorMessage(error));
-        },
-      });
+      .logout()
+      .pipe(finalize(() => this.loading.set(false)))
+      .subscribe(() => this.errorMessage.set(NO_ACCESS_MESSAGE));
   }
 
   private getErrorMessage(error: unknown): string {

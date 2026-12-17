@@ -9,3 +9,8 @@ export const ADMIN_DASHBOARD_ROLES: readonly Role[] = ['ADMIN'];
 export function hasRole(user: CurrentUser, roles?: readonly Role[]): boolean {
   return !roles?.length || roles.includes(user.role);
 }
+
+/** True when the user may sign in to this dashboard at all. */
+export function hasDashboardAccess(user: CurrentUser): boolean {
+  return hasRole(user, ADMIN_DASHBOARD_ROLES);
+}
