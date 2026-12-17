@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
+import { Subject, merge } from 'rxjs';
 
 import { AddBookingRequest, Booking } from '../../core/bookings/booking.models';
 import { BookingsService } from '../../core/bookings/bookings.service';
@@ -18,6 +18,9 @@ describe('TravelersPage', () => {
   let addResponse$: Subject<Booking>;
   let removeResponse$: Subject<void>;
   let addCalls: AddBookingRequest[];
+  let removeCalls: string[];
+  let travelerPageRequests: Map<number, Subject<UserPage>>;
+  let bookingRequests: { travelId: string; response$: Subject<Booking[]> }[];
 
   const travel: Travel = {
     id: 'travel-1',
@@ -49,17 +52,35 @@ describe('TravelersPage', () => {
     listAll: () => travelsResponse$.asObservable(),
   };
 
+  // Page 0 answers through travelersResponse$; later pages each get their own Subject.
   const usersServiceMock = {
-    list: () => travelersResponse$.asObservable(),
+    list: (params: { page?: number }) => {
+      const page = params.page ?? 0;
+      if (page === 0) {
+        return travelersResponse$.asObservable();
+      }
+      const response$ = new Subject<UserPage>();
+      travelerPageRequests.set(page, response$);
+      return response$.asObservable();
+    },
   };
 
+  // Each bookings request gets its own Subject (to answer one request only) and also
+  // receives bookingsResponse$ (to answer the current request, as the older tests do).
   const bookingsServiceMock = {
-    listForTravel: () => bookingsResponse$.asObservable(),
+    listForTravel: (travelId: string) => {
+      const response$ = new Subject<Booking[]>();
+      bookingRequests.push({ travelId, response$ });
+      return merge(bookingsResponse$, response$);
+    },
     add: (request: AddBookingRequest) => {
       addCalls.push(request);
       return addResponse$.asObservable();
     },
-    remove: () => removeResponse$.asObservable(),
+    remove: (bookingId: string) => {
+      removeCalls.push(bookingId);
+      return removeResponse$.asObservable();
+    },
   };
 
   beforeEach(async () => {
@@ -69,6 +90,9 @@ describe('TravelersPage', () => {
     addResponse$ = new Subject<Booking>();
     removeResponse$ = new Subject<void>();
     addCalls = [];
+    removeCalls = [];
+    travelerPageRequests = new Map();
+    bookingRequests = [];
 
     await TestBed.configureTestingModule({
       imports: [TravelersPage],
@@ -389,5 +413,215 @@ describe('TravelersPage', () => {
     );
 
     expect(page.actionError()).toBe('Booking service unavailable.');
+  });
+
+  describe('states seen by the admin', () => {
+    const travel2: Travel = { ...travel, id: 'travel-2', title: 'Atlas Tour', capacity: 5 };
+    const travelServiceDown = new HttpErrorResponse({
+      status: 503,
+      error: {
+        detail: 'The travel service is not available right now. Try again in a few seconds.',
+      },
+    });
+
+    function element(): HTMLElement {
+      return fixture.nativeElement as HTMLElement;
+    }
+
+    function button(label: string): HTMLButtonElement | undefined {
+      return Array.from(element().querySelectorAll<HTMLButtonElement>('button')).find(
+        (candidate) => candidate.textContent?.trim() === label,
+      );
+    }
+
+    function outputs(): (string | undefined)[] {
+      return Array.from(element().querySelectorAll('output')).map((o) => o.textContent?.trim());
+    }
+
+    /** Each table row as its cell texts joined by one space. */
+    function rows(): string[] {
+      return Array.from(element().querySelectorAll('tbody tr')).map((row) =>
+        Array.from(row.querySelectorAll('td'))
+          .map((cell) => cell.textContent?.trim())
+          .join(' '),
+      );
+    }
+
+    function chooseTravel(travelId: string): void {
+      const select = element().querySelector<HTMLSelectElement>('#travel-select')!;
+      select.value = travelId;
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    }
+
+    function travelerPage(content: User[], page: number, totalPages: number): UserPage {
+      return { content, page, size: 100, totalElements: 101, totalPages };
+    }
+
+    it('should say so when there are no travels', () => {
+      createPage();
+      travelsResponse$.next([]);
+      fixture.detectChanges();
+
+      expect(element().querySelector('.alert-secondary')?.textContent?.trim()).toBe(
+        'No travels are available.',
+      );
+      expect(element().querySelector('#traveler-select')).toBeNull();
+      expect(bookingRequests).toEqual([]);
+    });
+
+    it('should show a travels load error and load again on Retry', () => {
+      createPage();
+      travelsResponse$.error(travelServiceDown);
+      fixture.detectChanges();
+
+      expect(alertText(element())).toContain('The travel service is not available right now.');
+
+      travelsResponse$ = new Subject<Travel[]>();
+      button('Retry')!.click();
+      fixture.detectChanges();
+
+      expect(outputs()).toEqual(['Loading travels...']);
+
+      travelsResponse$.next([travel]);
+      fixture.detectChanges();
+
+      expect(element().querySelector('.alert-danger')).toBeNull();
+      expect(element().querySelector('h2')?.textContent).toContain('Morocco Tour');
+    });
+
+    it('should show a bookings load error and load the bookings again on Retry', () => {
+      createPage();
+      travelsResponse$.next([travel]);
+      travelersResponse$.next(travelerPage([traveler], 0, 1));
+      bookingRequests[0].response$.error(travelServiceDown);
+      fixture.detectChanges();
+
+      expect(alertText(element())).toContain('The travel service is not available right now.');
+      expect(element().querySelector('table')).toBeNull();
+
+      button('Retry')!.click();
+      fixture.detectChanges();
+
+      expect(outputs()).toEqual(['Loading bookings...']);
+      expect(bookingRequests.map((request) => request.travelId)).toEqual(['travel-1', 'travel-1']);
+
+      bookingRequests[1].response$.next([
+        { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-1', createdAt: '' },
+      ]);
+      fixture.detectChanges();
+
+      expect(element().querySelector('.alert-danger')).toBeNull();
+      expect(rows()).toEqual(['Alice Smith alice alice@example.com Remove']);
+    });
+
+    it('should list booked travelers and mark a booking whose user no longer exists', () => {
+      renderTravel([
+        { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-1', createdAt: '' },
+        { id: 'booking-2', travelId: 'travel-1', userId: 'deleted-user', createdAt: '' },
+      ]);
+
+      expect(rows()).toEqual([
+        'Alice Smith alice alice@example.com Remove',
+        'Unknown traveler deleted-user — Remove',
+      ]);
+      expect(element().textContent).toContain('2 / 2 occupied');
+    });
+
+    it('should say so when nobody is booked on the travel', () => {
+      renderTravel([]);
+
+      expect(rows()).toEqual(['No travelers are booked on this travel.']);
+      expect(element().textContent).toContain('0 / 2 occupied');
+    });
+
+    it('should clear the travel details when no travel is selected', () => {
+      renderTravel([
+        { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-1', createdAt: '' },
+      ]);
+
+      chooseTravel('');
+
+      expect(element().textContent).not.toContain('occupied');
+      expect(element().querySelector('#traveler-select')).toBeNull();
+      expect(element().querySelector('table')).toBeNull();
+      expect(bookingRequests).toHaveLength(1);
+    });
+
+    it('should ignore a late error from the previous travel after switching', () => {
+      createPage();
+      travelsResponse$.next([travel, travel2]);
+      travelersResponse$.next(travelerPage([traveler], 0, 1));
+      fixture.detectChanges();
+
+      chooseTravel('travel-2');
+      bookingRequests[0].response$.error(travelServiceDown);
+      bookingRequests[1].response$.next([]);
+      fixture.detectChanges();
+
+      expect(bookingRequests.map((request) => request.travelId)).toEqual(['travel-1', 'travel-2']);
+      expect(element().querySelector('h2')?.textContent).toContain('Atlas Tour');
+      expect(element().querySelector('.alert-danger')).toBeNull();
+      expect(rows()).toEqual(['No travelers are booked on this travel.']);
+    });
+
+    it('should keep the traveler when the removal is cancelled', () => {
+      renderTravel([
+        { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-1', createdAt: '' },
+      ]);
+
+      button('Remove')!.click();
+      fixture.detectChanges();
+
+      expect(element().textContent).toContain('Remove this traveler from Morocco Tour?');
+
+      button('Cancel')!.click();
+      fixture.detectChanges();
+
+      expect(element().textContent).not.toContain('Confirm removal');
+      expect(removeCalls).toEqual([]);
+      expect(rows()).toEqual(['Alice Smith alice alice@example.com Remove']);
+    });
+
+    it('should load every page of travelers into the add list', () => {
+      const bob: User = { ...traveler, id: 'traveler-2', username: 'bob', fullName: 'Bob Stone' };
+
+      createPage();
+      travelsResponse$.next([travel]);
+      bookingsResponse$.next([]);
+      travelersResponse$.next(travelerPage([traveler], 0, 2));
+      fixture.detectChanges();
+
+      expect(outputs()).toEqual(['Loading available travelers...']);
+
+      travelerPageRequests.get(1)!.next(travelerPage([bob], 1, 2));
+      travelerPageRequests.get(1)!.complete();
+      fixture.detectChanges();
+
+      const options = Array.from(
+        element().querySelectorAll<HTMLOptionElement>('#traveler-select option'),
+      ).map((option) => option.textContent?.trim());
+      expect(options).toEqual(['Select a TRAVELER', 'Alice Smith (alice)', 'Bob Stone (bob)']);
+    });
+
+    it('should show an error with Retry when a later travelers page fails', () => {
+      createPage();
+      travelsResponse$.next([travel]);
+      bookingsResponse$.next([]);
+      travelersResponse$.next(travelerPage([traveler], 0, 2));
+      travelerPageRequests.get(1)!.error(
+        new HttpErrorResponse({
+          status: 503,
+          error: {
+            detail: 'The user service is not available right now. Try again in a few seconds.',
+          },
+        }),
+      );
+      fixture.detectChanges();
+
+      expect(alertText(element())).toContain('The user service is not available right now.');
+      expect(button('Retry')).toBeTruthy();
+      expect(element().querySelector('#traveler-select')).toBeNull();
+    });
   });
 });
