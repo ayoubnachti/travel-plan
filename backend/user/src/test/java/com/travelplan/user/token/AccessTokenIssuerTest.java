@@ -73,8 +73,7 @@ class AccessTokenIssuerTest {
         NimbusJwtDecoder decoder = decoderAt(now);
         String tamperedToken = parts[0] + "." + forged + "." + parts[2];
 
-        assertThatThrownBy(() -> decoder.decode(tamperedToken))
-                .isInstanceOf(JwtException.class);
+        assertThatThrownBy(() -> decoder.decode(tamperedToken)).isInstanceOf(JwtException.class);
     }
 
     @Test
@@ -84,8 +83,7 @@ class AccessTokenIssuerTest {
         NimbusJwtDecoder decoder = decoderAt(now.plus(Duration.ofMinutes(17)));
 
         // Default validator allows 60 s of clock skew.
-        assertThatThrownBy(() -> decoder.decode(token))
-                .isInstanceOf(JwtException.class);
+        assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtException.class);
     }
 
     @Test
