@@ -18,12 +18,16 @@ TP-29 (2026-12-17) moved its whole configuration into this repo (`infra/ci/`), a
 | Secrets | `/opt/travel-plan/ci/.env` (root, 0600). Made by hand once, never by Ansible. `.env.example` lists the keys |
 | Last applied state | `/opt/travel-plan/ci/.applied`: hashes of the files the running stack was started from (written by the role) |
 
-Use this helper for the commands below. `sudo` is needed: only root can read `.env`, and Compose reads it.
+Use this helper for the commands below. It works from any folder: `/opt/travel-plan/ci` is root-only, so `cd` into it fails for `ubuntu`. `sudo` is needed because only root can read `.env`, and Compose reads it.
 
 ```bash
-cd /opt/travel-plan/ci
-DC="sudo docker compose -f docker-compose.yml -f docker-compose.server.yml"
+DC="sudo docker compose --project-directory /opt/travel-plan/ci -p jenkins -f /opt/travel-plan/ci/docker-compose.yml -f /opt/travel-plan/ci/docker-compose.server.yml"
 ```
+
+Two rules for commands on this page:
+
+- Every `$DC exec` ends with `</dev/null`. Without it, `exec` reads the terminal: when several lines are pasted at once, the first `exec` swallows the rest and seems to hang.
+- `curl` gets `-g` when the URL has `[ ]` (`tree=jobs[name]`). Without it, curl reads the brackets as a pattern, fails, and `-s` hides the error: the output is just empty.
 
 Before TP-29 the same stack ran from `/home/ubuntu/mr-jenk/jenkins` (repo `ayoubnachti/nexus`, branch `chore/TP-8-jenkins`). That checkout is no longer used.
 
@@ -201,7 +205,7 @@ Rule: **never change Manage Jenkins, plugins or the job in the UI.** JCasC and J
 4. Check that no build is running (busy executors must be 0):
 
    ```bash
-   $DC exec -T jenkins sh -c 'curl -s -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" "http://localhost:8080/computer/api/json?tree=busyExecutors"'
+   $DC exec -T jenkins sh -c 'curl -s -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" "http://localhost:8080/computer/api/json?tree=busyExecutors"' </dev/null
    ```
 
 5. From the laptop, on the branch (Ansible copies the files from your checkout; nothing needs to be pushed):
@@ -224,12 +228,13 @@ What the `ci` role does, in order:
 5. Starts the stack (`remove_orphans`: services removed from the file are removed), waits, then checks `https://jenkins.ayoubnachti.dev/login` until it answers 200.
 6. Writes `.applied`.
 
-`-e ci_start=false` runs only steps 1 to 3 and the comparison: the running stack is not touched. Jenkins never runs this role (a controller must not restart itself), and `deploy.yml` doesn't include it.
+`-e ci_start=false` runs only steps 1 to 3 and the comparison: the running stack is not touched.
+In a dry run (`--check`), step 5 is skipped when images must be rebuilt: Compose's `--dry-run` builds nothing, so it would fail on the missing new image. "Show what will change" still says what the real run will do. Jenkins never runs this role (a controller must not restart itself), and `deploy.yml` doesn't include it.
 
 To find the right JCasC keys, read the instance's own schema:
 
 ```bash
-$DC exec -T jenkins sh -c 'curl -s -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" http://localhost:8080/configuration-as-code/schema' > /tmp/casc-schema.json
+$DC exec -T jenkins sh -c 'curl -s -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" http://localhost:8080/configuration-as-code/schema' </dev/null > /tmp/casc-schema.json
 ```
 
 ## Test the controller on the laptop
@@ -325,28 +330,34 @@ Rotation:
 
 ## Verify
 
+Safe to paste in one go (see the two rules under "What runs where").
+
 ```bash
 # core version
-$DC exec -T jenkins curl -s -o /dev/null -D - http://localhost:8080/login | grep -i '^x-jenkins:'
+$DC exec -T jenkins curl -s -o /dev/null -D - http://localhost:8080/login </dev/null | grep -i '^x-jenkins:'
+# start log: only "fully up", no SEVERE or exception
+$DC logs jenkins 2>&1 </dev/null | grep -Ei 'SEVERE|ConfiguratorException|DslException|fully up' | tail -5
 # plugins with security fixes (email-ext must be None)
-$DC exec -T jenkins sh -c 'curl -s -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" "http://localhost:8080/pluginManager/api/json?depth=1&tree=plugins[shortName,version]"' \
+$DC exec -T jenkins sh -c 'curl -sg -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" "http://localhost:8080/pluginManager/api/json?depth=1&tree=plugins[shortName,version]"' </dev/null \
   | python3 -c 'import sys,json; p={x["shortName"]:x["version"] for x in json.load(sys.stdin)["plugins"]}; [print(k,p.get(k)) for k in ["git-client","git","github-branch-source","pipeline-input-step","job-dsl","email-ext"]]'
 # agents online
-$DC exec -T jenkins sh -c 'for a in agent-backend agent-frontend; do echo "$a $(curl -s -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" "http://localhost:8080/computer/$a/api/json?tree=offline")"; done'
+$DC exec -T jenkins sh -c 'for a in agent-backend agent-frontend; do echo "$a $(curl -s -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" "http://localhost:8080/computer/$a/api/json?tree=offline")"; done' </dev/null
 # credentials: only the travel-plan ones
-$DC exec -T jenkins sh -c 'curl -s -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" "http://localhost:8080/credentials/store/system/domain/_/api/json?tree=credentials[id]"'
+$DC exec -T jenkins sh -c 'curl -sg -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" "http://localhost:8080/credentials/store/system/domain/_/api/json?tree=credentials[id]"' </dev/null; echo
+# job: branch and PR jobs with their build numbers
+$DC exec -T jenkins sh -c 'curl -sg -u "$JENKINS_ADMIN_ID:$JENKINS_ADMIN_PASSWORD" "http://localhost:8080/job/travel-plan/api/json?tree=jobs[name,lastBuild[number]]"' </dev/null; echo
 # Youssef: job 200, configure 403, a buy-01 job 404
-$DC exec -T jenkins sh -c 'for p in /job/travel-plan/ /job/travel-plan/configure /job/mr-jenk/; do
-  echo "$p $(curl -s -o /dev/null -w "%{http_code}" -u "Jaouhar-Yossef:$JENKINS_YOUSSEF_PASSWORD" "http://localhost:8080$p")"; done'
+$DC exec -T jenkins sh -c 'for p in /job/travel-plan/ /job/travel-plan/configure /job/mr-jenk/; do echo "$p $(curl -s -o /dev/null -w "%{http_code}" -u "Jaouhar-Yossef:$JENKINS_YOUSSEF_PASSWORD" "http://localhost:8080$p")"; done' </dev/null
 # frontend agent Node, Gitleaks on the backend agent
-$DC exec -T -u jenkins agent-frontend node -v
-$DC exec -T -u jenkins agent-backend gitleaks version
+$DC exec -T -u jenkins agent-frontend node -v </dev/null
+$DC exec -T -u jenkins agent-backend gitleaks version </dev/null
 # CI Sonar token valid
-$DC exec -T jenkins sh -c 'curl -s -u "$SONAR_TRAVEL_PLAN_TOKEN:" http://sonarqube:9000/api/authentication/validate'
-# Sonar up, branch plugin loaded, emSign G3 absent from the running JVM truststore (must print 0)
-$DC exec -T jenkins curl -s http://sonarqube:9000/api/system/status
-$DC logs sonarqube 2>&1 | grep -E 'SonarQube is operational|Community Branch Plugin' | tail -2
-$DC exec -T sonarqube sh -c 'keytool -list -v -cacerts -storepass changeit | grep -c "86:A1:EC:BA:08:9C:4A:8D"'
+$DC exec -T jenkins sh -c 'curl -s -H "Authorization: Bearer $SONAR_TRAVEL_PLAN_TOKEN" http://sonarqube:9000/api/authentication/validate' </dev/null; echo
+# Sonar up, emSign G3 absent from the running JVM truststore (must print 0)
+$DC exec -T jenkins curl -s http://sonarqube:9000/api/system/status </dev/null; echo
+$DC exec -T sonarqube sh -c 'keytool -list -v -cacerts -storepass changeit | grep -c "86:A1:EC:BA:08:9C:4A:8D"' </dev/null
+# Sonar row counts (projects, users, tokens)
+$DC exec -T sonar-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select (select count(*) from projects), (select count(*) from users), (select count(*) from user_tokens)"' </dev/null
 ```
 
 Webhook deliveries (needs a Sonar admin token in `T`): `api/webhooks/deliveries?componentKey=travel-plan-user` must show `success: true`, HTTP 200.
@@ -370,7 +381,7 @@ sudo cp /opt/travel-plan/ci/.env "$BK/env" && sudo chown "$USER" "$BK/env" && ch
 Sonar database (same PostgreSQL version on both sides, so a dump is enough):
 
 ```bash
-$DC exec -T sonar-db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$BK/sonar.dump"
+$DC exec -T sonar-db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' </dev/null > "$BK/sonar.dump"
 $DC exec -T sonar-db pg_restore --list < "$BK/sonar.dump" | grep -c 'TABLE DATA'   # must be > 0
 ```
 
@@ -386,7 +397,7 @@ $DC start jenkins
 
 `credentials.xml` and `secrets/` only work together: always restore the whole volume.
 
-## TP-29 cutover
+## TP-29 cutover (2026-12-17)
 
 The stack moved from `~/mr-jenk/jenkins` (nexus `eb09ec3`) to `/opt/travel-plan/ci` in one window. Same Compose project and volumes, so jobs, builds and Sonar data stay.
 
@@ -406,7 +417,14 @@ Window (no build running; Jenkins down about 5 minutes, Sonar about 3):
 
 Rollback: `cd ~/mr-jenk/jenkins`, restore `jenkins_home` from step 1 (it holds the old plugins), tag the `pre-tp29` images back to `:local`, then `$OLD up -d --no-build jenkins agent-backend agent-frontend sonarqube sonar-db`. The Sonar database needs no restore: same PostgreSQL image, and SonarQube 26.5 to 26.5 runs no migration.
 
-Proof: to fill in during the window.
+Proof (2026-12-17, branch `chore/TP-29-ci-config`):
+
+- Backups 20:08: `jenkins_home.tgz` 299 MB (controller stopped), `sonar.dump` 15.6 MB (125 data tables). Sonar counts before: projects 21, users 3, tokens 3.
+- Rollback tags `jenkins-controller`, `jenkins-agent-backend`, `jenkins-agent-frontend` `:pre-tp29` (same ids as `:local`). buy-01 jobs `Nexus`, `buy-02`, `mr-jenk`, `safe-zone` disabled. `.env` down to the 13 keys of `.env.example`.
+- First dry run failed: Compose's `--dry-run` could not simulate the new Sonar image. Nothing changed (all containers kept their uptimes). The role now skips that step in a dry run when images must be rebuilt.
+- Real run: `ok=18 changed=4 failed=0`, under 3 minutes: controller stopped, plugins emptied, images built on arm64, stack recreated, `mongo-test` removed, Jenkins answered through Caddy after one retry ("fully up" 20:35:36), `.applied` written.
+- Re-run: `changed=0` ("Rebuild images: False. Replace controller plugins: False").
+- Verify: Jenkins 2.580.3, no SEVERE. Plugins git-client 6.7.2, git 5.11.1, github-branch-source 1989.v8b_98b_d4859b_7, pipeline-input-step 569.v0f8e151653c2, job-dsl 3759.v91c1108cc4dd, email-ext absent. Both agents online. Credentials: `agent-ssh-key`, `github-app-travel-plan`, `github-webhook-secret`, `sonar-travel-plan`, `travel-plan-deploy-ssh`, `sonar-webhook-secret` (no buy-01 ones). Job history kept (`main` #26, PR jobs with their numbers). Youssef 200 / 403 / 404. Node v26.15.0, Gitleaks 8.30.1. Sonar token valid, Sonar 26.5 UP on `travel-plan/sonarqube:26.5.0.122743-tp9`, emSign G3 count 0, counts after 21 / 3 / 3 (unchanged).
 
 ## Risks and known warnings
 
