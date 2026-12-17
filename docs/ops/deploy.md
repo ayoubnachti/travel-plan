@@ -122,13 +122,12 @@ login files stay on the server, and a new service also needs its database and Ra
 a root-token run makes. A Jenkins deploy with a missing file stops with "run from the laptop with the
 root token".
 
-### One-time setup (done 2026-12-10)
-
-Jenkins → job `travel-plan` (shown as **Travel Plan CI**: the job's id is `travel-plan`, its display
-name is "Travel Plan CI") → Credentials → store **Travel Plan CI** (the job's own store, listed under
-"Stores scoped to Travel Plan CI", so other jobs can't use it) → Global → Add Credentials:
+### Jenkins credential
 
 - `travel-plan-deploy-ssh`: SSH Username with private key, username `deploy`, key = `~/.ssh/travel-plan-deploy`, no passphrase.
+
+Set by JCasC since TP-29, in the global store, from `TRAVEL_PLAN_DEPLOY_KEY_B64` in the CI `.env`
+([ci-server.md](ci-server.md), "Secrets"). From 2026-12-10 to TP-29 it was added by hand in the job's own store.
 
 ## After a server reboot
 
