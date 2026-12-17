@@ -40,10 +40,6 @@ class PaymentMethodControllerTest {
             {"provider":"STRIPE","displayName":"Stripe","enabled":true}
             """;
 
-    private static final String VALID_PAYPAL = """
-            {"provider":"PAYPAL","displayName":"PayPal","enabled":true}
-            """;
-
     @Autowired
     private MockMvc mvc;
 
