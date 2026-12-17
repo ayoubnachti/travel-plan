@@ -47,7 +47,7 @@ class AdminSeeder implements ApplicationRunner {
             users.saveAndFlush(new User(admin.username(), ADMIN_EMAIL, ADMIN_FULL_NAME,
                     passwordEncoder.encode(admin.password()), Role.ADMIN));
             log.info("Seeded ADMIN account '{}'", admin.username());
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException _) {
             log.info("ADMIN account '{}' was created by the other replica", admin.username());
         }
     }
