@@ -18,9 +18,10 @@ OpenTelemetry traces, Tempo, ECS trace fields in logs, and RabbitMQ trace contin
 Every Spring Boot service uses the Spring Boot 4.2 OpenTelemetry starter with sampling probability
 `1.0`. Services export OTLP/HTTP traces to Tempo at `http://tempo:4318/v1/traces`.
 
-Gateway, service, database and RabbitMQ observations use W3C `traceparent` propagation. The
+HTTP calls from the gateway to the services and RabbitMQ messages carry the W3C `traceparent`. The
 producer writes the current traceparent in the existing transactional Outbox row and RabbitMQ
-message header. Booking extracts that context for `travel.deleted` and `user.deleted`.
+message header. Booking extracts that context for `travel.deleted` and `user.deleted`. Database
+calls are not traced (no JDBC spans, see Not adopted).
 
 ### Logs
 
@@ -55,6 +56,9 @@ must be idempotent and report `changed=0` when configuration and containers are 
 - Public Grafana subdomain.
 - The TP-33 trace-continuity integration test.
 - A new failover/load-balancing proof.
+- JDBC spans (each database call as a span inside the trace). Spring Boot doesn't instrument JDBC;
+  it needs an extra library whose version Boot doesn't manage. A phase 2 idea: the audit line (C8)
+  is proven by gateway → service and travel → RabbitMQ → booking.
 
 ## Consequences
 

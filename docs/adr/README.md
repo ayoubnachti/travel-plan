@@ -17,7 +17,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [009](009-ci-cd.md) | CI/CD | Accepted (agent setup still to decide) |
 | [010](010-ci-home-and-tool-access.md) | CI home and tool access | Accepted (amended in TP-29) |
 | [011](011-ansible.md) | Ansible | Accepted |
-| [012](012-observability.md) | Observability | Accepted |
+| [012](012-observability.md) | Observability | Replaced by ADR-023 |
 | [013](013-authentication-and-authorization.md) | Authentication and authorization | Accepted |
 | [014](014-payments.md) | Payments | Accepted (Stripe sign-up still to check) |
 | [015](015-deleting-managers.md) | Deleting managers | Accepted |

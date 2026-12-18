@@ -13,13 +13,14 @@ docker compose -f compose.yaml -f compose.dev.yaml up -d --wait
 Grafana is available locally on `http://127.0.0.1:3000`. Use the Grafana admin password prepared by
 `scripts/dev-up.sh` and stored in Vault as `secret/infra/grafana` for server deployments.
 
-## Proof A: Gateway to service to database
+## Proof A: Gateway to service
 
 1. Start the stack and log in to obtain an admin JWT.
 2. Execute a real read or create operation through the gateway.
 3. Copy the HTTP trace ID from the ECS JSON log or a Tempo result.
 4. Open Grafana through the SSH tunnel and query Tempo.
-5. Confirm the gateway, target service and database-related spans belong to the same trace.
+5. Confirm the gateway's server and client spans and the target service's server span belong to the
+   same trace. There are no database spans: JDBC calls are not traced (ADR-023).
 
 Example:
 
