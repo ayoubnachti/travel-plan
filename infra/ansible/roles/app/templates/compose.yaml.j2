@@ -269,8 +269,12 @@ services:
 
   tempo:
     image: {{ app_tempo_image }}
+    # Tempo 3 has no "compactor" config block: retention is set by flags (default 336h), on both
+    # the backend scheduler and the backend worker so they agree on 7 days.
     command:
       - -config.file=/etc/tempo/tempo.yaml
+      - -backend-scheduler.provider.work.compaction.block-retention=168h
+      - -backend-worker.compaction.block-retention=168h
     volumes:
       - type: bind
         source: {{ app_src_dir }}/tempo/tempo.yaml
@@ -289,8 +293,9 @@ services:
       resources:
         limits:
           memory: {{ app_tempo_memory }}
+    # The image has no shell or wget: Tempo's own check calls /ready.
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3200/ready || exit 1"]
+      test: ["CMD", "/tempo", "-health"]
       interval: 10s
       timeout: 3s
       retries: 12
