@@ -47,9 +47,11 @@ class TraceContextHandler {
             return;
         }
 
-        try (Tracer.SpanInScope ignored = tracer.withSpan(span)) {
+        Tracer.SpanInScope scope = tracer.withSpan(span);
+        try {
             operation.run();
         } finally {
+            scope.close();
             span.end();
         }
     }
