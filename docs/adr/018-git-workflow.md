@@ -1,6 +1,6 @@
 # ADR-018: Git workflow
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-18 in TP-38: required check added, admin bypass, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -59,3 +59,12 @@ Spotless (Java) and ESLint (frontend) check formatting in CI (ADR-009).
 - Every change on `main` has an issue, a reviewed PR and a green build (once TP-7 is done).
 - Until TP-7, nothing stops a PR from being merged with a failing build. We check builds by hand until then.
 - With 1 required approval and two people, each of us depends on the other to merge.
+
+## Amendment (TP-38, 2026-12-18): rules on `main` as set
+
+Read with `gh api repos/ayoubnachti/travel-plan/rulesets/28531126` on 2026-12-18.
+
+- **Required CI check: added.** `continuous-integration/jenkins/pr-merge` (the Jenkins GitHub App), with "branch must be up to date". The two consequences "once TP-7 is done" and "until TP-7 …" no longer apply.
+- **The owner can bypass the rules in a PR.** The ruleset has one bypass actor: the repository role Admin, in `pull_request` mode. An admin can merge a PR that does not meet the rules. Direct pushes to `main` are still blocked. So "Nobody can bypass these rules, not even the owner" is not true as set. Known gap.
+- **`CODEOWNERS` requests a review; it does not require one** (`require_code_owner_review: false`, `.github/CODEOWNERS`). The one required approval can come from either of us.
+- As written above: 1 approval, a new push cancels old approvals, review threads must be resolved, merge commits only, no force push, no branch deletion.

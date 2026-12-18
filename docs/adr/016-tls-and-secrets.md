@@ -1,6 +1,6 @@
 # ADR-016: TLS and secrets
 
-- **Status:** Accepted (amended 2026-12-08 in TP-24: Vault setup; amended 2026-12-10 in TP-25: how services get their login; deploy user has no Vault access)
+- **Status:** Accepted (amended 2026-12-08 in TP-24: Vault setup; amended 2026-12-10 in TP-25: how services get their login; deploy user has no Vault access; amended 2026-12-18 in TP-38: what is stored, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -60,3 +60,19 @@ No secret may be in the repo. A fresh clone must still start with one command.
 - A leaked service login only exposes that service's secrets.
 - Losing 3 of the 5 key parts means losing access to every secret.
 - Anyone can clone and run the project with no real secrets.
+
+## Amendment (TP-38, 2026-12-18): what is stored
+
+The line "What is stored" above is replaced by this list. Sources: `scripts/vault-seed-dev.sh` (dev) and `infra/ansible/roles/vault/` (server).
+
+| Path | What | Read by |
+|---|---|---|
+| `secret/<service>/db` | Database login, for `user`, `travel`, `booking`, `payment` | that service |
+| `secret/<service>/rabbitmq` | RabbitMQ login, for `user`, `travel`, `booking` | that service |
+| `secret/user/admin` | Seeded ADMIN login (ADR-013) | `user` |
+| `secret/user/jwt` | Key pair that signs the JWTs (ADR-013) | `user` |
+| `secret/infra/postgres`, `neo4j`, `rabbitmq` | Data store admin logins (server only, TP-25) | no service; root-token runs only |
+
+- **No Stripe or PayPal keys.** The app calls no provider API (ADR-022).
+- **Grafana:** whether its password goes to Vault is decided in #32. ADR-023 (coming with #32).
+- **Losing key parts:** the consequence "losing 3 of the 5 key parts" is replaced by the TP-24 setup: 3 parts, any 2 open Vault, so losing 2 of the 3 means losing every secret (`docs/ops/vault-server.md`).

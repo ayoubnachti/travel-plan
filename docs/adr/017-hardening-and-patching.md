@@ -1,6 +1,6 @@
 # ADR-017: Hardening and patching
 
-- **Status:** Accepted (amended 2026-12-06 in TP-27: RabbitMQ on `data`, `obs` members, dev-only `devhost`; amended 2026-12-07 in TP-23: server access, `deploy` user, port 22 closed, tunnel checked)
+- **Status:** Accepted (amended 2026-12-06 in TP-27: RabbitMQ on `data`, `obs` members, dev-only `devhost`; amended 2026-12-07 in TP-23: server access, `deploy` user, port 22 closed, tunnel checked; amended 2026-12-18 in TP-38: networks as built, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -100,3 +100,18 @@ The `ubuntu` admin account keeps its sudo. It logs in through Tailscale only. An
 - Databases cannot be reached from outside, or even from the gateway.
 - Some third-party images cannot follow every rule. Their exceptions are written down, so `docker inspect` matches what we claim.
 - Dependabot PRs need regular review, or they pile up.
+
+## Amendment (TP-38, 2026-12-18): networks as built
+
+The network table above is replaced by this one. Sources: `compose.yaml` and `infra/ansible/roles/app/templates/compose.yaml.j2`.
+
+| Network | Who is on it |
+|---|---|
+| `edge` | Caddy, gateway, `web` (the admin dashboard, ADR-019) |
+| `app` | gateway, services, Eureka |
+| `data` (internal, no internet) | services, PostgreSQL, Neo4j, RabbitMQ, Vault |
+| `obs` | services, gateway, Eureka. No observability tool on `main` yet: Tempo and Grafana come with #32, ADR-023 (coming with #32). |
+
+Alloy, Loki and Prometheus were cut (#33). "Third-party containers (… monitoring)" above now means only what #32 adds.
+
+The `nmap` check of open ports (TP-37, #37) is still open. The claim "only ports 80 and 443 answer" rests on the 2026-12-07 check of port 22 and on "only Caddy publishes ports".
