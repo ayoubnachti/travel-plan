@@ -132,7 +132,7 @@ built.
 | Ports | `127.0.0.1` via `devhost` | none; admin UIs through an SSH tunnel to the container (see below) |
 | Admin passwords | `.env` (fake) | Vault |
 | Provisioning | `scripts/*-dev.sh` from `dev-up.sh` | Ansible (TP-23+) |
-| Backups | none | nightly `pg_dump` (TP-30) |
+| Backups | none | none: the nightly `pg_dump` (#30) was cut (ADR-007 amendment) |
 
 ## Admin UIs on the server (SSH tunnel)
 

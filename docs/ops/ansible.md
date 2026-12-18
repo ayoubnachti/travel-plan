@@ -3,6 +3,39 @@
 Ansible sets up the server and, from TP-25, deploys Travel-Plan. Decisions: ADR-011 (Ansible)
 and ADR-017 (hardening). Everything lives in `infra/ansible/`.
 
+## Explain it in the audit
+
+1. **What does `site.yml` do?** First it checks that the host is Ubuntu 26.04 or later on
+   `aarch64`, and stops if not. Then it runs six roles in order: `common`, `docker`, `vault`,
+   `caddy`, `app`, `ci` (table below). Every role but `common` and `docker` has a tag, so one part
+   can run alone (`--tags caddy`).
+2. **Which playbook do you explain in detail?** `deploy.yml`: the `app` role only, the one Jenkins
+   runs after a merge to `main`. Step by step: [deploy.md](deploy.md), "Explain it in the audit"
+   and "What a run does".
+3. **How does Ansible connect?** From a laptop: in a pinned container (`scripts/ansible.sh`,
+   ansible-core 2.22.1), over Tailscale SSH, as `deploy`. From Jenkins: over sshd with the deploy
+   key. The server's host key is pinned in the repo, so Ansible refuses any other server.
+4. **How do you know a second run changes nothing?** Each role was run twice, and the second run
+   showed `changed=0`: `common` + `docker` (2026-12-07, "Proof" below), `caddy` (2026-12-09,
+   [caddy.md](caddy.md)), `vault` (2026-12-08, [vault-server.md](vault-server.md)), `app` with
+   `site.yml` (2026-12-10, [deploy.md](deploy.md)), `ci` (2026-12-17,
+   [ci-server.md](ci-server.md)). Tasks that only check something use `changed_when: false`.
+   A full `site.yml` re-run with all six roles is not recorded since the `ci` role was added: not
+   verified. A CI check for this is part of #37, still open.
+5. **Can a run break something on the shared server?** The roles are written so it can't by
+   accident. `docker` never installs, upgrades or restarts Docker. `caddy` only writes our site file
+   and reloads Caddy without a restart. `ci` restarts Jenkins and SonarQube only when their files
+   changed. `app` recreates only the containers whose configuration changed. But a new commit
+   changes every Spring image, so a deploy gives about 40 s of errors
+   ([failover.md](failover.md), "Known limits").
+6. **Why run Ansible in a container?** Ansible does not run on Windows as a control node, and the
+   container gives both of us the same version (ADR-011).
+7. **Where do the secrets come from?** Ansible generates passwords on the server with `openssl` and
+   writes them into Vault. They never reach the laptop or the Ansible output
+   ([vault-server.md](vault-server.md)). Only a run with the Vault root token can create service
+   logins or provision the data stores. Jenkins has no Vault token and skips provisioning
+   (`-e app_provision=false`, [deploy.md](deploy.md)).
+
 ## What it does today (TP-23, TP-24, TP-26, TP-25, TP-29)
 
 `site.yml` runs six roles on the OCI server (`oci-demo`). `deploy.yml` runs only `app`:
