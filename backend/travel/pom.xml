@@ -138,16 +138,10 @@
             <artifactId>spring-boot-starter-rabbitmq</artifactId>
         </dependency>
 
-        <!-- TP-17: Micrometer Tracing on OpenTelemetry, W3C traceparent, no exporter yet.
-             TP-32 swaps these two for spring-boot-starter-opentelemetry (adds the OTLP span exporter
-             and the OTLP metrics registry) once Tempo exists; without a collector they only log errors. -->
+        <!-- TP-32: Micrometer tracing with the OpenTelemetry SDK and OTLP exporter -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-micrometer-tracing-opentelemetry</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.micrometer</groupId>
-            <artifactId>micrometer-tracing-bridge-otel</artifactId>
+            <artifactId>spring-boot-starter-opentelemetry</artifactId>
         </dependency>
     </dependencies>
 
