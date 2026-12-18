@@ -41,6 +41,12 @@ describe('TravelsPage', () => {
     transports: [{ id: 'transport-1', type: 'BUS', name: 'Minibus' }],
   };
 
+  // GatewayErrorHandler.UNAVAILABLE: the service has no live replica.
+  const unavailableDetail = 'The service is not available right now. Try again in a few seconds.';
+
+  const problem = (status: number, detail: string) =>
+    new HttpErrorResponse({ status, error: { type: 'about:blank', status, detail } });
+
   beforeEach(async () => {
     travelsResponse$ = new Subject<Travel[]>();
     managersResponse$ = new Subject<User[]>();
@@ -73,161 +79,6 @@ describe('TravelsPage', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(TravelsPage);
-  });
-
-  it('should render travels and details', () => {
-    fixture.detectChanges();
-    travelsResponse$.next([travel]);
-    managersResponse$.next([]);
-    fixture.detectChanges();
-
-    const page = fixture.componentInstance;
-    page.select(travel);
-    fixture.detectChanges();
-
-    expect(fixture.nativeElement.textContent).toContain('Morocco Tour');
-    expect(fixture.nativeElement.textContent).toContain('Marrakech');
-  });
-
-  it('should render an empty state', () => {
-    fixture.detectChanges();
-    travelsResponse$.next([]);
-    fixture.detectChanges();
-
-    expect(fixture.nativeElement.textContent).toContain('No travels found.');
-  });
-
-  it('should open the create form', () => {
-    fixture.detectChanges();
-    travelsResponse$.next([]);
-    managersResponse$.next([]);
-
-    const page = fixture.componentInstance;
-    page.openCreate();
-    fixture.detectChanges();
-
-    expect(fixture.nativeElement.textContent).toContain('Create travel');
-  });
-
-  it('should open edit and delete confirmations', () => {
-    fixture.detectChanges();
-    travelsResponse$.next([travel]);
-    managersResponse$.next([]);
-    const page = fixture.componentInstance;
-
-    page.openEdit(travel);
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Edit travel');
-
-    page.closeEdit();
-    page.openDelete(travel);
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Confirm deletion');
-  });
-
-  it('should display travel loading failure and retry', () => {
-    fixture.detectChanges();
-    travelsResponse$.error(
-      new HttpErrorResponse({
-        status: 503,
-        error: { detail: 'Travel service unavailable.' },
-      }),
-    );
-    fixture.detectChanges();
-
-    expect(fixture.componentInstance.errorMessage()).toBe('Travel service unavailable.');
-  });
-
-  it('should reject an end date before the start date', () => {
-    fixture.detectChanges();
-    travelsResponse$.next([travel]);
-    managersResponse$.next([]);
-    const page = fixture.componentInstance;
-    page.openCreate();
-    page.createForm.patchValue({
-      title: 'Invalid Tour',
-      description: '',
-      startDate: '2027-06-10',
-      endDate: '2027-06-01',
-      capacity: 10,
-      managerId: 'manager-1',
-    });
-    page.createForm.controls.destinations.at(0).setValue({ name: 'Marrakech' });
-
-    page.create();
-
-    expect(page.createErrorMessage()).toBe('End date must be on or after start date.');
-  });
-
-  it('should create a travel and reload the list', () => {
-    fixture.detectChanges();
-    travelsResponse$.next([]);
-    managersResponse$.next([]);
-    const page = fixture.componentInstance;
-    page.openCreate();
-    page.createForm.patchValue({
-      title: 'Morocco Tour',
-      description: 'Marrakech and Sahara',
-      startDate: '2027-01-10',
-      endDate: '2027-01-15',
-      capacity: 20,
-      managerId: 'manager-1',
-    });
-    page.createForm.controls.destinations.at(0).setValue({ name: 'Marrakech' });
-    page.addNamed('create', 'activities');
-    page.createForm.controls.activities.at(0).setValue({ type: 'CULTURAL', name: 'Medina' });
-    page.addNamed('create', 'accommodations');
-    page.createForm.controls.accommodations.at(0).setValue({ type: 'HOTEL', name: 'Riad' });
-    page.addNamed('create', 'transports');
-    page.createForm.controls.transports.at(0).setValue({ type: 'BUS', name: 'Minibus' });
-
-    page.create();
-    createResponse$.next(travel);
-    createResponse$.complete();
-
-    expect(page.showCreateForm()).toBe(false);
-  });
-
-  it('should display travel create failure', () => {
-    fixture.detectChanges();
-    const page = fixture.componentInstance;
-    page.openCreate();
-    page.createForm.patchValue({
-      title: 'Morocco Tour',
-      description: '',
-      startDate: '2027-01-10',
-      endDate: '2027-01-15',
-      capacity: 20,
-      managerId: 'manager-1',
-    });
-    page.createForm.controls.destinations.at(0).setValue({ name: 'Marrakech' });
-
-    page.create();
-    createResponse$.error(
-      new HttpErrorResponse({
-        status: 409,
-        error: { detail: 'Travel data conflicts with an existing record.' },
-      }),
-    );
-
-    expect(page.createErrorMessage()).toContain('conflicts');
-  });
-
-  it('should update a travel with its version', () => {
-    fixture.detectChanges();
-    travelsResponse$.next([travel]);
-    managersResponse$.next([]);
-    const page = fixture.componentInstance;
-    page.openEdit(travel);
-    page.editForm.patchValue({
-      title: 'Updated Morocco Tour',
-      endDate: '2027-01-16',
-    });
-
-    page.update();
-    updateResponse$.next({ ...travel, title: 'Updated Morocco Tour', version: 1 });
-
-    expect(page.editingTravel()).toBeNull();
   });
 
   // DOM helpers for the tests that drive the page through its template.
@@ -287,6 +138,297 @@ describe('TravelsPage', () => {
     submit.click();
     fixture.detectChanges();
   };
+
+  const field = <T extends Element>(selector: string, root: ParentNode = host()) => {
+    const element = root.querySelector<T>(selector);
+    if (!element) {
+      throw new Error(`Nothing matches ${selector}`);
+    }
+    return element;
+  };
+
+  const choose = (selector: string, value: string) => {
+    const select = field<HTMLSelectElement>(selector);
+    select.value = value;
+    select.dispatchEvent(new Event('change'));
+  };
+
+  const submitButton = () => field<HTMLButtonElement>('form button[type="submit"]');
+
+  const detailItems = () =>
+    Array.from(host().querySelectorAll('aside li')).map((item) => item.textContent?.trim());
+
+  describe('list and detail', () => {
+    it('should list the travels and show the selected one with its child entities', () => {
+      renderList();
+
+      expect(
+        Array.from(host().querySelectorAll('tbody tr td'))
+          .slice(0, 3)
+          .map((cell) => cell.textContent?.trim()),
+      ).toEqual(['Morocco Tour', '2027-01-10 – 2027-01-15', '20']);
+
+      button('Morocco Tour').click();
+      fixture.detectChanges();
+
+      expect(detailItems()).toEqual([
+        'Marrakech',
+        'CULTURAL — Medina',
+        'HOTEL — Riad',
+        'BUS — Minibus',
+      ]);
+    });
+
+    it('should render an empty state', () => {
+      fixture.detectChanges();
+      travelsResponse$.next([]);
+      fixture.detectChanges();
+
+      expect(host().textContent).toContain('No travels found.');
+    });
+
+    it('should show "None" for empty child lists', () => {
+      fixture.detectChanges();
+      travelsResponse$.next([{ ...travel, activities: [], accommodations: [], transports: [] }]);
+      managersResponse$.next([manager]);
+      fixture.detectChanges();
+      button('Morocco Tour').click();
+      fixture.detectChanges();
+
+      expect(detailItems()).toEqual(['Marrakech', 'None', 'None', 'None']);
+    });
+
+    it('should show a failed load with Retry, and load again', () => {
+      fixture.detectChanges();
+      travelsResponse$.error(problem(503, unavailableDetail));
+      fixture.detectChanges();
+
+      expect(alertTexts()[0]).toContain(unavailableDetail);
+
+      travelsResponse$ = new Subject<Travel[]>();
+      button('Retry').click();
+      travelsResponse$.next([travel]);
+      fixture.detectChanges();
+
+      expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(2);
+      expect(alertTexts()).toEqual([]);
+      expect(host().querySelector('tbody')?.textContent).toContain('Morocco Tour');
+    });
+  });
+
+  describe('create', () => {
+    const openCreateForm = () => {
+      button('Create travel').click();
+      fixture.detectChanges();
+    };
+
+    const fillCreateForm = () => {
+      openCreateForm();
+      typeInto(field('#create-title'), 'Morocco Tour');
+      choose('#create-manager', 'manager-1');
+      typeInto(field('#create-description'), 'Marrakech and Sahara');
+      typeInto(field('#create-start-date'), '2027-01-10');
+      typeInto(field('#create-end-date'), '2027-01-15');
+      typeInto(field('#create-capacity'), '20');
+      typeInto(field('[placeholder="Destination name"]'), 'Marrakech');
+      for (const label of ['Add activities', 'Add accommodations', 'Add transports']) {
+        button(label).click();
+        fixture.detectChanges();
+      }
+      const types = host().querySelectorAll<HTMLInputElement>('[placeholder="Type"]');
+      const names = host().querySelectorAll<HTMLInputElement>('[placeholder="Name"]');
+      ['CULTURAL', 'HOTEL', 'BUS'].forEach((value, index) => typeInto(types[index], value));
+      ['Medina', 'Riad', 'Minibus'].forEach((value, index) => typeInto(names[index], value));
+    };
+
+    it('should open the create form', () => {
+      renderList();
+
+      expect(host().querySelector('form')).toBeNull();
+
+      openCreateForm();
+
+      const form = field('form');
+      expect(field('section.card h2').textContent?.trim()).toBe('Create travel');
+      expect(form.querySelector('#create-title')).not.toBeNull();
+      expect(form.querySelectorAll('[placeholder="Destination name"]')).toHaveLength(1);
+      expect(submitButton().textContent?.trim()).toBe('Create travel');
+    });
+
+    it('should send the travel with its child entities, then close and reload', () => {
+      renderList();
+      fillCreateForm();
+
+      submitForm();
+
+      expect(travelsServiceMock.create).toHaveBeenCalledWith({
+        title: 'Morocco Tour',
+        description: 'Marrakech and Sahara',
+        startDate: '2027-01-10',
+        endDate: '2027-01-15',
+        capacity: 20,
+        managerId: 'manager-1',
+        destinations: [{ name: 'Marrakech' }],
+        activities: [{ type: 'CULTURAL', name: 'Medina' }],
+        accommodations: [{ type: 'HOTEL', name: 'Riad' }],
+        transports: [{ type: 'BUS', name: 'Minibus' }],
+      });
+      expect(submitButton().textContent?.trim()).toBe('Creating...');
+      expect(submitButton().disabled).toBe(true);
+
+      createResponse$.next(travel);
+      fixture.detectChanges();
+
+      expect(host().querySelector('#create-title')).toBeNull();
+      expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(2);
+    });
+
+    it('should show the server 409 on the form and keep it open', () => {
+      // TravelService.requireTravelManager: the chosen user lost the role meanwhile.
+      const notManagerDetail = "User 'manager-1' is not a TRAVEL_MANAGER.";
+      renderList();
+      fillCreateForm();
+      submitForm();
+
+      createResponse$.error(problem(409, notManagerDetail));
+      fixture.detectChanges();
+
+      expect(alertTexts()).toEqual([notManagerDetail]);
+      expect(field<HTMLInputElement>('#create-title').value).toBe('Morocco Tour');
+      expect(submitButton().disabled).toBe(false);
+    });
+
+    it('should refuse an end date before the start date and send nothing', () => {
+      renderList();
+      fillCreateForm();
+      typeInto(field('#create-end-date'), '2027-01-05');
+
+      submitForm();
+
+      expect(alertTexts()).toEqual(['End date must be on or after start date.']);
+      expect(travelsServiceMock.create).not.toHaveBeenCalled();
+    });
+
+    it('should close the form on Cancel without sending anything', () => {
+      renderList();
+      openCreateForm();
+
+      button('Cancel').click();
+      fixture.detectChanges();
+
+      expect(host().querySelector('form')).toBeNull();
+      expect(travelsServiceMock.create).not.toHaveBeenCalled();
+    });
+
+    it('should add and remove destination and child rows', () => {
+      renderList();
+      openCreateForm();
+      const destinations = () =>
+        Array.from(host().querySelectorAll<HTMLInputElement>('[placeholder="Destination name"]'));
+      const removeIn = (input: HTMLInputElement) =>
+        button('Remove', input.closest('.row') ?? host());
+
+      expect(removeIn(destinations()[0]).disabled).toBe(true);
+
+      button('Add destination').click();
+      fixture.detectChanges();
+      typeInto(destinations()[1], 'Fes');
+      fixture.detectChanges();
+
+      expect(destinations()).toHaveLength(2);
+      expect(removeIn(destinations()[0]).disabled).toBe(false);
+
+      removeIn(destinations()[0]).click();
+      fixture.detectChanges();
+
+      // The row left on screen is bound to the control left in the form (not the removed one).
+      expect(destinations().map((input) => input.value)).toEqual(['Fes']);
+      typeInto(destinations()[0], 'Fez');
+      expect(fixture.componentInstance.createForm.controls.destinations.getRawValue()).toEqual([
+        { name: 'Fez' },
+      ]);
+
+      const activityTypes = () =>
+        Array.from(host().querySelectorAll<HTMLInputElement>('[placeholder="Type"]'));
+      button('Add activities').click();
+      button('Add activities').click();
+      fixture.detectChanges();
+      typeInto(activityTypes()[1], 'SPORT');
+
+      expect(host().textContent).not.toContain('No activities added.');
+
+      removeIn(activityTypes()[0]).click();
+      fixture.detectChanges();
+
+      expect(activityTypes().map((input) => input.value)).toEqual(['SPORT']);
+
+      removeIn(activityTypes()[0]).click();
+      fixture.detectChanges();
+
+      expect(host().textContent).toContain('No activities added.');
+    });
+  });
+
+  describe('edit', () => {
+    const openEditForm = () => {
+      renderList();
+      button('Edit').click();
+      fixture.detectChanges();
+    };
+
+    it('should fill the form from the travel', () => {
+      openEditForm();
+
+      expect(field('section.card h2').textContent?.trim()).toBe('Edit travel: Morocco Tour');
+      expect(editTitle()?.value).toBe('Morocco Tour');
+      expect(field<HTMLSelectElement>('#edit-manager').value).toBe('manager-1');
+      expect(
+        Array.from(host().querySelectorAll<HTMLInputElement>('[placeholder="Type"]')).map(
+          (input) => input.value,
+        ),
+      ).toEqual(['CULTURAL', 'HOTEL', 'BUS']);
+    });
+
+    it('should send the travel with its version and children, then close and reload', () => {
+      openEditForm();
+      typeInto(editTitle(), 'Morocco Tour 2027');
+      typeInto(field('#edit-capacity'), '25');
+
+      submitForm();
+
+      expect(travelsServiceMock.update).toHaveBeenCalledWith('travel-1', {
+        title: 'Morocco Tour 2027',
+        description: 'Marrakech and Sahara',
+        startDate: '2027-01-10',
+        endDate: '2027-01-15',
+        capacity: 25,
+        managerId: 'manager-1',
+        version: 0,
+        destinations: [{ name: 'Marrakech' }],
+        activities: [{ type: 'CULTURAL', name: 'Medina' }],
+        accommodations: [{ type: 'HOTEL', name: 'Riad' }],
+        transports: [{ type: 'BUS', name: 'Minibus' }],
+      });
+      expect(submitButton().textContent?.trim()).toBe('Saving...');
+      expect(submitButton().disabled).toBe(true);
+
+      updateResponse$.next({ ...travel, title: 'Morocco Tour 2027', capacity: 25, version: 1 });
+      fixture.detectChanges();
+
+      expect(editTitle()).toBeNull();
+      expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(2);
+    });
+
+    it('should refuse an end date before the start date and send nothing', () => {
+      openEditForm();
+      typeInto(field('#edit-end-date'), '2027-01-05');
+
+      submitForm();
+
+      expect(alertTexts()).toEqual(['End date must be on or after start date.']);
+      expect(travelsServiceMock.update).not.toHaveBeenCalled();
+    });
+  });
 
   describe('form validation', () => {
     it('should show every create field error and send nothing', () => {
@@ -364,9 +506,6 @@ describe('TravelsPage', () => {
   });
 
   describe('travel managers', () => {
-    // GatewayErrorHandler.UNAVAILABLE: the user service has no live replica.
-    const unavailableDetail = 'The service is not available right now. Try again in a few seconds.';
-
     const managerSelect = (kind: 'create' | 'edit') => {
       const select = host().querySelector<HTMLSelectElement>(`#${kind}-manager`);
       if (!select) {
@@ -441,14 +580,10 @@ describe('TravelsPage', () => {
   });
 
   describe('when the travel changed or disappeared on the server', () => {
-    // Texts from TravelService, TravelNotFoundException and GatewayErrorHandler.
+    // Texts from TravelService and TravelNotFoundException.
     const conflictDetail =
       'Travel was modified by another request. Please reload it and try again.';
     const notFoundDetail = "Travel 'travel-1' was not found.";
-    const unavailableDetail = 'The service is not available right now. Try again in a few seconds.';
-
-    const problem = (status: number, detail: string) =>
-      new HttpErrorResponse({ status, error: { type: 'about:blank', status, detail } });
 
     const editAndSave = (title: string) => {
       button('Edit').click();
@@ -714,50 +849,68 @@ describe('TravelsPage', () => {
     });
   });
 
-  it('should delete a travel after confirmation', () => {
-    fixture.detectChanges();
-    const page = fixture.componentInstance;
-    page.selectedTravel.set(travel);
-    page.openDelete(travel);
+  describe('delete', () => {
+    const confirmation = () => host().querySelector('.alert-warning');
 
-    page.delete();
-    deleteResponse$.next();
-    deleteResponse$.complete();
+    const openConfirmation = () => {
+      renderList();
+      button('Morocco Tour').click();
+      button('Delete', host().querySelector('tbody') ?? host()).click();
+      fixture.detectChanges();
+    };
 
-    expect(page.deletingTravel()).toBeNull();
-    expect(page.selectedTravel()).toBeNull();
-  });
+    const confirmButton = (text: string) => {
+      const box = confirmation();
+      if (!box) {
+        throw new Error('Delete confirmation is not open');
+      }
+      return button(text, box);
+    };
 
-  it('should display delete failure', () => {
-    fixture.detectChanges();
-    const page = fixture.componentInstance;
-    page.openDelete(travel);
+    it('should ask first, show the busy buttons, then delete, clear the detail and reload', () => {
+      openConfirmation();
 
-    page.delete();
-    deleteResponse$.error(
-      new HttpErrorResponse({
-        status: 503,
-        error: { detail: 'Travel service unavailable.' },
-      }),
-    );
+      expect(travelsServiceMock.delete).not.toHaveBeenCalled();
 
-    expect(page.deleteErrorMessage()).toBe('Travel service unavailable.');
-  });
+      confirmButton('Delete').click();
+      fixture.detectChanges();
 
-  it('should manage child entities', () => {
-    fixture.detectChanges();
-    const page = fixture.componentInstance;
-    page.openCreate();
+      expect(travelsServiceMock.delete).toHaveBeenCalledWith('travel-1');
+      expect(confirmButton('Deleting...').disabled).toBe(true);
+      expect(confirmButton('Cancel').disabled).toBe(true);
 
-    page.addDestination('create');
-    page.removeDestination('create', 1);
-    page.addNamed('create', 'activities');
-    page.removeNamed('create', 'activities', 0);
-    page.addNamed('create', 'accommodations');
-    page.removeNamed('create', 'accommodations', 0);
-    page.addNamed('create', 'transports');
-    page.removeNamed('create', 'transports', 0);
+      deleteResponse$.next();
+      fixture.detectChanges();
 
-    expect(page.createForm.controls.destinations.length).toBe(1);
+      expect(confirmation()).toBeNull();
+      expect(host().textContent).toContain('Select a travel to view details.');
+      expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(2);
+    });
+
+    it('should show the error in the confirmation and keep it open', () => {
+      openConfirmation();
+      confirmButton('Delete').click();
+
+      deleteResponse$.error(
+        new HttpErrorResponse({ status: 503, error: { status: 503, detail: unavailableDetail } }),
+      );
+      fixture.detectChanges();
+
+      expect(host().querySelector('.alert-warning .alert-danger')?.textContent?.trim()).toBe(
+        unavailableDetail,
+      );
+      expect(confirmButton('Delete').disabled).toBe(false);
+      expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('should close the confirmation on Cancel without deleting', () => {
+      openConfirmation();
+
+      confirmButton('Cancel').click();
+      fixture.detectChanges();
+
+      expect(confirmation()).toBeNull();
+      expect(travelsServiceMock.delete).not.toHaveBeenCalled();
+    });
   });
 });

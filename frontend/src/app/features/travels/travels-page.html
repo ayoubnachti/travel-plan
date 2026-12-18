@@ -158,7 +158,7 @@
               @for (
                 destination of (kind === 'create' ? createForm : editForm).controls.destinations
                   .controls;
-                track $index
+                track destination
               ) {
                 <div class="row g-2 mb-2" [formGroupName]="$index">
                   <div class="col-10">
@@ -208,7 +208,7 @@
                 @for (
                   item of (kind === 'create' ? createForm : editForm).controls[section.key]
                     .controls;
-                  track $index
+                  track item
                 ) {
                   <div class="row g-2 mb-2" [formGroupName]="$index">
                     <div class="col-5">
