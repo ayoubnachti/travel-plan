@@ -19,7 +19,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [011](011-ansible.md) | Ansible | Accepted |
 | [012](012-observability.md) | Observability | Accepted |
 | [013](013-authentication-and-authorization.md) | Authentication and authorization | Accepted |
-| [014](014-payments.md) | Payments | Accepted (Stripe sign-up still to check) |
+| [014](014-payments.md) | Payments | Replaced by ADR-022 |
 | [015](015-deleting-managers.md) | Deleting managers | Accepted |
 | [016](016-tls-and-secrets.md) | TLS and secrets | Accepted |
 | [017](017-hardening-and-patching.md) | Hardening and patching | Accepted |
@@ -27,6 +27,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [019](019-frontend-and-browser-support.md) | Frontend and browser support | Accepted (frontend serving still to decide) |
 | [020](020-api-conventions.md) | API conventions | Accepted |
 | [021](021-container-images-and-compose-layout.md) | Container images and Compose layout | Accepted |
+| [022](022-payments.md) | Payments | Accepted (replaces ADR-014) |
 
 ## Adding or changing an ADR
 
