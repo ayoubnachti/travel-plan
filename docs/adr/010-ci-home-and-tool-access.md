@@ -1,6 +1,6 @@
 # ADR-010: CI home and tool access
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-17 in TP-29: buy-01 dropped, job as code)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -43,4 +43,21 @@ The brief asks for least privilege across all tools. Two people work on this pro
 - The CI setup can be rebuilt from the repo with one Ansible run.
 - Every CI change has a PR, a review and a history.
 - Youssef needs Ayoub for anything that needs admin rights or the server.
-- The buy-01 jobs still run on the same Jenkins. The Ansible `ci` role must not break them.
+- The buy-01 jobs still run on the same Jenkins. The Ansible `ci` role must not break them. *(Changed in TP-29, see below.)*
+
+## Amendment (TP-29, 2026-12-17)
+
+The decision above is now built. Three things changed.
+
+**buy-01 is no longer part of the CI.** Its CI was already frozen: its builds need Nexus, which was stopped in TP-3. Its jobs are disabled, not deleted. Its SonarQube projects stay, read-only. Its credentials are removed from the config. They would not belong in this public repo anyway.
+
+**The Travel-Plan job is code too.** The Job DSL plugin creates the job from `casc.yaml` on every start. A new, empty Jenkins gets the job with no clicks. The job keeps its source id, so its branches and build history stay.
+
+**The deploy key moved to the global credential store.** Job DSL rewrites the job, so the job's own store would be wiped. Only the Travel-Plan job runs on this Jenkins, and a pull request could already use the key from the job's store. So the risk does not grow.
+
+What is not adopted:
+
+- **An exported `config.xml` for the job.** Hard to read, and it breaks when plugins change.
+- **CI secrets in Vault now.** A bigger change. The secrets stay in a root-only `.env` on the server, and the `ci` role checks that every key is set.
+
+How it works: `infra/ci/`, the `ci` role, and the runbook `docs/ops/ci-server.md`.

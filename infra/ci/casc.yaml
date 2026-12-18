@@ -1,0 +1,216 @@
+# Jenkins Configuration as Code: controller config, zero clicks.
+# Secrets are NEVER in this file: they come from environment variables
+
+jenkins:
+  systemMessage: "Managed by JCasC. Do not configure by hand."
+  numExecutors: 0                     # controller runs no build work
+  mode: NORMAL
+  labelAtoms:
+    - name: "backend"
+    - name: "frontend"
+
+  securityRealm:
+    local:
+      allowsSignup: false             # no public self-registration
+      users:
+        - id: "${JENKINS_ADMIN_ID}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+        # Travel-Plan developer (Youssef). Password from .env.
+        # JCasC re-applies it on every start: a password changed in the UI is reset.
+        - id: "Jaouhar-Yossef"
+          password: "${JENKINS_YOUSSEF_PASSWORD}"
+
+  # matrix-auth 3.3 syntax, checked against this instance's JCasC schema (TP-8).
+  # Global level: admin can do everything; Youssef can only log in (Overall/Read).
+  # His build rights are granted on the travel-plan Multibranch job itself (TP-8 step 6).
+  # Nothing is granted to anonymous or authenticated.
+  authorizationStrategy:
+    projectMatrix:
+      entries:
+        - user:
+            name: "${JENKINS_ADMIN_ID}"
+            permissions:
+              - "Overall/Administer"
+        - user:
+            name: "Jaouhar-Yossef"
+            permissions:
+              - "Overall/Read"
+
+  nodes:
+    - permanent:
+        name: "agent-backend"
+        labelString: "backend"
+        remoteFS: "/home/jenkins/agent"
+        mode: EXCLUSIVE               # only jobs that ask for this label
+        retentionStrategy: "always"
+        launcher:
+          ssh:
+            host: "agent-backend"
+            port: 22
+            credentialsId: "agent-ssh-key"
+            sshHostKeyVerificationStrategy:
+              manuallyTrustedKeyVerificationStrategy:
+                requireInitialManualTrust: false
+    - permanent:
+        name: "agent-frontend"
+        labelString: "frontend"
+        remoteFS: "/home/jenkins/agent"
+        mode: EXCLUSIVE
+        retentionStrategy: "always"
+        launcher:
+          ssh:
+            host: "agent-frontend"
+            port: 22
+            credentialsId: "agent-ssh-key"
+            sshHostKeyVerificationStrategy:
+              manuallyTrustedKeyVerificationStrategy:
+                requireInitialManualTrust: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          # SSH key the controller uses to launch agents (System scope)
+          - basicSSHUserPrivateKey:
+              id: "agent-ssh-key"
+              scope: SYSTEM
+              username: "jenkins"
+              description: "SSH key for build agents"
+              privateKeySource:
+                directEntry:
+                  privateKey: "${decodeBase64:${AGENT_SSH_KEY_B64}}"
+          # GitHub App for the travel-plan Multibranch job (TP-8): checkout + commit statuses.
+          # Installed on ayoubnachti/travel-plan only. Key: PKCS#8 PEM, base64 in jenkins/.env.
+          - gitHubApp:
+              id: "github-app-travel-plan"
+              description: "GitHub App travel-plan-jenkins-ayoubnachti (travel-plan repo only)"
+              appID: "${GITHUB_APP_ID}"
+              privateKey: "${decodeBase64:${GITHUB_APP_KEY_B64}}"
+          # Secret GitHub signs webhook deliveries with; checked on /github-webhook/ (TP-8)
+          - string:
+              id: "github-webhook-secret"
+              scope: SYSTEM
+              description: "GitHub App webhook secret"
+              secret: "${GITHUB_WEBHOOK_SECRET}"
+          # SonarQube token of the jenkins-ci user: Browse + Execute Analysis on
+          # travel-plan-* only (permission template "travel-plan"), expires 2027-12-04 (TP-8).
+          - string:
+              id: "sonar-travel-plan"
+              scope: GLOBAL
+              description: "SonarQube jenkins-ci token (travel-plan-* projects only)"
+              secret: "${SONAR_TRAVEL_PLAN_TOKEN}"
+          # Key the Deploy stage uses to SSH to the host as `deploy` (TP-25). That account
+          # has full sudo: the key is as powerful as root (ADR-017). GLOBAL, because the
+          # pipeline uses it; only the travel-plan job runs on this controller (TP-29).
+          - basicSSHUserPrivateKey:
+              id: "travel-plan-deploy-ssh"
+              scope: GLOBAL
+              username: "deploy"
+              description: "SSH key of the deploy user on the OCI host"
+              privateKeySource:
+                directEntry:
+                  privateKey: "${decodeBase64:${TRAVEL_PLAN_DEPLOY_KEY_B64}}"
+          # Secret SonarQube signs quality-gate webhooks with (HMAC-SHA256); checked by
+          # waitForQualityGate via the installation's webhookSecretId (TP-54). GLOBAL, not
+          # SYSTEM: the step looks the credential up in the job's context.
+          - string:
+              id: "sonar-webhook-secret"
+              scope: GLOBAL
+              description: "SonarQube webhook secret (travel-plan-* projects)"
+              secret: "${SONAR_WEBHOOK_SECRET}"
+
+unclassified:
+  location:
+    url: "${JENKINS_URL}"             # http://localhost:8080/ locally; https://jenkins... on the server
+
+  # GitHub webhook endpoint advertised to the hook config
+  gitHubPluginConfig:
+    hookUrl: "${JENKINS_URL}github-webhook/"
+    hookSecretConfigs:
+      - credentialsId: "github-webhook-secret"
+
+  sonarglobalconfiguration:
+    installations:
+      - name: sonarqube
+        serverUrl: http://sonarqube:9000
+        credentialsId: sonar-travel-plan
+        webhookSecretId: sonar-webhook-secret
+
+tool:
+  git:
+    installations:
+      - name: "Default"
+        home: "git"
+  # JDK 25 for travel-plan (TP-8). Path is on agent-backend only: use
+  # `tools { jdk 'jdk25' }` in stages on `agent { label 'backend' }`.
+  # The agents' default JAVA_HOME stays JDK 21 (it runs the agent process).
+  jdk:
+    installations:
+      - name: "jdk25"
+        home: "/opt/java/jdk25"
+
+# The travel-plan Multibranch job (TP-29), created or updated on every start by Job DSL.
+# Same settings as the job first made in the UI (TP-7/TP-8); never change it in the UI.
+# The script must not contain a dollar sign: JCasC would read it as a variable.
+# Syntax reference: https://jenkins.ayoubnachti.dev/plugin/job-dsl/api-viewer/
+jobs:
+  - script: |
+      multibranchPipelineJob('travel-plan') {
+        displayName('Travel Plan CI')
+        description('Travel-Plan CI/CD: builds changed services, tests, SonarQube, deploys main. Managed by JCasC (infra/ci/casc.yaml).')
+        branchSources {
+          branchSource {
+            source {
+              github {
+                // Same id as the UI job: branch and PR jobs (and their history) are keyed by it.
+                id('1')
+                apiUri('https://api.github.com')
+                credentialsId('github-app-travel-plan')
+                repoOwner('ayoubnachti')
+                repository('travel-plan')
+                // Required by the constructor even when configuredByUrl is false (then unused).
+                repositoryUrl('https://github.com/ayoubnachti/travel-plan.git')
+                configuredByUrl(false)
+                traits {
+                  // 1 = skip branches that are also filed as PRs
+                  gitHubBranchDiscovery { strategyId(1) }
+                  // 1 = build PRs merged with the target branch (status pr-merge)
+                  gitHubPullRequestDiscovery { strategyId(1) }
+                  gitHubForkDiscovery {
+                    strategyId(1)
+                    // fork PRs run their Jenkinsfile only for users with write or admin access
+                    trust { gitHubTrustPermissions() }
+                  }
+                  headWildcardFilter {
+                    includes('main PR-*')
+                    excludes('')
+                  }
+                }
+              }
+            }
+            strategy { allBranchesSame {} }
+          }
+        }
+        orphanedItemStrategy {
+          // delete jobs of deleted branches and closed PRs, keep all builds otherwise
+          discardOldItems {}
+        }
+        triggers {
+          periodicFolderTrigger { interval('1d') }   // re-scan once a day if a webhook was missed
+        }
+        factory {
+          workflowBranchProjectFactory { scriptPath('Jenkinsfile') }
+        }
+        properties {
+          authorizationMatrix {
+            // Same as the UI job: inherit from the parent (for a top-level job: the global matrix).
+            inheritanceStrategy { inheriting() }
+            entries {
+              user {
+                name('Jaouhar-Yossef')
+                permissions(['Job/Build', 'Job/Cancel', 'Job/Read', 'Job/Workspace'])
+              }
+            }
+          }
+        }
+      }

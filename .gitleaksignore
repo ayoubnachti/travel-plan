@@ -7,3 +7,12 @@
 
 # docs/ops/ci-server.md: "$SONAR_TRAVEL_PLAN_TOKEN:" is a shell variable name, not a token value.
 46b6d340d5e9b7a4061635f397724a3f63ac4ad1:docs/ops/ci-server.md:curl-auth-user:184
+
+# TP-29 infra/ci/plugins.txt: a Jenkins plugin version (ssh-credentials:372.va_250881b_08cd), not a key.
+cf800271965e65dcc41417d0afef249969a052e1:infra/ci/plugins.txt:generic-api-key:27
+
+# TP-29 docs/ops/ci-server.md: fake password of the throwaway laptop smoke-test controller.
+0f86968d7392010339caed285c9c92076b64250d:docs/ops/ci-server.md:curl-auth-user:260
+
+# TP-29 docs/ops/ci-server.md: "$SONAR_TRAVEL_PLAN_TOKEN:" is a shell variable name, not a token value.
+0f86968d7392010339caed285c9c92076b64250d:docs/ops/ci-server.md:curl-auth-user:345

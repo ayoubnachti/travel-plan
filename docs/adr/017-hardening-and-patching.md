@@ -96,7 +96,7 @@ The `ubuntu` admin account keeps its sudo. It logs in through Tailscale only. An
 
 - From the internet, only ports 80 and 443 answer. We can show this with `nmap` (TP-37).
 - If Tailscale stops working on the server, nobody can SSH in. The way back is the OCI Console (not tested yet).
-- The `deploy` key is as powerful as root. It is the Jenkins credential `travel-plan-deploy-ssh`, in the job's own store.
+- The `deploy` key is as powerful as root. It is the Jenkins credential `travel-plan-deploy-ssh`. Since TP-29 it is set by JCasC in the global store; only the Travel-Plan job runs on this Jenkins (ADR-010).
 - Databases cannot be reached from outside, or even from the gateway.
 - Some third-party images cannot follow every rule. Their exceptions are written down, so `docker inspect` matches what we claim.
 - Dependabot PRs need regular review, or they pile up.
