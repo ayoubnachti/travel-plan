@@ -59,10 +59,6 @@ class TraceContextHandler {
         if (builder == null) {
             return Span.NOOP;
         }
-        return builder
-                .setNoParent()
-                .name("rabbitmq.consume")
-                .kind(Span.Kind.CONSUMER)
-                .start();
+        return builder.setNoParent().name("rabbitmq.consume").kind(Span.Kind.CONSUMER).start();
     }
 }
