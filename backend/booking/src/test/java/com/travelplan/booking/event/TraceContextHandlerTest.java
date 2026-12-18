@@ -160,8 +160,7 @@ class TraceContextHandlerTest {
 
         Span result = handler.continueTrace(message(null));
 
-        assertThat(result).isSameAs(independent);
-        assertThat(result).isNotSameAs(ambient);
+        assertThat(result).isSameAs(independent).isNotSameAs(ambient);
         verify(builder).setNoParent();
         verify(tracer, never()).nextSpan(ambient);
         verify(tracer, never()).currentSpan();
