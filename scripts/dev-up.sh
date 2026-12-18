@@ -83,6 +83,7 @@ Travel-Plan dev stack is up.
   PostgreSQL        127.0.0.1:5432          <service>_db / <service>_svc, passwords in Vault secret/<service>/db
   Neo4j Browser     http://127.0.0.1:7474   connect to bolt://127.0.0.1:7687, user neo4j, NEO4J_PASSWORD in .env
   RabbitMQ UI       http://127.0.0.1:15672  user admin, RABBITMQ_ADMIN_PASSWORD in .env
+  Grafana (traces)  http://127.0.0.1:3000   user admin, GRAFANA_ADMIN_PASSWORD in .env (docs/observability.md)
 Routing through the gateway starts about 60-90 s after "healthy" (Eureka refresh cycles).
   Status: docker compose -f compose.yaml -f compose.dev.yaml ps
   Stop:   docker compose -f compose.yaml -f compose.dev.yaml down

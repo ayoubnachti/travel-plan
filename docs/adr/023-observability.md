@@ -20,8 +20,19 @@ Every Spring Boot service uses the Spring Boot 4.2 OpenTelemetry starter with sa
 
 HTTP calls from the gateway to the services and RabbitMQ messages carry the W3C `traceparent`. The
 producer writes the current traceparent in the existing transactional Outbox row and RabbitMQ
-message header. Booking extracts that context for `travel.deleted` and `user.deleted`. Database
-calls are not traced (no JDBC spans, see Not adopted).
+message header. Booking extracts that context for `travel.deleted` and `user.deleted`: its consumer
+span is a child of the producer's HTTP server span, in the same trace. A failed attempt marks the
+consumer span as an error. Database calls are not traced (no JDBC spans, see Not adopted).
+
+Only real traffic is traced, so traces stay readable and Tempo stays small at sampling 1.0:
+
+- A small `ObservationPredicate` in each service drops `/actuator/**` and `/eureka/**` requests and
+  the Eureka client's calls (no shared module, so one class per service).
+- `@Scheduled` runs (the outbox relay) are not observed.
+- Spring Security observations are off. The predicate runs before an observation has a parent, so
+  the security spans inside a dropped health check became orphan root traces. Real traces lose the
+  security steps, not the service hops.
+- The OpenTelemetry starter's OTLP metrics push is off: metrics are out of scope.
 
 ### Logs
 
@@ -31,16 +42,17 @@ generated for logs outside an active trace.
 
 ### Tempo
 
-Tempo runs as a monolithic service on the internal `obs` network. It receives OTLP and stores traces
-in a persistent Docker volume. Tempo has no public address.
+Tempo runs as a monolithic service on the `obs` network only, with no published port, even in dev.
+It receives OTLP and keeps 7 days of traces in a persistent Docker volume.
 
 ### Grafana
 
-Grafana is also internal on `obs`. Only a Tempo datasource is provisioned; no dashboards are created.
+Grafana is on `obs` only. Only a Tempo datasource is provisioned; no dashboards are created.
 Local access uses `127.0.0.1:3000`. On the server Grafana publishes no port; access uses an SSH tunnel
 to the container's address, like the other admin UIs (docs/ops/deploy.md).
-The Grafana admin password is read from Vault as `secret/infra/grafana` and passed through a root-only
-Docker secret file. It is not stored in Compose defaults or source control.
+On the server the Grafana admin password is read from Vault as `secret/infra/grafana` and passed
+through a Docker secret file in the root-only secrets folder. In dev it comes from `.env` (through
+`.secrets/`, written by `dev-up.sh`). It is not stored in Compose defaults or source control.
 
 ### Deployment
 
@@ -66,4 +78,7 @@ must be idempotent and report `changed=0` when configuration and containers are 
 - JSON logs remain on stdout and expose real trace IDs when traced.
 - Grafana adds one small internal service; only the Tempo datasource is provisioned.
 - An SSH tunnel is required for Grafana access.
+- Traces show the service hops, not the Spring Security steps or database calls.
+- The `obs` network is not Docker-`internal`: making it internal waits until the SSH tunnel to a
+  container on an internal network is verified. Known limits: docs/observability.md.
 - The implementation can be verified without introducing the broader logs, metrics or dashboard stack.

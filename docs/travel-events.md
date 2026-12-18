@@ -17,8 +17,9 @@ RabbitMQ rights: [data-stores.md](ops/data-stores.md).
    returned because no queue is bound → the row stays unsent and is tried again when the claim
    expires. So an event can be sent twice, never lost. Booking handles each `eventId` once.
 4. **The trace goes along.** The row keeps the request's W3C `traceparent`; the relay puts it on
-   the message (ADR-012). Booking doesn't continue it yet: it has no tracing library until TP-32,
-   so its log lines show no trace id.
+   the message (ADR-023). Booking continues it: its consumer span is a child of travel's HTTP server
+   span, in the same trace, and its log line carries the same `trace.id` (TP-32,
+   [observability.md](observability.md)).
 5. **RabbitMQ down doesn't stop travel.** RabbitMQ is left out of travel's (and booking's) health
    check on purpose: otherwise Eureka and the gateway would drop both replicas and every travel route
    would answer 503 (seen in dev before the fix). Deletes keep working; events wait in the outbox.
@@ -48,8 +49,9 @@ Fields can be added later; never rename or remove one (booking ignores unknown f
 | `application.yml` | `spring.rabbitmq.*` | host `rabbitmq`, vhost `travel-plan`, correlated publisher confirms, returns, `template.mandatory` |
 | `application.yml` | `management.health.rabbit.enabled: false` | RabbitMQ not in `/actuator/health` (travel and booking), so a broker outage doesn't remove the replicas from Eureka / the gateway |
 
-Tracing: Micrometer Tracing on OpenTelemetry, sampling 1.0, **no exporter yet** (TP-32 adds the
-OTLP exporter and Tempo). Tests turn the relay off with `travelplan.outbox.relay.enabled=false`.
+Tracing: Micrometer Tracing on OpenTelemetry, sampling 1.0, spans exported to Tempo over OTLP
+(TP-32, [observability.md](observability.md)). The relay's scheduled runs are not traced. Tests turn
+the relay off with `travelplan.outbox.relay.enabled=false`.
 
 ## Proof
 
@@ -107,5 +109,5 @@ booking-2 … travel.deleted 313fdcd2-…: travel ddcd064e-… gone, 0 booking(s
   first; 18–21 s in the dev test).
 - **Sent rows stay** in `outbox_events` (`published_at` set). No clean-up job yet; the table grows
   by one small row per deleted travel.
-- **No `traceparent` from the gateway yet** (TP-32): today a trace starts in `travel`, not at the
-  gateway.
+- **The relay's own log lines have no trace id** (its scheduled runs are not traced, TP-32). The
+  event still carries the request's `traceparent`, which starts at the gateway.
