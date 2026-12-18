@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 
 import com.travelplan.booking.booking.BookingRepository;
 import com.travelplan.booking.booking.TravelSeatsRepository;
+import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import java.nio.charset.StandardCharsets;
@@ -29,9 +30,21 @@ class TravelDeletedListenerTest {
     private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
     private final Tracer tracer = mock(Tracer.class);
     private final Propagator propagator = mock(Propagator.class);
+    private final Span.Builder independentBuilder = mock(Span.Builder.class);
+    private final Span independentSpan = mock(Span.class);
     private final TraceContextHandler traceContext = new TraceContextHandler(tracer, propagator);
     private final TravelDeletedListener listener = new TravelDeletedListener(JsonMapper.builder().build(),
             processedEvents, seats, mock(BookingRepository.class), traceContext);
+
+    @org.junit.jupiter.api.BeforeEach
+    void independentSpanMock() {
+        given(tracer.spanBuilder()).willReturn(independentBuilder);
+        given(independentBuilder.setNoParent()).willReturn(independentBuilder);
+        given(independentBuilder.name("rabbitmq.consume")).willReturn(independentBuilder);
+        given(independentBuilder.kind(Span.Kind.CONSUMER)).willReturn(independentBuilder);
+        given(independentBuilder.start()).willReturn(independentSpan);
+        given(tracer.withSpan(independentSpan)).willReturn(mock(Tracer.SpanInScope.class));
+    }
 
     @Test
     void newEventDeletesTheTravelsBookings() {
