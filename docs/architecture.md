@@ -1,0 +1,144 @@
+# Architecture
+
+Travel-Plan is an admin dashboard on top of Spring Boot microservices. One API gateway is the
+entry point for the API, Eureka is the registry, each business service owns a PostgreSQL
+database, and RabbitMQ carries delete events between services. Everything runs with Docker
+Compose on one OCI server, deployed by Ansible. The decisions behind it are in the
+[ADRs](adr/README.md). This page is the overview and links to the details.
+
+## Explain it in the audit
+
+1. **How are the service boundaries chosen?** By business domain. `user`: accounts, roles,
+   login. `travel`: travel offers and their details. `booking`: which traveler joins which travel,
+   and places left. `payment`: payment methods. `gateway` and `discovery` are infrastructure. A
+   traveler is a user with the `TRAVELER` role plus their bookings, so there is no separate
+   traveler service (ADR-002).
+2. **Does each service match one business function?** Yes. Each admin area has one owning
+   service: users → `user`, travels → `travel`, travelers → `booking`, payment methods →
+   `payment`. The travelers screen also reads users and travels, to pick them. The table below
+   lists what each service owns.
+3. **Do the services work independently?** Each one has its own Maven project, image and
+   database, and never reads another service's database. They talk through HTTP calls or events.
+   The direct calls are the limit: adding a traveler needs `travel` and `user` up (`booking`
+   answers 503 if not), and deleting a manager needs `travel` up.
+4. **Can one service be deployed, updated or scaled alone?** In design, yes: one image and one
+   Compose service each. In practice, not yet: a deploy of a new commit recreates every Spring
+   container at once, which gives about 40 s of errors ([ops/failover.md](ops/failover.md),
+   "Known limits"). There is no rolling update.
+5. **Can each service scale on its own?** The services keep their data in PostgreSQL, and both
+   `user` replicas sign tokens with the same key from Vault, so any replica can answer any request.
+   Every replica registers in Eureka, so adding replicas needs no routing change. But the replica count is two
+   variables: `gateway_replicas` and `app_service_replicas`, shared by the four business services
+   ([ops/deploy.md](ops/deploy.md)). A count per service is not built.
+6. **Does the system keep working when a service fails?** Every service runs two replicas. The
+   gateway checks each replica's health every second and retries `GET` on another replica.
+   Measured: one `user` replica killed under load, 33,505 requests, 0 errors. With both `payment`
+   replicas stopped, only payment routes fail, with a 503. If RabbitMQ is down, deletes still work
+   and the events wait in the outbox. PostgreSQL, Neo4j, RabbitMQ, Caddy and the server itself
+   have one instance each ([ops/failover.md](ops/failover.md), ADR-003).
+7. **Is there an API gateway?** Yes, Spring Cloud Gateway, two replicas behind Caddy. It routes
+   `/api/<resource>/**` to the service, checks the JWT and the `ADMIN` role, retries reads, and
+   adds `X-Instance-Id` to every answer (ADR-003, ADR-013, ADR-020).
+8. **Can you trace a request across services?** Partly, today. `X-Instance-Id` shows which
+   replica answered. The `traceparent` of a delete request is saved with its outbox event and sent
+   with the RabbitMQ message. But nothing exports traces yet: `user` and `travel` have Micrometer
+   Tracing with no exporter, and `gateway` and `booking` have no tracing library. Following one
+   request in a UI comes with #32 (OpenTelemetry → Tempo, Grafana through an SSH tunnel).
+   ADR-023 (coming with #32).
+
+## Diagram
+
+```mermaid
+flowchart LR
+    B[Browser] -- HTTPS --> C[Caddy<br/>shared, Let's Encrypt]
+    C -- "/api/*" --> G[gateway ×2]
+    C -- other paths --> W[web<br/>Angular files]
+    G -. finds replicas .-> E[discovery ×2<br/>Eureka]
+    G --> U[user ×2]
+    G --> T[travel ×2]
+    G --> BK[booking ×2]
+    G --> P[payment ×2]
+    BK -- HTTP --> T
+    BK -- HTTP --> U
+    U -- HTTP --> T
+    T -- HTTP --> U
+    U -- user.deleted --> R[(RabbitMQ)]
+    T -- travel.deleted --> R
+    R --> BK
+    U & T & BK & P --> PG[(PostgreSQL<br/>one database per service)]
+    N[(Neo4j<br/>no data in phase 1)]
+    V[Vault] -. secrets at start .-> U & T & BK & P
+```
+
+Every Spring service also registers in Eureka (not drawn). Networks: which container can reach
+which is in the ADR-017 amendment. Neo4j runs with its schema but no service uses it yet
+([schema.md](schema.md), ADR-008).
+
+## Services
+
+| Service | Owns | Database | Calls | Events |
+|---|---|---|---|---|
+| `gateway` | Routing, token and role check, retries, replica health check | none | every business service | |
+| `discovery` | Eureka registry, two peers (`discovery`, `discovery-2`) | none | | |
+| `user` | Users, roles, passwords, tokens, the JWKS key | `user_db` | `travel`: does a manager still have travels? | publishes `user.deleted` |
+| `travel` | Travels with destinations, activities, accommodations, transports, and the manager id | `travel_db` | `user`: is the manager a `TRAVEL_MANAGER`? | publishes `travel.deleted` |
+| `booking` | Travelers on a travel, places taken | `booking_db` | `travel` (capacity, dates), `user` (is it a `TRAVELER`?) | consumes both |
+| `payment` | Payment methods | `payment_db` | | |
+| `web` | The built admin dashboard, served by a small Caddy container | none | | |
+
+Gateway routes, from `backend/gateway/src/main/resources/application.yml`:
+
+| Path | Service |
+|---|---|
+| `/api/users/**`, `/api/auth/**` | `user` |
+| `/api/travels/**` | `travel` |
+| `/api/bookings/**` | `booking` |
+| `/api/payment-methods/**`, `/api/payments/**` | `payment` (no endpoint exists under `/api/payments`) |
+
+API details: [auth.md](auth.md), [users-api.md](users-api.md), [booking-api.md](booking-api.md),
+[payment-api.md](payment-api.md). The travel CRUD routes have no API page yet. Tables:
+[schema.md](schema.md).
+
+## One request, step by step
+
+`GET /api/travels/{id}` from the dashboard, on the server:
+
+1. The browser calls `https://travel.ayoubnachti.dev/api/travels/{id}` with the access token in
+   memory ([auth.md](auth.md)).
+2. Caddy ends TLS and sends `/api/*` to one of the two gateways, skipping one that fails
+   ([ops/caddy.md](ops/caddy.md)).
+3. The gateway checks the token's signature with `user`'s public key (JWKS, cached) and the
+   `ADMIN` role. No token: 401. Another role: 403.
+4. The gateway's load balancer picks a `travel` replica that Eureka lists and that passed its last
+   health check. The path is not changed (ADR-020).
+5. `travel` checks the token again, reads `travel_db`, and answers.
+6. The gateway adds `X-Instance-Id` (the replica that answered) and sends the answer back. If the
+   connection to the replica failed, it retries the `GET` on another one first.
+
+A delete that crosses services, `DELETE /api/travels/{id}`: `travel` deletes the travel and
+writes a `travel.deleted` row in its outbox in the same transaction. A relay sends it to RabbitMQ,
+and `booking` deletes that travel's bookings ([travel-events.md](travel-events.md),
+[user-events.md](user-events.md), ADR-005).
+
+## Failover and load test
+
+How failover works, the settings and the measured numbers: [ops/failover.md](ops/failover.md).
+The load test is `loadtest/failover.js`: k6, 60 s of load, one container killed during the run,
+and it fails if any request failed. It is a failover test only. There is no throughput or
+capacity test, so we claim no requests-per-second figure.
+
+## Dev and server
+
+| | Dev (`scripts/dev-up.sh`) | Server (Ansible, [ops/deploy.md](ops/deploy.md)) |
+|---|---|---|
+| Entry point | Gateway on `127.0.0.1:8080` | Caddy, `https://travel.ayoubnachti.dev` |
+| Dashboard | `npm start` in `frontend/`, proxies `/api` to the gateway | `web` container behind Caddy |
+| Vault | Dev mode, in memory, fake values ([ops/dev-vault.md](ops/dev-vault.md)) | Server mode, TLS, manual unseal ([ops/vault-server.md](ops/vault-server.md)) |
+| Compose file | `compose.yaml` + `compose.dev.yaml` | Template in the Ansible `app` role |
+
+## More
+
+- Decisions: [ADR index](adr/README.md). Service boundaries: ADR-002. Replicas and failover:
+  ADR-003. Events: ADR-005. Networks and hardening: ADR-017. Images and Compose: ADR-021.
+- Security: [security.md](security.md). CI/CD: [ci-cd.md](ci-cd.md). Ansible:
+  [ops/ansible.md](ops/ansible.md).
