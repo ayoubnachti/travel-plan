@@ -40,6 +40,7 @@ x-spring-service: &spring-service
 x-spring-env: &spring-env
   SPRING_PROFILES_ACTIVE: prod
   SPRING_CLOUD_INETUTILS_PREFERREDNETWORKS: '{{ app_app_subnet_regex }}'
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
   # Both Eureka peers (ADR-003): the client uses the first one that answers.
   EUREKA_URL: http://discovery:8761/eureka/,http://discovery-2:8761/eureka/
 
@@ -266,6 +267,36 @@ services:
       start_period: 20s
     networks: [data]
 
+  tempo:
+    image: {{ app_tempo_image }}
+    command:
+      - -config.file=/etc/tempo/tempo.yaml
+    volumes:
+      - type: bind
+        source: {{ app_src_dir }}/tempo/tempo.yaml
+        target: /etc/tempo/tempo.yaml
+        read_only: true
+      - tempo-data:/var/tempo
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: {{ app_tempo_memory }}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3200/ready || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    networks: [obs]
+
 # Files written by the app role (root-only folder, each file owned by its container's user).
 secrets:
   postgres_password:
@@ -293,3 +324,4 @@ volumes:
   neo4j-data: {}
   neo4j-logs: {}
   rabbitmq-data: {}
+  tempo-data: {}
