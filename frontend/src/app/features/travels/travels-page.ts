@@ -1,7 +1,8 @@
 import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
+import { notBlank } from '../../core/forms/validators';
 import { isHttpStatus } from '../../core/http/http-status';
 import { problemMessage } from '../../core/http/problem-message';
 import { CreateTravelRequest, Travel, UpdateTravelRequest } from '../../core/travels/travel.models';
@@ -56,31 +57,8 @@ export class TravelsPage {
     { key: 'transports', label: 'Transports' },
   ];
 
-  readonly createForm = this.formBuilder.nonNullable.group({
-    title: ['', [Validators.required, Validators.maxLength(255)]],
-    description: [''],
-    startDate: ['', [Validators.required]],
-    endDate: ['', [Validators.required]],
-    capacity: [1, [Validators.required, Validators.min(1)]],
-    managerId: ['', [Validators.required]],
-    destinations: this.formBuilder.nonNullable.array([this.destinationGroup()]),
-    activities: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
-    accommodations: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
-    transports: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
-  });
-
-  readonly editForm = this.formBuilder.nonNullable.group({
-    title: ['', [Validators.required, Validators.maxLength(255)]],
-    description: [''],
-    startDate: ['', [Validators.required]],
-    endDate: ['', [Validators.required]],
-    capacity: [1, [Validators.required, Validators.min(1)]],
-    managerId: ['', [Validators.required]],
-    destinations: this.formBuilder.nonNullable.array([this.destinationGroup()]),
-    activities: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
-    accommodations: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
-    transports: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
-  });
+  readonly createForm = this.travelForm();
+  readonly editForm = this.travelForm();
 
   constructor() {
     this.load();
@@ -368,20 +346,43 @@ export class TravelsPage {
     this.form(kind).controls[list].removeAt(index);
   }
 
+  /** True when the control should show its error: invalid and already touched (or submitted). */
+  showError(control: AbstractControl): boolean {
+    return control.invalid && control.touched;
+  }
+
   private form(kind: TravelFormKind) {
     return kind === 'create' ? this.createForm : this.editForm;
   }
 
+  /** Create and edit share the same rules (backend CreateTravelRequest / UpdateTravelRequest). */
+  private travelForm() {
+    return this.formBuilder.nonNullable.group({
+      title: ['', [notBlank, Validators.maxLength(255)]],
+      description: ['', [Validators.maxLength(5000)]],
+      startDate: ['', [Validators.required]],
+      endDate: ['', [Validators.required]],
+      capacity: [1, [Validators.required, Validators.min(1)]],
+      managerId: ['', [Validators.required]],
+      destinations: this.formBuilder.nonNullable.array([this.destinationGroup()]),
+      activities: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
+      accommodations: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>(
+        [],
+      ),
+      transports: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
+    });
+  }
+
   private destinationGroup(name = '') {
     return this.formBuilder.nonNullable.group({
-      name: [name, [Validators.required, Validators.maxLength(255)]],
+      name: [name, [notBlank, Validators.maxLength(255)]],
     });
   }
 
   private namedTypeGroup(type = '', name = '') {
     return this.formBuilder.nonNullable.group({
-      type: [type, [Validators.required, Validators.maxLength(100)]],
-      name: [name, [Validators.required, Validators.maxLength(255)]],
+      type: [type, [notBlank, Validators.maxLength(100)]],
+      name: [name, [notBlank, Validators.maxLength(255)]],
     });
   }
 

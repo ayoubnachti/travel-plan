@@ -93,7 +93,13 @@
                 id="edit-payment-display-name"
                 class="form-control"
                 formControlName="displayName"
+                [class.is-invalid]="
+                  editForm.controls.displayName.invalid && editForm.controls.displayName.touched
+                "
               />
+              @if (editForm.controls.displayName.invalid && editForm.controls.displayName.touched) {
+                <div class="invalid-feedback">Enter 1–100 characters.</div>
+              }
             </div>
             <div class="col-12 col-md-4 d-flex align-items-end">
               <div class="form-check mb-2">

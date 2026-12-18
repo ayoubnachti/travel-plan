@@ -279,6 +279,145 @@ describe('TravelsPage', () => {
     expect(page.editingTravel()).toBeNull();
   });
 
+  // DOM helpers for the tests that drive the page through its template.
+  const manager: User = {
+    id: 'manager-1',
+    username: 'manager',
+    email: 'manager@example.com',
+    fullName: 'Travel Manager',
+    role: 'TRAVEL_MANAGER',
+    createdAt: '2026-12-01T10:00:00Z',
+    updatedAt: '2026-12-01T10:00:00Z',
+  };
+
+  const host = () => fixture.nativeElement as HTMLElement;
+
+  const alertTexts = () =>
+    Array.from(host().querySelectorAll('[role="alert"]')).map((alert) => alert.textContent?.trim());
+
+  const button = (text: string, root: ParentNode = host()) => {
+    const found = Array.from(root.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent?.trim() === text,
+    );
+    if (!found) {
+      throw new Error(`No button "${text}"`);
+    }
+    return found;
+  };
+
+  const editTitle = () => host().querySelector<HTMLInputElement>('#edit-title');
+
+  const renderList = () => {
+    fixture.detectChanges();
+    travelsResponse$.next([travel]);
+    fixture.detectChanges();
+    managersResponse$.next({
+      content: [manager],
+      page: 0,
+      size: 100,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    fixture.detectChanges();
+  };
+
+  const typeInto = (field: HTMLInputElement | HTMLTextAreaElement | null, value: string) => {
+    if (!field) {
+      throw new Error('Field is not rendered');
+    }
+    field.value = value;
+    field.dispatchEvent(new Event('input'));
+  };
+
+  const feedbackTexts = () =>
+    Array.from(host().querySelectorAll('.invalid-feedback')).map((feedback) =>
+      feedback.textContent?.trim(),
+    );
+
+  const submitForm = () => {
+    const submit = host().querySelector<HTMLButtonElement>('form button[type="submit"]');
+    if (!submit) {
+      throw new Error('No form is open');
+    }
+    submit.click();
+    fixture.detectChanges();
+  };
+
+  describe('form validation', () => {
+    it('should show every create field error and send nothing', () => {
+      renderList();
+      button('Create travel').click();
+      fixture.detectChanges();
+      button('Add activities').click();
+      fixture.detectChanges();
+      typeInto(host().querySelector<HTMLInputElement>('#create-capacity'), '0');
+
+      submitForm();
+
+      expect(feedbackTexts()).toEqual([
+        'Title is required (maximum 255 characters).',
+        'Select a travel manager.',
+        'Start date is required.',
+        'End date is required.',
+        'Capacity must be at least 1.',
+        'Destination name is required (maximum 255 characters).',
+        'Type is required (maximum 100 characters).',
+        'Name is required (maximum 255 characters).',
+      ]);
+      expect(host().querySelector('#create-title')?.classList).toContain('is-invalid');
+      expect(travelsServiceMock.create).not.toHaveBeenCalled();
+    });
+
+    it('should refuse whitespace-only text and a description over 5000 characters', () => {
+      renderList();
+      button('Create travel').click();
+      fixture.detectChanges();
+      typeInto(host().querySelector<HTMLInputElement>('#create-title'), '   ');
+      typeInto(host().querySelector<HTMLTextAreaElement>('#create-description'), 'x'.repeat(5001));
+      typeInto(host().querySelector<HTMLInputElement>('[placeholder="Destination name"]'), ' ');
+
+      submitForm();
+
+      expect(feedbackTexts()).toContain('Title is required (maximum 255 characters).');
+      expect(feedbackTexts()).toContain('Description must be at most 5000 characters.');
+      expect(feedbackTexts()).toContain('Destination name is required (maximum 255 characters).');
+      expect(travelsServiceMock.create).not.toHaveBeenCalled();
+    });
+
+    it('should show the edit errors on fields and child rows and send nothing', () => {
+      renderList();
+      button('Edit').click();
+      fixture.detectChanges();
+      typeInto(editTitle(), ' ');
+      typeInto(host().querySelector<HTMLInputElement>('[placeholder="Type"]'), '');
+
+      submitForm();
+
+      expect(feedbackTexts()).toEqual([
+        'Title is required (maximum 255 characters).',
+        'Type is required (maximum 100 characters).',
+      ]);
+      expect(travelsServiceMock.update).not.toHaveBeenCalled();
+    });
+
+    it('should send the request once the errors are fixed', () => {
+      renderList();
+      button('Edit').click();
+      fixture.detectChanges();
+      typeInto(editTitle(), ' ');
+      submitForm();
+
+      typeInto(editTitle(), 'Fixed title');
+      submitForm();
+
+      expect(feedbackTexts()).toEqual([]);
+      expect(travelsServiceMock.update).toHaveBeenCalledWith(
+        'travel-1',
+        expect.objectContaining({ title: 'Fixed title' }),
+      );
+    });
+  });
+
   describe('when the travel changed or disappeared on the server', () => {
     // Texts from TravelService, TravelNotFoundException and GatewayErrorHandler.
     const conflictDetail =
@@ -286,51 +425,8 @@ describe('TravelsPage', () => {
     const notFoundDetail = "Travel 'travel-1' was not found.";
     const unavailableDetail = 'The service is not available right now. Try again in a few seconds.';
 
-    const manager: User = {
-      id: 'manager-1',
-      username: 'manager',
-      email: 'manager@example.com',
-      fullName: 'Travel Manager',
-      role: 'TRAVEL_MANAGER',
-      createdAt: '2026-12-01T10:00:00Z',
-      updatedAt: '2026-12-01T10:00:00Z',
-    };
-
     const problem = (status: number, detail: string) =>
       new HttpErrorResponse({ status, error: { type: 'about:blank', status, detail } });
-
-    const page = () => fixture.nativeElement as HTMLElement;
-
-    const alertTexts = () =>
-      Array.from(page().querySelectorAll('[role="alert"]')).map((alert) =>
-        alert.textContent?.trim(),
-      );
-
-    const button = (text: string, root: ParentNode = page()) => {
-      const found = Array.from(root.querySelectorAll('button')).find(
-        (candidate) => candidate.textContent?.trim() === text,
-      );
-      if (!found) {
-        throw new Error(`No button "${text}"`);
-      }
-      return found;
-    };
-
-    const editTitle = () => page().querySelector<HTMLInputElement>('#edit-title');
-
-    const renderList = () => {
-      fixture.detectChanges();
-      travelsResponse$.next([travel]);
-      fixture.detectChanges();
-      managersResponse$.next({
-        content: [manager],
-        page: 0,
-        size: 100,
-        totalElements: 1,
-        totalPages: 1,
-      });
-      fixture.detectChanges();
-    };
 
     const editAndSave = (title: string) => {
       button('Edit').click();
@@ -435,7 +531,7 @@ describe('TravelsPage', () => {
 
       expect(editTitle()).toBeNull();
       expect(alertTexts()).toContain(notFoundDetail);
-      expect(page().textContent).toContain('Select a travel to view details.');
+      expect(host().textContent).toContain('Select a travel to view details.');
       expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(2);
       expect(travelsServiceMock.get).not.toHaveBeenCalled();
     });
@@ -444,7 +540,7 @@ describe('TravelsPage', () => {
       renderList();
       button('Delete').click();
       fixture.detectChanges();
-      const confirmation = page().querySelector('.alert-warning');
+      const confirmation = host().querySelector('.alert-warning');
       if (!confirmation) {
         throw new Error('Delete confirmation is not open');
       }
@@ -454,7 +550,7 @@ describe('TravelsPage', () => {
       deleteResponse$.error(problem(404, notFoundDetail));
       fixture.detectChanges();
 
-      expect(page().textContent).not.toContain('Confirm deletion');
+      expect(host().textContent).not.toContain('Confirm deletion');
       expect(alertTexts()).toContain(notFoundDetail);
       expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(2);
 

@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 
+import { notBlank } from '../../core/forms/validators';
 import { problemMessage } from '../../core/http/problem-message';
 import {
   CreatePaymentMethodRequest,
@@ -39,12 +40,12 @@ export class PaymentMethodsPage {
 
   readonly createForm = this.formBuilder.nonNullable.group({
     provider: ['STRIPE' as PaymentProvider, [Validators.required]],
-    displayName: ['', [Validators.required, Validators.maxLength(100)]],
+    displayName: ['', [notBlank, Validators.maxLength(100)]],
     enabled: [true, [Validators.required]],
   });
 
   readonly editForm = this.formBuilder.nonNullable.group({
-    displayName: ['', [Validators.required, Validators.maxLength(100)]],
+    displayName: ['', [notBlank, Validators.maxLength(100)]],
     enabled: [true, [Validators.required]],
   });
 

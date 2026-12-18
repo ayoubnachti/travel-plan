@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
+import type { Mock } from 'vitest';
 
 import { PaymentMethodsService } from '../../core/payments/payment-methods.service';
 import { PaymentMethod } from '../../core/payments/payment.models';
@@ -12,6 +13,8 @@ describe('PaymentMethodsPage', () => {
   let createResponse$: Subject<PaymentMethod>;
   let updateResponse$: Subject<PaymentMethod>;
   let deleteResponse$: Subject<void>;
+  let createSpy: Mock<PaymentMethodsService['create']>;
+  let updateSpy: Mock<PaymentMethodsService['update']>;
 
   const method: PaymentMethod = {
     id: 'payment-1',
@@ -28,6 +31,8 @@ describe('PaymentMethodsPage', () => {
     createResponse$ = new Subject<PaymentMethod>();
     updateResponse$ = new Subject<PaymentMethod>();
     deleteResponse$ = new Subject<void>();
+    createSpy = vi.fn<PaymentMethodsService['create']>(() => createResponse$.asObservable());
+    updateSpy = vi.fn<PaymentMethodsService['update']>(() => updateResponse$.asObservable());
 
     await TestBed.configureTestingModule({
       imports: [PaymentMethodsPage],
@@ -36,8 +41,8 @@ describe('PaymentMethodsPage', () => {
           provide: PaymentMethodsService,
           useValue: {
             list: () => listResponse$.asObservable(),
-            create: () => createResponse$.asObservable(),
-            update: () => updateResponse$.asObservable(),
+            create: createSpy,
+            update: updateSpy,
             delete: () => deleteResponse$.asObservable(),
           },
         },
@@ -230,6 +235,95 @@ describe('PaymentMethodsPage', () => {
 
     expect(page.editingMethod()).toBeNull();
     expect(page.deletingMethod()).toBeNull();
+  });
+
+  describe('form validation', () => {
+    const host = () => fixture.nativeElement as HTMLElement;
+
+    const field = (selector: string) => {
+      const input = host().querySelector<HTMLInputElement>(selector);
+      if (!input) {
+        throw new Error(`No field ${selector}`);
+      }
+      return input;
+    };
+
+    const typeInto = (selector: string, value: string) => {
+      const input = field(selector);
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+
+    const submitForm = () => {
+      field('form button[type="submit"]').click();
+      fixture.detectChanges();
+    };
+
+    const feedbackTexts = () =>
+      Array.from(host().querySelectorAll('.invalid-feedback')).map((feedback) =>
+        feedback.textContent?.trim(),
+      );
+
+    const renderList = () => {
+      fixture.detectChanges();
+      listResponse$.next([method]);
+      fixture.detectChanges();
+    };
+
+    it('should refuse a whitespace-only display name on create and send nothing', () => {
+      renderList();
+      field('.btn-primary').click();
+      fixture.detectChanges();
+      typeInto('#payment-display-name', '   ');
+
+      submitForm();
+
+      expect(feedbackTexts()).toEqual(['Enter 1–100 characters.']);
+      expect(field('#payment-display-name').classList).toContain('is-invalid');
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('should show the display name error on edit and send nothing', () => {
+      renderList();
+      field('tbody .btn-outline-secondary').click();
+      fixture.detectChanges();
+      typeInto('#edit-payment-display-name', ' ');
+
+      submitForm();
+
+      expect(feedbackTexts()).toEqual(['Enter 1–100 characters.']);
+      expect(field('#edit-payment-display-name').classList).toContain('is-invalid');
+      expect(updateSpy).not.toHaveBeenCalled();
+    });
+
+    it('should refuse a display name over 100 characters on edit', () => {
+      renderList();
+      field('tbody .btn-outline-secondary').click();
+      fixture.detectChanges();
+      typeInto('#edit-payment-display-name', 'x'.repeat(101));
+
+      submitForm();
+
+      expect(feedbackTexts()).toEqual(['Enter 1–100 characters.']);
+      expect(updateSpy).not.toHaveBeenCalled();
+    });
+
+    it('should send the edit once the display name is fixed', () => {
+      renderList();
+      field('tbody .btn-outline-secondary').click();
+      fixture.detectChanges();
+      typeInto('#edit-payment-display-name', ' ');
+      submitForm();
+
+      typeInto('#edit-payment-display-name', 'PayPal EU');
+      submitForm();
+
+      expect(feedbackTexts()).toEqual([]);
+      expect(updateSpy).toHaveBeenCalledWith('payment-1', {
+        displayName: 'PayPal EU',
+        enabled: true,
+      });
+    });
   });
 
   it('should delete a payment method successfully', () => {
