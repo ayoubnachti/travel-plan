@@ -36,7 +36,8 @@ in a persistent Docker volume. Tempo has no public address.
 ### Grafana
 
 Grafana is also internal on `obs`. Only a Tempo datasource is provisioned; no dashboards are created.
-Local access uses `127.0.0.1:3000`. Server access uses an SSH tunnel to the server's loopback port.
+Local access uses `127.0.0.1:3000`. On the server Grafana publishes no port; access uses an SSH tunnel
+to the container's address, like the other admin UIs (docs/ops/deploy.md).
 The Grafana admin password is read from Vault as `secret/infra/grafana` and passed through a root-only
 Docker secret file. It is not stored in Compose defaults or source control.
 

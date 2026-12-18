@@ -43,13 +43,16 @@ Record the exact trace ID and screenshots after verification.
 
 ## SSH tunnel
 
-Server:
+On the server Grafana publishes no port (same as the RabbitMQ UI, docs/ops/deploy.md). Tunnel to the
+container address on the `obs` network:
 
 ```bash
-ssh -N -L 3000:127.0.0.1:3000 <server-user>@<server-host>
+ssh ubuntu@oci-demo "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' travel-plan-grafana-1"
+MSYS_NO_PATHCONV=1 ssh -N -L 3000:<address>:3000 ubuntu@oci-demo     # then http://127.0.0.1:3000, user admin
 ```
 
-Then open `http://127.0.0.1:3000`.
+The address changes when the container is recreated: look it up again after a deploy. The `admin`
+password is in Vault at `secret/infra/grafana` (read it inside the Vault container with the root token).
 
 ## Runtime status
 
