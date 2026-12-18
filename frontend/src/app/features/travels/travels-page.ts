@@ -243,7 +243,9 @@ export class TravelsPage {
       next: (updated) => {
         this.updating.set(false);
         this.editingTravel.set(null);
-        this.selectedTravel.set(updated);
+        if (this.selectedTravel()?.id === updated.id) {
+          this.selectedTravel.set(updated);
+        }
         this.load();
       },
       error: (error: unknown) => this.handleUpdateError(travel.id, error),
@@ -328,6 +330,10 @@ export class TravelsPage {
         this.deletingTravel.set(null);
         if (this.selectedTravel()?.id === travel.id) {
           this.selectedTravel.set(null);
+        }
+        if (this.editingTravel()?.id === travel.id) {
+          this.editingTravel.set(null);
+          this.updateErrorMessage.set('');
         }
         this.load();
       },

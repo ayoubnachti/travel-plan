@@ -292,7 +292,9 @@
     <div class="alert alert-warning" role="alert">
       <strong>Confirm deletion</strong>
       <p class="mb-2 mt-1">
-        Delete <strong>{{ travel.title }}</strong>? This cannot be undone.
+        Delete <strong>{{ travel.title }}</strong>? Its destinations, activities, accommodations and
+        transports are deleted with it, and its bookings are removed shortly after. This cannot be
+        undone.
       </p>
       @if (deleteErrorMessage()) {
         <div class="alert alert-danger mb-3" role="alert">{{ deleteErrorMessage() }}</div>

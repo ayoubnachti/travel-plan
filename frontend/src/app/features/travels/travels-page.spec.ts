@@ -583,6 +583,111 @@ describe('TravelsPage', () => {
     });
   });
 
+  describe('after a save or a delete', () => {
+    const sahara: Travel = {
+      ...travel,
+      id: 'travel-2',
+      title: 'Sahara Trek',
+      destinations: [{ id: 'destination-2', name: 'Merzouga' }],
+    };
+
+    const renderTwoTravels = () => {
+      fixture.detectChanges();
+      travelsResponse$.next([travel, sahara]);
+      managersResponse$.next([manager]);
+      fixture.detectChanges();
+    };
+
+    const rowButton = (title: string, text: string) => {
+      const row = Array.from(host().querySelectorAll('tbody tr')).find((candidate) =>
+        candidate.textContent?.includes(title),
+      );
+      if (!row) {
+        throw new Error(`No row for ${title}`);
+      }
+      return button(text, row);
+    };
+
+    const confirmDelete = () => {
+      const confirmation = host().querySelector('.alert-warning');
+      if (!confirmation) {
+        throw new Error('Delete confirmation is not open');
+      }
+      button('Delete', confirmation).click();
+    };
+
+    const detailTitle = () => host().querySelector('aside h2')?.textContent?.trim();
+
+    it('should close the edit form when the travel being edited is deleted', () => {
+      renderTwoTravels();
+      rowButton('Morocco Tour', 'Edit').click();
+      fixture.detectChanges();
+      rowButton('Morocco Tour', 'Delete').click();
+      fixture.detectChanges();
+      confirmDelete();
+
+      deleteResponse$.next();
+      fixture.detectChanges();
+
+      expect(editTitle()).toBeNull();
+      expect(travelsServiceMock.delete).toHaveBeenCalledWith('travel-1');
+    });
+
+    it('should keep the edit form open when another travel is deleted', () => {
+      renderTwoTravels();
+      rowButton('Morocco Tour', 'Edit').click();
+      fixture.detectChanges();
+      rowButton('Sahara Trek', 'Delete').click();
+      fixture.detectChanges();
+      confirmDelete();
+
+      deleteResponse$.next();
+      fixture.detectChanges();
+
+      expect(editTitle()?.value).toBe('Morocco Tour');
+      expect(travelsServiceMock.delete).toHaveBeenCalledWith('travel-2');
+    });
+
+    it('should keep the selected travel when another one is saved', () => {
+      renderTwoTravels();
+      button('Sahara Trek').click();
+      rowButton('Morocco Tour', 'Edit').click();
+      fixture.detectChanges();
+      button('Save changes').click();
+
+      updateResponse$.next({ ...travel, title: 'Morocco Tour 2027', version: 1 });
+      fixture.detectChanges();
+
+      expect(detailTitle()).toBe('Sahara Trek');
+      expect(host().querySelector('aside')?.textContent).toContain('Merzouga');
+    });
+
+    it('should show the saved data when the selected travel is the one saved', () => {
+      renderTwoTravels();
+      button('Morocco Tour').click();
+      rowButton('Morocco Tour', 'Edit').click();
+      fixture.detectChanges();
+      button('Save changes').click();
+
+      updateResponse$.next({ ...travel, title: 'Morocco Tour 2027', version: 1 });
+      fixture.detectChanges();
+
+      expect(detailTitle()).toBe('Morocco Tour 2027');
+    });
+
+    it('should say what else the delete removes', () => {
+      renderTwoTravels();
+      rowButton('Morocco Tour', 'Delete').click();
+      fixture.detectChanges();
+
+      const text = host().querySelector('.alert-warning p')?.textContent?.replaceAll(/\s+/g, ' ');
+      expect(text?.trim()).toBe(
+        'Delete Morocco Tour? Its destinations, activities, accommodations and transports are ' +
+          'deleted with it, and its bookings are removed shortly after. This cannot be undone.',
+      );
+    });
+  });
+
   it('should delete a travel after confirmation', () => {
     fixture.detectChanges();
     const page = fixture.componentInstance;
