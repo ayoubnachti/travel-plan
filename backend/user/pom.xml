@@ -83,15 +83,10 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-rabbitmq</artifactId>
 		</dependency>
-		<!-- TP-16: Micrometer Tracing on OpenTelemetry, W3C traceparent saved with each outbox row, no exporter yet.
-		     Same two as travel (TP-17); TP-32 swaps them for spring-boot-starter-opentelemetry once Tempo exists. -->
+		<!-- TP-32: Micrometer tracing with the OpenTelemetry SDK and OTLP exporter -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-micrometer-tracing-opentelemetry</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>io.micrometer</groupId>
-			<artifactId>micrometer-tracing-bridge-otel</artifactId>
+			<artifactId>spring-boot-starter-opentelemetry</artifactId>
 		</dependency>
 		<!-- Compile-time only: getters/constructors generated, nothing at runtime (version from the Boot BOM) -->
 		<dependency>
