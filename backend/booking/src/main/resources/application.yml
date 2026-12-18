@@ -1,3 +1,10 @@
+logging:
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        name: ${spring.application.name}
 spring:
   application:
     name: booking
@@ -77,3 +84,24 @@ management:
   health:
     rabbit:
       enabled: false
+  opentelemetry:
+    resource-attributes:
+      service.name: ${spring.application.name}
+      service.namespace: travel-plan
+      deployment.environment: ${SPRING_PROFILES_ACTIVE:dev}
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://tempo:4318/v1/traces}
+          transport: http
+  tracing:
+    mdc:
+      trace-id-key: trace.id
+      span-id-key: span.id
+    propagation:
+      type: w3c
+    sampling:
+      probability: 1.0
+    export:
+      otlp:
+        enabled: true
