@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { notBlank } from '../../core/forms/validators';
@@ -31,6 +31,9 @@ export class TravelsPage {
 
   readonly travels = signal<Travel[]>([]);
   readonly managers = signal<User[]>([]);
+  private readonly managersById = computed(
+    () => new Map(this.managers().map((manager) => [manager.id, manager])),
+  );
   readonly loading = signal(false);
   readonly managersLoading = signal(false);
   readonly errorMessage = signal('');
@@ -85,9 +88,9 @@ export class TravelsPage {
     this.managersLoading.set(true);
     this.managersErrorMessage.set('');
 
-    this.usersService.list({ role: 'TRAVEL_MANAGER', page: 0, size: 100 }).subscribe({
-      next: (page) => {
-        this.managers.set(page.content);
+    this.usersService.listTravelManagers().subscribe({
+      next: (managers) => {
+        this.managers.set(managers);
         this.managersLoading.set(false);
       },
       error: (error: unknown) => {
@@ -95,6 +98,17 @@ export class TravelsPage {
         this.managersLoading.set(false);
       },
     });
+  }
+
+  /** "Full Name (username)" for a loaded manager, otherwise the id. */
+  managerLabel(managerId: string): string {
+    const manager = this.managersById().get(managerId);
+    return manager ? `${manager.fullName} (${manager.username})` : managerId;
+  }
+
+  /** The selected manager id when it is not in the loaded list, so the select can still show it. */
+  missingManagerId(managerId: string): string {
+    return managerId && !this.managersById().has(managerId) ? managerId : '';
   }
 
   select(travel: Travel): void {

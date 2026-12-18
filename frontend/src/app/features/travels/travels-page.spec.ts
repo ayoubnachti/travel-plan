@@ -5,14 +5,14 @@ import type { Mock } from 'vitest';
 
 import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
-import { User, UserPage } from '../../core/users/user.models';
+import { User } from '../../core/users/user.models';
 import { UsersService } from '../../core/users/users.service';
 import { TravelsPage } from './travels-page';
 
 describe('TravelsPage', () => {
   let fixture: ComponentFixture<TravelsPage>;
   let travelsResponse$: Subject<Travel[]>;
-  let managersResponse$: Subject<UserPage>;
+  let managersResponse$: Subject<User[]>;
   let createResponse$: Subject<Travel>;
   let updateResponse$: Subject<Travel>;
   let deleteResponse$: Subject<void>;
@@ -43,7 +43,7 @@ describe('TravelsPage', () => {
 
   beforeEach(async () => {
     travelsResponse$ = new Subject<Travel[]>();
-    managersResponse$ = new Subject<UserPage>();
+    managersResponse$ = new Subject<User[]>();
     createResponse$ = new Subject<Travel>();
     updateResponse$ = new Subject<Travel>();
     deleteResponse$ = new Subject<void>();
@@ -66,7 +66,7 @@ describe('TravelsPage', () => {
         {
           provide: UsersService,
           useValue: {
-            list: () => managersResponse$.asObservable(),
+            listTravelManagers: () => managersResponse$.asObservable(),
           },
         },
       ],
@@ -78,13 +78,7 @@ describe('TravelsPage', () => {
   it('should render travels and details', () => {
     fixture.detectChanges();
     travelsResponse$.next([travel]);
-    managersResponse$.next({
-      content: [],
-      page: 0,
-      size: 100,
-      totalElements: 0,
-      totalPages: 0,
-    });
+    managersResponse$.next([]);
     fixture.detectChanges();
 
     const page = fixture.componentInstance;
@@ -106,13 +100,7 @@ describe('TravelsPage', () => {
   it('should open the create form', () => {
     fixture.detectChanges();
     travelsResponse$.next([]);
-    managersResponse$.next({
-      content: [],
-      page: 0,
-      size: 100,
-      totalElements: 0,
-      totalPages: 0,
-    });
+    managersResponse$.next([]);
 
     const page = fixture.componentInstance;
     page.openCreate();
@@ -124,13 +112,7 @@ describe('TravelsPage', () => {
   it('should open edit and delete confirmations', () => {
     fixture.detectChanges();
     travelsResponse$.next([travel]);
-    managersResponse$.next({
-      content: [],
-      page: 0,
-      size: 100,
-      totalElements: 0,
-      totalPages: 0,
-    });
+    managersResponse$.next([]);
     const page = fixture.componentInstance;
 
     page.openEdit(travel);
@@ -156,29 +138,10 @@ describe('TravelsPage', () => {
     expect(fixture.componentInstance.errorMessage()).toBe('Travel service unavailable.');
   });
 
-  it('should display manager loading failure', () => {
-    fixture.detectChanges();
-    managersResponse$.error(
-      new HttpErrorResponse({
-        status: 503,
-        error: { detail: 'User service unavailable.' },
-      }),
-    );
-    fixture.detectChanges();
-
-    expect(fixture.componentInstance.managersErrorMessage()).toBe('User service unavailable.');
-  });
-
   it('should reject an end date before the start date', () => {
     fixture.detectChanges();
     travelsResponse$.next([travel]);
-    managersResponse$.next({
-      content: [],
-      page: 0,
-      size: 100,
-      totalElements: 0,
-      totalPages: 0,
-    });
+    managersResponse$.next([]);
     const page = fixture.componentInstance;
     page.openCreate();
     page.createForm.patchValue({
@@ -199,13 +162,7 @@ describe('TravelsPage', () => {
   it('should create a travel and reload the list', () => {
     fixture.detectChanges();
     travelsResponse$.next([]);
-    managersResponse$.next({
-      content: [],
-      page: 0,
-      size: 100,
-      totalElements: 0,
-      totalPages: 0,
-    });
+    managersResponse$.next([]);
     const page = fixture.componentInstance;
     page.openCreate();
     page.createForm.patchValue({
@@ -259,13 +216,7 @@ describe('TravelsPage', () => {
   it('should update a travel with its version', () => {
     fixture.detectChanges();
     travelsResponse$.next([travel]);
-    managersResponse$.next({
-      content: [],
-      page: 0,
-      size: 100,
-      totalElements: 0,
-      totalPages: 0,
-    });
+    managersResponse$.next([]);
     const page = fixture.componentInstance;
     page.openEdit(travel);
     page.editForm.patchValue({
@@ -311,13 +262,7 @@ describe('TravelsPage', () => {
     fixture.detectChanges();
     travelsResponse$.next([travel]);
     fixture.detectChanges();
-    managersResponse$.next({
-      content: [manager],
-      page: 0,
-      size: 100,
-      totalElements: 1,
-      totalPages: 1,
-    });
+    managersResponse$.next([manager]);
     fixture.detectChanges();
   };
 
@@ -414,6 +359,83 @@ describe('TravelsPage', () => {
       expect(travelsServiceMock.update).toHaveBeenCalledWith(
         'travel-1',
         expect.objectContaining({ title: 'Fixed title' }),
+      );
+    });
+  });
+
+  describe('travel managers', () => {
+    // GatewayErrorHandler.UNAVAILABLE: the user service has no live replica.
+    const unavailableDetail = 'The service is not available right now. Try again in a few seconds.';
+
+    const managerSelect = (kind: 'create' | 'edit') => {
+      const select = host().querySelector<HTMLSelectElement>(`#${kind}-manager`);
+      if (!select) {
+        throw new Error(`No ${kind} manager select`);
+      }
+      return select;
+    };
+
+    const detailText = () => host().querySelector('aside')?.textContent ?? '';
+
+    it("should show the manager's name in the detail pane", () => {
+      renderList();
+      button('Morocco Tour').click();
+      fixture.detectChanges();
+
+      expect(detailText()).toContain('Travel Manager (manager)');
+      expect(detailText()).not.toContain('manager-1');
+    });
+
+    it('should keep the form open, show the error with Retry, and load again', () => {
+      fixture.detectChanges();
+      travelsResponse$.next([travel]);
+      managersResponse$.error(
+        new HttpErrorResponse({ status: 503, error: { status: 503, detail: unavailableDetail } }),
+      );
+      button('Create travel').click();
+      fixture.detectChanges();
+
+      expect(alertTexts().some((text) => text?.startsWith(unavailableDetail))).toBe(true);
+      expect(host().querySelector('#create-title')).not.toBeNull();
+
+      managersResponse$ = new Subject<User[]>();
+      button('Retry').click();
+      fixture.detectChanges();
+
+      expect(host().querySelector('output')?.textContent?.trim()).toBe(
+        'Loading travel managers...',
+      );
+
+      managersResponse$.next([manager]);
+      fixture.detectChanges();
+
+      expect(alertTexts().some((text) => text?.startsWith(unavailableDetail))).toBe(false);
+      expect(
+        Array.from(managerSelect('create').options).map((option) => option.textContent?.trim()),
+      ).toEqual(['Select a travel manager', 'Travel Manager (manager)']);
+    });
+
+    it("should keep the travel's manager selected and sent when it is not in the loaded list", () => {
+      const otherTravel: Travel = { ...travel, managerId: 'manager-9' };
+      fixture.detectChanges();
+      travelsResponse$.next([otherTravel]);
+      managersResponse$.next([manager]);
+      fixture.detectChanges();
+
+      button('Morocco Tour').click();
+      button('Edit').click();
+      fixture.detectChanges();
+
+      const select = managerSelect('edit');
+      expect(select.value).toBe('manager-9');
+      expect(select.selectedOptions[0]?.textContent?.trim()).toBe('Current manager (manager-9)');
+      expect(detailText()).toContain('manager-9');
+
+      button('Save changes').click();
+
+      expect(travelsServiceMock.update).toHaveBeenCalledWith(
+        'travel-1',
+        expect.objectContaining({ managerId: 'manager-9' }),
       );
     });
   });

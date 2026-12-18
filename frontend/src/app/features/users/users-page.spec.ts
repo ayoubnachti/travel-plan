@@ -17,7 +17,8 @@ describe('UsersPage', () => {
   let updateResponse$: Subject<User>;
   let deleteCalls: string[];
   let deleteResponse$: Subject<void>;
-  let managerListResponse$: Subject<UserPage>;
+  let managerListResponse$: Subject<User[]>;
+  let managerListCalls: number;
   let managerTravelCalls: string[];
   let managerTravelResponse$: Subject<Travel[]>;
   let reassignCalls: { fromManagerId: string; toManagerId: string }[];
@@ -55,17 +56,11 @@ describe('UsersPage', () => {
   const usersServiceMock = {
     list: (params: unknown) => {
       listCalls.push(params);
-
-      if (
-        typeof params === 'object' &&
-        params !== null &&
-        'role' in params &&
-        params.role === 'TRAVEL_MANAGER'
-      ) {
-        return managerListResponse$.asObservable();
-      }
-
       return listResponse$.asObservable();
+    },
+    listTravelManagers: () => {
+      managerListCalls += 1;
+      return managerListResponse$.asObservable();
     },
     create: (request: CreateUserRequest) => {
       createCalls.push(request);
@@ -102,7 +97,8 @@ describe('UsersPage', () => {
     deleteCalls = [];
     deleteResponse$ = new Subject<void>();
 
-    managerListResponse$ = new Subject<UserPage>();
+    managerListResponse$ = new Subject<User[]>();
+    managerListCalls = 0;
     managerTravelCalls = [];
     managerTravelResponse$ = new Subject<Travel[]>();
     reassignCalls = [];
@@ -629,11 +625,7 @@ describe('UsersPage', () => {
     managerTravelResponse$.next([{} as Travel]);
     fixture.detectChanges();
 
-    expect(listCalls[1]).toEqual({
-      role: 'TRAVEL_MANAGER',
-      page: 0,
-      size: 100,
-    });
+    expect(managerListCalls).toBe(1);
     expect(
       Array.from(fixture.nativeElement.querySelectorAll('output') as NodeListOf<HTMLElement>).map(
         (output) => output.textContent?.trim(),
@@ -648,13 +640,7 @@ describe('UsersPage', () => {
       fullName: 'Jane Manager',
     };
 
-    managerListResponse$.next({
-      content: [users[0], replacementManager],
-      page: 0,
-      size: 100,
-      totalElements: 2,
-      totalPages: 1,
-    });
+    managerListResponse$.next([users[0], replacementManager]);
 
     managerListResponse$.complete();
 
@@ -692,13 +678,7 @@ describe('UsersPage', () => {
     managerTravelResponse$.next([{} as Travel]);
     managerTravelResponse$.complete();
 
-    managerListResponse$.next({
-      content: [users[0], replacementManager],
-      page: 0,
-      size: 100,
-      totalElements: 2,
-      totalPages: 1,
-    });
+    managerListResponse$.next([users[0], replacementManager]);
     managerListResponse$.complete();
 
     component.selectedReplacementManagerId.set('user-3');
@@ -727,7 +707,9 @@ describe('UsersPage', () => {
 
     expect(component.deletingUser()).toBeNull();
     expect(component.deleting()).toBe(false);
-    expect(listCalls).toHaveLength(3);
+    // The first load and the reload after the delete; managers come from listTravelManagers().
+    expect(listCalls).toHaveLength(2);
+    expect(managerListCalls).toBe(1);
   });
 
   it('should show a fallback message when the server is unreachable', () => {
@@ -917,13 +899,7 @@ describe('UsersPage', () => {
     it('should explain when there is no other manager to take the travels', () => {
       deleteManagerWithTravels();
       managerTravelResponse$.next([{} as Travel]);
-      managerListResponse$.next({
-        content: [users[0]],
-        page: 0,
-        size: 100,
-        totalElements: 1,
-        totalPages: 1,
-      });
+      managerListResponse$.next([users[0]]);
       managerListResponse$.complete();
       fixture.detectChanges();
 
@@ -970,13 +946,7 @@ describe('UsersPage', () => {
     it('should show a reassign error and let the admin try again', () => {
       deleteManagerWithTravels();
       managerTravelResponse$.next([{} as Travel]);
-      managerListResponse$.next({
-        content: [users[0], replacementManager],
-        page: 0,
-        size: 100,
-        totalElements: 2,
-        totalPages: 1,
-      });
+      managerListResponse$.next([users[0], replacementManager]);
       managerListResponse$.complete();
       fixture.detectChanges();
 

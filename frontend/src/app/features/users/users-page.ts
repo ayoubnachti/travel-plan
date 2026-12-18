@@ -334,9 +334,9 @@ export class UsersPage {
         this.loadingManagers.set(true);
         this.reassignmentRequired.set(true);
 
-        this.usersService.list({ role: 'TRAVEL_MANAGER', page: 0, size: 100 }).subscribe({
-          next: (response) => {
-            const managers = response.content.filter((manager) => manager.id !== user.id);
+        this.usersService.listTravelManagers().subscribe({
+          next: (allManagers) => {
+            const managers = allManagers.filter((manager) => manager.id !== user.id);
 
             this.availableManagers.set(managers);
 

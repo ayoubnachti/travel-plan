@@ -31,131 +31,209 @@
           <div class="alert alert-danger" role="alert">{{ formError }}</div>
         }
 
-        @if (managersLoading()) {
-          <output class="d-block text-secondary mb-3">Loading travel managers...</output>
-        } @else if (managersErrorMessage()) {
-          <div class="alert alert-danger" role="alert">{{ managersErrorMessage() }}</div>
-        } @else {
-          <form
-            [formGroup]="kind === 'create' ? createForm : editForm"
-            (ngSubmit)="kind === 'create' ? create() : update()"
-            novalidate
-          >
-            <div class="row g-3">
-              <div class="col-12 col-md-6">
-                <label [for]="kind + '-title'" class="form-label">Title</label>
-                <input
-                  [id]="kind + '-title'"
-                  class="form-control"
-                  formControlName="title"
-                  [class.is-invalid]="showError(form.controls.title)"
-                />
-                @if (showError(form.controls.title)) {
-                  <div class="invalid-feedback">Title is required (maximum 255 characters).</div>
-                }
-              </div>
-              <div class="col-12 col-md-6">
-                <label [for]="kind + '-manager'" class="form-label">Travel manager</label>
-                <select
-                  [id]="kind + '-manager'"
-                  class="form-select"
-                  formControlName="managerId"
-                  [class.is-invalid]="showError(form.controls.managerId)"
-                >
-                  <option value="">Select a travel manager</option>
-                  @for (manager of managers(); track manager.id) {
-                    <option [value]="manager.id">
-                      {{ manager.fullName }} ({{ manager.username }})
-                    </option>
-                  }
-                </select>
-                @if (showError(form.controls.managerId)) {
-                  <div class="invalid-feedback">Select a travel manager.</div>
-                }
-              </div>
-              <div class="col-12">
-                <label [for]="kind + '-description'" class="form-label">Description</label>
-                <textarea
-                  [id]="kind + '-description'"
-                  class="form-control"
-                  rows="3"
-                  formControlName="description"
-                  [class.is-invalid]="showError(form.controls.description)"
-                ></textarea>
-                @if (showError(form.controls.description)) {
-                  <div class="invalid-feedback">Description must be at most 5000 characters.</div>
-                }
-              </div>
-              <div class="col-12 col-md-4">
-                <label [for]="kind + '-start-date'" class="form-label">Start date</label>
-                <input
-                  [id]="kind + '-start-date'"
-                  class="form-control"
-                  type="date"
-                  formControlName="startDate"
-                  [class.is-invalid]="showError(form.controls.startDate)"
-                />
-                @if (showError(form.controls.startDate)) {
-                  <div class="invalid-feedback">Start date is required.</div>
-                }
-              </div>
-              <div class="col-12 col-md-4">
-                <label [for]="kind + '-end-date'" class="form-label">End date</label>
-                <input
-                  [id]="kind + '-end-date'"
-                  class="form-control"
-                  type="date"
-                  formControlName="endDate"
-                  [class.is-invalid]="showError(form.controls.endDate)"
-                />
-                @if (showError(form.controls.endDate)) {
-                  <div class="invalid-feedback">End date is required.</div>
-                }
-              </div>
-              <div class="col-12 col-md-4">
-                <label [for]="kind + '-capacity'" class="form-label">Capacity</label>
-                <input
-                  [id]="kind + '-capacity'"
-                  class="form-control"
-                  type="number"
-                  min="1"
-                  formControlName="capacity"
-                  [class.is-invalid]="showError(form.controls.capacity)"
-                />
-                @if (showError(form.controls.capacity)) {
-                  <div class="invalid-feedback">Capacity must be at least 1.</div>
-                }
-              </div>
+        <form
+          [formGroup]="kind === 'create' ? createForm : editForm"
+          (ngSubmit)="kind === 'create' ? create() : update()"
+          novalidate
+        >
+          <div class="row g-3">
+            <div class="col-12 col-md-6">
+              <label [for]="kind + '-title'" class="form-label">Title</label>
+              <input
+                [id]="kind + '-title'"
+                class="form-control"
+                formControlName="title"
+                [class.is-invalid]="showError(form.controls.title)"
+              />
+              @if (showError(form.controls.title)) {
+                <div class="invalid-feedback">Title is required (maximum 255 characters).</div>
+              }
             </div>
+            <div class="col-12 col-md-6">
+              <label [for]="kind + '-manager'" class="form-label">Travel manager</label>
+              <select
+                [id]="kind + '-manager'"
+                class="form-select"
+                formControlName="managerId"
+                [class.is-invalid]="showError(form.controls.managerId)"
+              >
+                <option value="">Select a travel manager</option>
+                @if (missingManagerId(form.controls.managerId.value); as missingId) {
+                  <option [value]="missingId">Current manager ({{ missingId }})</option>
+                }
+                @for (manager of managers(); track manager.id) {
+                  <option [value]="manager.id">
+                    {{ manager.fullName }} ({{ manager.username }})
+                  </option>
+                }
+              </select>
+              @if (showError(form.controls.managerId)) {
+                <div class="invalid-feedback">Select a travel manager.</div>
+              }
+              @if (managersLoading()) {
+                <output class="d-block form-text">Loading travel managers...</output>
+              } @else if (managersErrorMessage()) {
+                <div
+                  class="alert alert-danger d-flex flex-wrap align-items-center gap-2 mt-2 mb-0"
+                  role="alert"
+                >
+                  {{ managersErrorMessage() }}
+                  <button
+                    class="btn btn-sm btn-outline-danger"
+                    type="button"
+                    (click)="loadManagers()"
+                  >
+                    Retry
+                  </button>
+                </div>
+              }
+            </div>
+            <div class="col-12">
+              <label [for]="kind + '-description'" class="form-label">Description</label>
+              <textarea
+                [id]="kind + '-description'"
+                class="form-control"
+                rows="3"
+                formControlName="description"
+                [class.is-invalid]="showError(form.controls.description)"
+              ></textarea>
+              @if (showError(form.controls.description)) {
+                <div class="invalid-feedback">Description must be at most 5000 characters.</div>
+              }
+            </div>
+            <div class="col-12 col-md-4">
+              <label [for]="kind + '-start-date'" class="form-label">Start date</label>
+              <input
+                [id]="kind + '-start-date'"
+                class="form-control"
+                type="date"
+                formControlName="startDate"
+                [class.is-invalid]="showError(form.controls.startDate)"
+              />
+              @if (showError(form.controls.startDate)) {
+                <div class="invalid-feedback">Start date is required.</div>
+              }
+            </div>
+            <div class="col-12 col-md-4">
+              <label [for]="kind + '-end-date'" class="form-label">End date</label>
+              <input
+                [id]="kind + '-end-date'"
+                class="form-control"
+                type="date"
+                formControlName="endDate"
+                [class.is-invalid]="showError(form.controls.endDate)"
+              />
+              @if (showError(form.controls.endDate)) {
+                <div class="invalid-feedback">End date is required.</div>
+              }
+            </div>
+            <div class="col-12 col-md-4">
+              <label [for]="kind + '-capacity'" class="form-label">Capacity</label>
+              <input
+                [id]="kind + '-capacity'"
+                class="form-control"
+                type="number"
+                min="1"
+                formControlName="capacity"
+                [class.is-invalid]="showError(form.controls.capacity)"
+              />
+              @if (showError(form.controls.capacity)) {
+                <div class="invalid-feedback">Capacity must be at least 1.</div>
+              }
+            </div>
+          </div>
 
+          <div class="mt-4">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <h3 class="h6 mb-0">Destinations</h3>
+              <button
+                class="btn btn-sm btn-outline-primary"
+                type="button"
+                (click)="addDestination(kind)"
+              >
+                Add destination
+              </button>
+            </div>
+            <div [formArrayName]="'destinations'">
+              @for (
+                destination of (kind === 'create' ? createForm : editForm).controls.destinations
+                  .controls;
+                track $index
+              ) {
+                <div class="row g-2 mb-2" [formGroupName]="$index">
+                  <div class="col-10">
+                    <input
+                      class="form-control"
+                      formControlName="name"
+                      placeholder="Destination name"
+                      [class.is-invalid]="showError(destination.controls.name)"
+                    />
+                    @if (showError(destination.controls.name)) {
+                      <div class="invalid-feedback">
+                        Destination name is required (maximum 255 characters).
+                      </div>
+                    }
+                  </div>
+                  <div class="col-2 d-grid">
+                    <button
+                      class="btn btn-outline-danger"
+                      type="button"
+                      [disabled]="
+                        (kind === 'create' ? createForm : editForm).controls.destinations.length ===
+                        1
+                      "
+                      (click)="removeDestination(kind, $index)"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+
+          @for (section of namedSections; track section.key) {
             <div class="mt-4">
               <div class="d-flex justify-content-between align-items-center mb-2">
-                <h3 class="h6 mb-0">Destinations</h3>
+                <h3 class="h6 mb-0">{{ section.label }}</h3>
                 <button
                   class="btn btn-sm btn-outline-primary"
                   type="button"
-                  (click)="addDestination(kind)"
+                  (click)="addNamed(kind, section.key)"
                 >
-                  Add destination
+                  Add {{ section.label | lowercase }}
                 </button>
               </div>
-              <div [formArrayName]="'destinations'">
+              <div [formArrayName]="section.key">
                 @for (
-                  destination of (kind === 'create' ? createForm : editForm).controls.destinations
+                  item of (kind === 'create' ? createForm : editForm).controls[section.key]
                     .controls;
                   track $index
                 ) {
                   <div class="row g-2 mb-2" [formGroupName]="$index">
-                    <div class="col-10">
+                    <div class="col-5">
+                      <input
+                        class="form-control"
+                        formControlName="type"
+                        placeholder="Type"
+                        [class.is-invalid]="showError(item.controls.type)"
+                      />
+                      @if (showError(item.controls.type)) {
+                        <div class="invalid-feedback">
+                          Type is required (maximum 100 characters).
+                        </div>
+                      }
+                    </div>
+                    <div class="col-5">
                       <input
                         class="form-control"
                         formControlName="name"
-                        placeholder="Destination name"
-                        [class.is-invalid]="showError(destination.controls.name)"
+                        placeholder="Name"
+                        [class.is-invalid]="showError(item.controls.name)"
                       />
-                      @if (showError(destination.controls.name)) {
+                      @if (showError(item.controls.name)) {
                         <div class="invalid-feedback">
-                          Destination name is required (maximum 255 characters).
+                          Name is required (maximum 255 characters).
                         </div>
                       }
                     </div>
@@ -163,115 +241,49 @@
                       <button
                         class="btn btn-outline-danger"
                         type="button"
-                        [disabled]="
-                          (kind === 'create' ? createForm : editForm).controls.destinations
-                            .length === 1
-                        "
-                        (click)="removeDestination(kind, $index)"
+                        (click)="removeNamed(kind, section.key, $index)"
                       >
                         Remove
                       </button>
                     </div>
                   </div>
+                } @empty {
+                  <p class="text-secondary small mb-0">No {{ section.label | lowercase }} added.</p>
                 }
               </div>
             </div>
+          }
 
-            @for (section of namedSections; track section.key) {
-              <div class="mt-4">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                  <h3 class="h6 mb-0">{{ section.label }}</h3>
-                  <button
-                    class="btn btn-sm btn-outline-primary"
-                    type="button"
-                    (click)="addNamed(kind, section.key)"
-                  >
-                    Add {{ section.label | lowercase }}
-                  </button>
-                </div>
-                <div [formArrayName]="section.key">
-                  @for (
-                    item of (kind === 'create' ? createForm : editForm).controls[section.key]
-                      .controls;
-                    track $index
-                  ) {
-                    <div class="row g-2 mb-2" [formGroupName]="$index">
-                      <div class="col-5">
-                        <input
-                          class="form-control"
-                          formControlName="type"
-                          placeholder="Type"
-                          [class.is-invalid]="showError(item.controls.type)"
-                        />
-                        @if (showError(item.controls.type)) {
-                          <div class="invalid-feedback">
-                            Type is required (maximum 100 characters).
-                          </div>
-                        }
-                      </div>
-                      <div class="col-5">
-                        <input
-                          class="form-control"
-                          formControlName="name"
-                          placeholder="Name"
-                          [class.is-invalid]="showError(item.controls.name)"
-                        />
-                        @if (showError(item.controls.name)) {
-                          <div class="invalid-feedback">
-                            Name is required (maximum 255 characters).
-                          </div>
-                        }
-                      </div>
-                      <div class="col-2 d-grid">
-                        <button
-                          class="btn btn-outline-danger"
-                          type="button"
-                          (click)="removeNamed(kind, section.key, $index)"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  } @empty {
-                    <p class="text-secondary small mb-0">
-                      No {{ section.label | lowercase }} added.
-                    </p>
-                  }
-                </div>
-              </div>
-            }
-
-            <div class="d-flex justify-content-end gap-2 mt-4">
-              <button
-                class="btn btn-outline-secondary"
-                type="button"
-                [disabled]="kind === 'create' ? creating() : updating()"
-                (click)="kind === 'create' ? closeCreate() : closeEdit()"
-              >
-                Cancel
-              </button>
-              <button
-                class="btn btn-primary"
-                type="submit"
-                [disabled]="kind === 'create' ? creating() : updating()"
-              >
-                @if (kind === 'create') {
-                  @if (creating()) {
-                    Creating...
-                  } @else {
-                    Create travel
-                  }
+          <div class="d-flex justify-content-end gap-2 mt-4">
+            <button
+              class="btn btn-outline-secondary"
+              type="button"
+              [disabled]="kind === 'create' ? creating() : updating()"
+              (click)="kind === 'create' ? closeCreate() : closeEdit()"
+            >
+              Cancel
+            </button>
+            <button
+              class="btn btn-primary"
+              type="submit"
+              [disabled]="kind === 'create' ? creating() : updating()"
+            >
+              @if (kind === 'create') {
+                @if (creating()) {
+                  Creating...
                 } @else {
-                  @if (updating()) {
-                    Saving...
-                  } @else {
-                    Save changes
-                  }
+                  Create travel
                 }
-              </button>
-            </div>
-          </form>
-        }
+              } @else {
+                @if (updating()) {
+                  Saving...
+                } @else {
+                  Save changes
+                }
+              }
+            </button>
+          </div>
+        </form>
       </div>
     </section>
   </ng-template>
@@ -402,7 +414,7 @@
               <dt class="col-5">Capacity</dt>
               <dd class="col-7">{{ travel.capacity }}</dd>
               <dt class="col-5">Manager</dt>
-              <dd class="col-7">{{ travel.managerId }}</dd>
+              <dd class="col-7">{{ managerLabel(travel.managerId) }}</dd>
             </dl>
             <hr />
             <h3 class="h6">Destinations</h3>
