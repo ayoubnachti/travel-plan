@@ -83,6 +83,51 @@ describe('UsersService', () => {
     expect(result).toEqual(userPage);
   });
 
+  describe('listTravelManagers', () => {
+    const managerPage = (page: number, totalPages: number, id: string): UserPage => ({
+      content: [{ ...user, id, username: id }],
+      page,
+      size: 100,
+      totalElements: totalPages,
+      totalPages,
+    });
+
+    const expectManagerPage = (page: number) =>
+      httpTesting.expectOne(
+        (req) =>
+          req.url === '/api/users' &&
+          req.params.get('role') === 'TRAVEL_MANAGER' &&
+          req.params.get('size') === '100' &&
+          req.params.get('page') === String(page),
+      );
+
+    it('should read one page when every manager fits in it', () => {
+      let managers: User[] | undefined;
+      service.listTravelManagers().subscribe((response) => (managers = response));
+
+      expectManagerPage(0).flush(managerPage(0, 1, 'manager-1'));
+
+      expect(managers?.map((manager) => manager.id)).toEqual(['manager-1']);
+    });
+
+    it('should read every page, in order, when there are more than 100 managers', () => {
+      let managers: User[] | undefined;
+      service.listTravelManagers().subscribe((response) => (managers = response));
+
+      expectManagerPage(0).flush(managerPage(0, 3, 'manager-1'));
+      const second = expectManagerPage(1);
+      const third = expectManagerPage(2);
+      third.flush(managerPage(2, 3, 'manager-3'));
+      second.flush(managerPage(1, 3, 'manager-2'));
+
+      expect(managers?.map((manager) => manager.id)).toEqual([
+        'manager-1',
+        'manager-2',
+        'manager-3',
+      ]);
+    });
+  });
+
   it('should get a user by ID', () => {
     let result: User | undefined;
 

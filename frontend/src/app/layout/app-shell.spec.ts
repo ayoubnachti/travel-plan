@@ -66,6 +66,8 @@ describe('AppShell', () => {
           { path: 'login', component: PageStub },
           { path: 'users', component: PageStub },
           { path: 'travelers', component: PageStub },
+          { path: 'travels', component: PageStub },
+          { path: 'payment-methods', component: PageStub },
         ]),
         { provide: AuthService, useValue: authServiceMock },
       ],
@@ -87,7 +89,7 @@ describe('AppShell', () => {
       link.getAttribute('href'),
     );
 
-    expect(links).toEqual(['/users', '/travelers']);
+    expect(links).toEqual(['/users', '/travelers', '/travels', '/payment-methods']);
     expect(shell().querySelector('main router-outlet')).toBeTruthy();
     expect(logoutButton().textContent?.trim()).toBe('Log out');
   });
@@ -109,7 +111,7 @@ describe('AppShell', () => {
     expect(panel.getAttribute('aria-labelledby')).toBe('menu-drawer-title');
     expect(
       Array.from(panel.querySelectorAll('a.nav-link')).map((link) => link.textContent?.trim()),
-    ).toEqual(['Users', 'Travelers']);
+    ).toEqual(['Users', 'Travelers', 'Travels', 'Payment methods']);
     expect(panel.textContent).toContain('Admin Dashboard');
     expect(panel.querySelector('button.btn-outline-dark')?.textContent?.trim()).toBe('Log out');
   });

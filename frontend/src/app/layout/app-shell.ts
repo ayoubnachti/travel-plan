@@ -19,6 +19,8 @@ export class AppShell {
   readonly links = [
     { path: '/users', label: 'Users' },
     { path: '/travelers', label: 'Travelers' },
+    { path: '/travels', label: 'Travels' },
+    { path: '/payment-methods', label: 'Payment methods' },
   ] as const;
 
   readonly loggingOut = signal(false);

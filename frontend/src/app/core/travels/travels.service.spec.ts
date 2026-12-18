@@ -98,4 +98,83 @@ describe('TravelsService', () => {
     expect(request.request.method).toBe('GET');
     request.flush(travels);
   });
+
+  it('should get a travel by ID', () => {
+    const travel: Travel = {
+      id: 'travel-1',
+      title: 'Morocco Tour',
+      description: null,
+      startDate: '2027-01-10',
+      endDate: '2027-01-15',
+      durationDays: 6,
+      capacity: 20,
+      managerId: 'manager-1',
+      version: 0,
+      destinations: [],
+      activities: [],
+      accommodations: [],
+      transports: [],
+    };
+
+    service.get('travel-1').subscribe((response) => {
+      expect(response).toEqual(travel);
+    });
+
+    const request = httpTesting.expectOne('/api/travels/travel-1');
+    expect(request.request.method).toBe('GET');
+    request.flush(travel);
+  });
+
+  it('should create a travel with child entities', () => {
+    const body = {
+      title: 'Morocco Tour',
+      description: 'A trip',
+      startDate: '2027-01-10',
+      endDate: '2027-01-15',
+      capacity: 20,
+      managerId: 'manager-1',
+      destinations: [{ name: 'Marrakech' }],
+      activities: [{ type: 'CULTURAL', name: 'Medina' }],
+      accommodations: [{ type: 'HOTEL', name: 'Riad' }],
+      transports: [{ type: 'BUS', name: 'Minibus' }],
+    };
+
+    service.create(body).subscribe();
+
+    const request = httpTesting.expectOne('/api/travels');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    request.flush({ id: 'travel-1', ...body, durationDays: 6, version: 0 });
+  });
+
+  it('should update a travel with optimistic locking version', () => {
+    const body = {
+      title: 'Updated Tour',
+      description: null,
+      startDate: '2027-01-10',
+      endDate: '2027-01-16',
+      capacity: 25,
+      managerId: 'manager-1',
+      version: 3,
+      destinations: [{ name: 'Fes' }],
+      activities: [],
+      accommodations: [],
+      transports: [],
+    };
+
+    service.update('travel-1', body).subscribe();
+
+    const request = httpTesting.expectOne('/api/travels/travel-1');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual(body);
+    request.flush({ id: 'travel-1', ...body, durationDays: 7 });
+  });
+
+  it('should delete a travel', () => {
+    service.delete('travel-1').subscribe();
+
+    const request = httpTesting.expectOne('/api/travels/travel-1');
+    expect(request.request.method).toBe('DELETE');
+    request.flush(null, { status: 204, statusText: 'No Content' });
+  });
 });
