@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, forkJoin, map, of, switchMap } from 'rxjs';
 
 import {
   CreateUserRequest,
@@ -9,6 +9,9 @@ import {
   UserListParams,
   UserPage,
 } from './user.models';
+
+/** `size` limit of GET /api/users (UserController: @Max(100)). */
+const MAX_PAGE_SIZE = 100;
 
 @Injectable({
   providedIn: 'root',
@@ -27,6 +30,28 @@ export class UsersService {
     return this.http.get<UserPage>(this.usersUrl, {
       params: httpParams,
     });
+  }
+
+  /**
+   * Every TRAVEL_MANAGER, in username order. The API returns at most 100 users per page, so the
+   * other pages are read too when there are more.
+   */
+  listTravelManagers(): Observable<User[]> {
+    const query = { role: 'TRAVEL_MANAGER' as const, size: MAX_PAGE_SIZE };
+
+    return this.list({ ...query, page: 0 }).pipe(
+      switchMap((first) => {
+        if (first.totalPages <= 1) {
+          return of(first.content);
+        }
+        const otherPages = Array.from({ length: first.totalPages - 1 }, (_, index) =>
+          this.list({ ...query, page: index + 1 }),
+        );
+        return forkJoin(otherPages).pipe(
+          map((pages) => [first, ...pages].flatMap((page) => page.content)),
+        );
+      }),
+    );
   }
 
   get(id: string): Observable<User> {

@@ -14,6 +14,32 @@ export interface Travel {
   transports: { id: string; type: string; name: string }[];
 }
 
+export interface DestinationRequest {
+  name: string;
+}
+
+export interface NamedTypeRequest {
+  type: string;
+  name: string;
+}
+
+export interface CreateTravelRequest {
+  title: string;
+  description: string | null;
+  startDate: string;
+  endDate: string;
+  capacity: number;
+  managerId: string;
+  destinations: DestinationRequest[];
+  activities: NamedTypeRequest[];
+  accommodations: NamedTypeRequest[];
+  transports: NamedTypeRequest[];
+}
+
+export interface UpdateTravelRequest extends CreateTravelRequest {
+  version: number;
+}
+
 export interface ReassignTravelsRequest {
   fromManagerId: string;
   toManagerId: string;

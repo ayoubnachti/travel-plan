@@ -1,0 +1,248 @@
+<section class="payment-methods-page">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+      <h1 class="h3 fw-bold mb-1">Payment methods</h1>
+      <p class="text-secondary mb-0">Manage enabled payment provider records.</p>
+    </div>
+    <button class="btn btn-primary" type="button" (click)="openCreate()">
+      Create payment method
+    </button>
+  </div>
+
+  @if (showCreateForm()) {
+    <section class="card border-0 shadow-sm mb-4" aria-labelledby="create-payment-method-title">
+      <div class="card-body p-4">
+        <h2 id="create-payment-method-title" class="h5 fw-bold">Create payment method</h2>
+        @if (createErrorMessage()) {
+          <div class="alert alert-danger" role="alert">{{ createErrorMessage() }}</div>
+        }
+        <form [formGroup]="createForm" (ngSubmit)="create()" novalidate>
+          <div class="row g-3">
+            <div class="col-12 col-md-4">
+              <label for="payment-provider" class="form-label">Provider</label>
+              <select id="payment-provider" class="form-select" formControlName="provider">
+                <option value="STRIPE">Stripe</option>
+                <option value="PAYPAL">PayPal</option>
+              </select>
+              @if (createForm.controls.provider.value === 'STRIPE') {
+                <div class="form-text text-warning">Stripe is unavailable in Morocco.</div>
+              }
+            </div>
+            <div class="col-12 col-md-5">
+              <label for="payment-display-name" class="form-label">Display name</label>
+              <input
+                id="payment-display-name"
+                class="form-control"
+                formControlName="displayName"
+                [class.is-invalid]="
+                  createForm.controls.displayName.invalid && createForm.controls.displayName.touched
+                "
+              />
+              @if (
+                createForm.controls.displayName.invalid && createForm.controls.displayName.touched
+              ) {
+                <div class="invalid-feedback">Enter 1–100 characters.</div>
+              }
+            </div>
+            <div class="col-12 col-md-3 d-flex align-items-end">
+              <div class="form-check mb-2">
+                <input
+                  id="payment-enabled"
+                  class="form-check-input"
+                  type="checkbox"
+                  formControlName="enabled"
+                />
+                <label for="payment-enabled" class="form-check-label">Enabled</label>
+              </div>
+            </div>
+          </div>
+          <div class="d-flex justify-content-end gap-2 mt-4">
+            <button
+              class="btn btn-outline-secondary"
+              type="button"
+              [disabled]="creating()"
+              (click)="closeCreate()"
+            >
+              Cancel
+            </button>
+            <button class="btn btn-primary" type="submit" [disabled]="creating()">
+              @if (creating()) {
+                Creating...
+              } @else {
+                Create
+              }
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+  }
+
+  @if (editingMethod(); as method) {
+    <section class="card border-0 shadow-sm mb-4" aria-labelledby="edit-payment-method-title">
+      <div class="card-body p-4">
+        <h2 id="edit-payment-method-title" class="h5 fw-bold">Edit {{ method.provider }}</h2>
+        @if (updateErrorMessage()) {
+          <div class="alert alert-danger" role="alert">{{ updateErrorMessage() }}</div>
+        }
+        <form [formGroup]="editForm" (ngSubmit)="update()" novalidate>
+          <div class="row g-3">
+            <div class="col-12 col-md-8">
+              <label for="edit-payment-display-name" class="form-label">Display name</label>
+              <input
+                id="edit-payment-display-name"
+                class="form-control"
+                formControlName="displayName"
+                [class.is-invalid]="
+                  editForm.controls.displayName.invalid && editForm.controls.displayName.touched
+                "
+              />
+              @if (editForm.controls.displayName.invalid && editForm.controls.displayName.touched) {
+                <div class="invalid-feedback">Enter 1–100 characters.</div>
+              }
+            </div>
+            <div class="col-12 col-md-4 d-flex align-items-end">
+              <div class="form-check mb-2">
+                <input
+                  id="edit-payment-enabled"
+                  class="form-check-input"
+                  type="checkbox"
+                  formControlName="enabled"
+                />
+                <label for="edit-payment-enabled" class="form-check-label">Enabled</label>
+              </div>
+            </div>
+          </div>
+          <div class="d-flex justify-content-end gap-2 mt-4">
+            <button
+              class="btn btn-outline-secondary"
+              type="button"
+              [disabled]="updating()"
+              (click)="closeEdit()"
+            >
+              Cancel
+            </button>
+            <button class="btn btn-primary" type="submit" [disabled]="updating()">
+              @if (updating()) {
+                Saving...
+              } @else {
+                Save
+              }
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+  }
+
+  @if (deletingMethod(); as method) {
+    <div class="alert alert-warning" role="alert">
+      <strong>Confirm deletion</strong>
+      <p class="mb-2 mt-1">Delete {{ method.displayName }}?</p>
+      @if (deleteErrorMessage()) {
+        <div class="alert alert-danger mb-3" role="alert">{{ deleteErrorMessage() }}</div>
+      }
+      <div class="d-flex justify-content-end gap-2">
+        <button
+          class="btn btn-sm btn-outline-secondary"
+          type="button"
+          [disabled]="deleting()"
+          (click)="closeDelete()"
+        >
+          Cancel
+        </button>
+        <button
+          class="btn btn-sm btn-danger"
+          type="button"
+          [disabled]="deleting()"
+          (click)="delete()"
+        >
+          @if (deleting()) {
+            Deleting...
+          } @else {
+            Delete
+          }
+        </button>
+      </div>
+    </div>
+  }
+
+  <div class="card border-0 shadow-sm">
+    <div class="card-body">
+      @if (loading()) {
+        <output class="d-block text-center py-5">
+          <span class="spinner-border text-primary" aria-hidden="true"></span>
+          <span class="d-block text-secondary mt-2 mb-0">Loading payment methods...</span>
+        </output>
+      } @else if (errorMessage()) {
+        <div class="alert alert-danger" role="alert">
+          {{ errorMessage() }}
+          <button class="btn btn-sm btn-outline-danger ms-2" type="button" (click)="load()">
+            Retry
+          </button>
+        </div>
+      } @else {
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th scope="col">Provider</th>
+                <th scope="col">Display name</th>
+                <th scope="col">Available</th>
+                <th scope="col">Enabled</th>
+                <th scope="col" class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (method of methods(); track method.id) {
+                <tr>
+                  <td class="fw-semibold">{{ method.provider }}</td>
+                  <td>{{ method.displayName }}</td>
+                  <td>
+                    <span
+                      [class]="
+                        method.available ? 'badge text-bg-success' : 'badge text-bg-secondary'
+                      "
+                    >
+                      {{ method.available ? 'Yes' : 'No' }}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      [class]="method.enabled ? 'badge text-bg-primary' : 'badge text-bg-secondary'"
+                    >
+                      {{ method.enabled ? 'Enabled' : 'Disabled' }}
+                    </span>
+                  </td>
+                  <td class="text-end">
+                    <button
+                      class="btn btn-sm btn-outline-secondary me-1"
+                      type="button"
+                      (click)="openEdit(method)"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      class="btn btn-sm btn-outline-danger"
+                      type="button"
+                      [disabled]="deleting()"
+                      (click)="openDelete(method)"
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="5" class="text-center text-secondary py-5">
+                    No payment methods found.
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</section>
