@@ -17,9 +17,11 @@ import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
@@ -33,6 +35,7 @@ class UserDeletedListenerTest {
     private static final UUID USER = UUID.randomUUID();
     private static final UUID TRAVEL_A = UUID.randomUUID();
     private static final UUID TRAVEL_B = UUID.randomUUID();
+    private static final String TRACEPARENT = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
 
     private final ProcessedEventRepository processedEvents = mock(ProcessedEventRepository.class);
     private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
@@ -129,17 +132,34 @@ class UserDeletedListenerTest {
         verify(processedEvents, never()).insertIfNew(any());
     }
 
+    /**
+     * The span from extract() is the one used. That its parent is the header's span
+     * is checked with the real tracer in TraceContextHandlerOtelTest.
+     */
     @Test
     void traceparentHeaderIsExtractedForUserDeleted() {
+        Span.Builder extracted = mock(Span.Builder.class);
+        Span continued = mock(Span.class);
+        Tracer.SpanInScope continuedScope = mock(Tracer.SpanInScope.class);
+        given(propagator.extract(any(), any())).willReturn(extracted);
+        given(extracted.name("rabbitmq.consume")).willReturn(extracted);
+        given(extracted.kind(Span.Kind.CONSUMER)).willReturn(extracted);
+        given(extracted.start()).willReturn(continued);
+        given(tracer.withSpan(continued)).willReturn(continuedScope);
         given(processedEvents.insertIfNew(EVENT)).willReturn(1);
         given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of());
         Message message = message(body());
-        message.getMessageProperties().setHeader("traceparent",
-                "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01");
+        message.getMessageProperties().setHeader("traceparent", TRACEPARENT);
 
         listener.onUserDeleted(message);
 
-        verify(propagator).extract(any(), any());
+        ArgumentCaptor<Object> carrier = ArgumentCaptor.forClass(Object.class);
+        verify(propagator).extract(carrier.capture(), any());
+        assertThat(carrier.getValue()).isEqualTo(Map.of("traceparent", TRACEPARENT));
+        verify(tracer).withSpan(continued);
+        verify(continuedScope).close();
+        verify(continued).end();
+        verify(independentBuilder, never()).start();
         verify(bookings).findTravelIdsOfUser(USER);
     }
 

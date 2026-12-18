@@ -30,15 +30,14 @@ class TraceContextHandler {
 
         Map<String, String> headers = new HashMap<>();
         headers.put(TRACEPARENT, traceparent);
-        try {
-            Span.Builder extracted = propagator.extract(headers, Map::get);
-            if (extracted == Span.Builder.NOOP) {
-                return startIndependentConsumerSpan();
-            }
-            return extracted.name("rabbitmq.consume").kind(Span.Kind.CONSUMER).start();
-        } catch (RuntimeException _) {
+        // OTel returns an invalid context for a malformed header, which starts a
+        // new root span, so no catch is needed (checked against
+        // micrometer-tracing-bridge-otel 1.8.0 / opentelemetry-api 1.68.0).
+        Span.Builder extracted = propagator.extract(headers, Map::get);
+        if (extracted == Span.Builder.NOOP) {
             return startIndependentConsumerSpan();
         }
+        return extracted.name("rabbitmq.consume").kind(Span.Kind.CONSUMER).start();
     }
 
     void startAndCleanup(Span span, Runnable operation) {
@@ -50,6 +49,11 @@ class TraceContextHandler {
         Tracer.SpanInScope scope = tracer.withSpan(span);
         try {
             operation.run();
+        } catch (RuntimeException e) {
+            // Marks the consumer span as failed in Tempo. The listener still
+            // fails, so retry and the DLQ happen as before.
+            span.error(e);
+            throw e;
         } finally {
             scope.close();
             span.end();

@@ -167,23 +167,6 @@ class TraceContextHandlerTest {
     }
 
     @Test
-    void extractorFailureStartsIndependentConsumerSpan() {
-        Span.Builder builder = mock(Span.Builder.class);
-        Span independent = mock(Span.class);
-        given(propagator.extract(any(), any())).willThrow(new IllegalArgumentException("invalid traceparent"));
-        given(tracer.spanBuilder()).willReturn(builder);
-        given(builder.setNoParent()).willReturn(builder);
-        given(builder.name("rabbitmq.consume")).willReturn(builder);
-        given(builder.kind(Span.Kind.CONSUMER)).willReturn(builder);
-        given(builder.start()).willReturn(independent);
-
-        Span result = handler.continueTrace(message("00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"));
-
-        assertThat(result).isSameAs(independent);
-        verify(tracer, never()).currentSpan();
-    }
-
-    @Test
     void validTraceparentContinuesTheExtractedTrace() {
         Span.Builder extracted = mock(Span.Builder.class);
         Span continued = mock(Span.class);
@@ -214,15 +197,17 @@ class TraceContextHandlerTest {
     }
 
     @Test
-    void startAndCleanupClosesScopeAndEndsSpanWhenOperationThrows() {
+    void startAndCleanupRecordsTheErrorClosesScopeAndEndsSpanWhenOperationThrows() {
         Span span = mock(Span.class);
         Tracer.SpanInScope scope = mock(Tracer.SpanInScope.class);
         given(tracer.withSpan(span)).willReturn(scope);
+        IllegalStateException failure = new IllegalStateException("listener failed");
 
         assertThatThrownBy(() -> handler.startAndCleanup(span, () -> {
-            throw new IllegalStateException("listener failed");
-        })).isInstanceOf(IllegalStateException.class);
+            throw failure;
+        })).isSameAs(failure);
 
+        verify(span).error(failure);
         verify(scope).close();
         verify(span).end();
     }
