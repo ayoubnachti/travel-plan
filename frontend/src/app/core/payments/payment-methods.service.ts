@@ -19,10 +19,6 @@ export class PaymentMethodsService {
     return this.http.get<PaymentMethod[]>(this.url);
   }
 
-  get(id: string): Observable<PaymentMethod> {
-    return this.http.get<PaymentMethod>(`${this.url}/${id}`);
-  }
-
   create(request: CreatePaymentMethodRequest): Observable<PaymentMethod> {
     return this.http.post<PaymentMethod>(this.url, request);
   }

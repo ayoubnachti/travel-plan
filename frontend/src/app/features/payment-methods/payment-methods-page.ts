@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
-import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { notBlank } from '../../core/forms/validators';
 import { problemMessage } from '../../core/http/problem-message';
@@ -14,7 +14,7 @@ import { PaymentMethodsService } from '../../core/payments/payment-methods.servi
 
 @Component({
   selector: 'app-payment-methods-page',
-  imports: [CommonModule, FormsModule, ReactiveFormsModule],
+  imports: [CommonModule, ReactiveFormsModule],
   styleUrl: './payment-methods-page.scss',
   templateUrl: './payment-methods-page.html',
 })

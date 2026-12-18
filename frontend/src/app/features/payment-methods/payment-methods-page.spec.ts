@@ -326,6 +326,36 @@ describe('PaymentMethodsPage', () => {
     });
   });
 
+  it('should show a busy Save button while the edit is saved, and restore it on failure', () => {
+    fixture.detectChanges();
+    listResponse$.next([method]);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    host.querySelector<HTMLButtonElement>('tbody .btn-outline-secondary')?.click();
+    fixture.detectChanges();
+    const save = () => host.querySelector<HTMLButtonElement>('form button[type="submit"]');
+
+    expect(save()?.textContent?.trim()).toBe('Save');
+
+    save()?.click();
+    fixture.detectChanges();
+
+    expect(save()?.textContent?.trim()).toBe('Saving...');
+    expect(save()?.disabled).toBe(true);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+
+    // PaymentMethodNotFoundException's text.
+    const notFound = "Payment method 'payment-1' was not found.";
+    updateResponse$.error(
+      new HttpErrorResponse({ status: 404, error: { status: 404, detail: notFound } }),
+    );
+    fixture.detectChanges();
+
+    expect(save()?.textContent?.trim()).toBe('Save');
+    expect(save()?.disabled).toBe(false);
+    expect(host.querySelector('.alert-danger')?.textContent?.trim()).toBe(notFound);
+  });
+
   it('should delete a payment method successfully', () => {
     fixture.detectChanges();
     listResponse$.next([method]);

@@ -122,7 +122,13 @@
             >
               Cancel
             </button>
-            <button class="btn btn-primary" type="submit" [disabled]="updating()">Save</button>
+            <button class="btn btn-primary" type="submit" [disabled]="updating()">
+              @if (updating()) {
+                Saving...
+              } @else {
+                Save
+              }
+            </button>
           </div>
         </form>
       </div>

@@ -39,14 +39,6 @@ describe('PaymentMethodsService', () => {
     request.flush([method]);
   });
 
-  it('should get a payment method', () => {
-    service.get(method.id).subscribe((response) => expect(response).toEqual(method));
-
-    const request = httpTesting.expectOne('/api/payment-methods/payment-1');
-    expect(request.request.method).toBe('GET');
-    request.flush(method);
-  });
-
   it('should create a payment method', () => {
     const body = { provider: 'PAYPAL' as const, displayName: 'PayPal', enabled: true };
 

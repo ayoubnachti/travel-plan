@@ -411,8 +411,10 @@
             <dl class="row small mb-0">
               <dt class="col-5">Dates</dt>
               <dd class="col-7">{{ travel.startDate }} – {{ travel.endDate }}</dd>
-              <dt class="col-5">Duration</dt>
-              <dd class="col-7">{{ travel.durationDays ?? '—' }} days</dd>
+              @if (travel.durationDays !== null) {
+                <dt class="col-5">Duration</dt>
+                <dd class="col-7">{{ travel.durationDays }} days</dd>
+              }
               <dt class="col-5">Capacity</dt>
               <dd class="col-7">{{ travel.capacity }}</dd>
               <dt class="col-5">Manager</dt>

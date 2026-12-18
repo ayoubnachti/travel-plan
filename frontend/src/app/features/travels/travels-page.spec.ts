@@ -583,6 +583,32 @@ describe('TravelsPage', () => {
     });
   });
 
+  describe('detail pane duration', () => {
+    const detailWithDuration = (durationDays: number | null) => {
+      fixture.detectChanges();
+      travelsResponse$.next([{ ...travel, durationDays }]);
+      managersResponse$.next([manager]);
+      fixture.detectChanges();
+      button('Morocco Tour').click();
+      fixture.detectChanges();
+      return host().querySelector('aside')?.textContent ?? '';
+    };
+
+    it('should show the duration in days', () => {
+      const detail = detailWithDuration(6);
+
+      expect(detail).toContain('Duration');
+      expect(detail).toContain('6 days');
+    });
+
+    it('should show no duration row when the travel has none', () => {
+      const detail = detailWithDuration(null);
+
+      expect(detail).not.toContain('Duration');
+      expect(detail).not.toContain('days');
+    });
+  });
+
   describe('after a save or a delete', () => {
     const sahara: Travel = {
       ...travel,
