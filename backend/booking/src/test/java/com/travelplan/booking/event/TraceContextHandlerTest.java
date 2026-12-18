@@ -88,8 +88,7 @@ class TraceContextHandlerTest {
         given(builder.kind(Span.Kind.CONSUMER)).willReturn(builder);
         given(builder.start()).willReturn(independent);
 
-        Span result = handler.continueTrace(message(
-                "00-00000000000000000000000000000000-0000000000000000-01"));
+        Span result = handler.continueTrace(message("00-00000000000000000000000000000000-0000000000000000-01"));
 
         assertThat(result).isSameAs(independent);
         verify(propagator).extract(any(), any());
@@ -107,8 +106,7 @@ class TraceContextHandlerTest {
         given(builder.kind(Span.Kind.CONSUMER)).willReturn(builder);
         given(builder.start()).willReturn(independent);
 
-        Span result = handler.continueTrace(message(
-                "ff-0123456789abcdef0123456789abcdef-0123456789abcdef-01"));
+        Span result = handler.continueTrace(message("ff-0123456789abcdef0123456789abcdef-0123456789abcdef-01"));
 
         assertThat(result).isSameAs(independent);
         verify(propagator).extract(any(), any());
@@ -126,8 +124,7 @@ class TraceContextHandlerTest {
         given(builder.kind(Span.Kind.CONSUMER)).willReturn(builder);
         given(builder.start()).willReturn(independent);
 
-        Span result = handler.continueTrace(message(
-                "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01-extra"));
+        Span result = handler.continueTrace(message("00-0123456789abcdef0123456789abcdef-0123456789abcdef-01-extra"));
 
         assertThat(result).isSameAs(independent);
         verify(propagator).extract(any(), any());
@@ -142,8 +139,7 @@ class TraceContextHandlerTest {
         given(extracted.kind(Span.Kind.CONSUMER)).willReturn(extracted);
         given(extracted.start()).willReturn(continued);
 
-        Span result = handler.continueTrace(message(
-                "01-0123456789abcdef0123456789abcdef-0123456789abcdef-01-extra"));
+        Span result = handler.continueTrace(message("01-0123456789abcdef0123456789abcdef-0123456789abcdef-01-extra"));
 
         assertThat(result).isSameAs(continued);
         verify(extracted, times(1)).start();
@@ -182,8 +178,7 @@ class TraceContextHandlerTest {
         given(builder.kind(Span.Kind.CONSUMER)).willReturn(builder);
         given(builder.start()).willReturn(independent);
 
-        Span result = handler.continueTrace(message(
-                "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"));
+        Span result = handler.continueTrace(message("00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"));
 
         assertThat(result).isSameAs(independent);
         verify(tracer, never()).currentSpan();
@@ -198,8 +193,7 @@ class TraceContextHandlerTest {
         given(extracted.kind(Span.Kind.CONSUMER)).willReturn(extracted);
         given(extracted.start()).willReturn(continued);
 
-        Span result = handler.continueTrace(message(
-                "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"));
+        Span result = handler.continueTrace(message("00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"));
 
         assertThat(result).isSameAs(continued);
         verify(extracted, times(1)).start();
@@ -249,7 +243,7 @@ class TraceContextHandlerTest {
         if (traceparent != null) {
             properties.setHeader("traceparent", traceparent);
         }
-        return new Message("{\"eventId\":\"00000000-0000-0000-0000-000000000001\"}"
-                .getBytes(StandardCharsets.UTF_8), properties);
+        return new Message("{\"eventId\":\"00000000-0000-0000-0000-000000000001\"}".getBytes(StandardCharsets.UTF_8),
+                properties);
     }
 }
