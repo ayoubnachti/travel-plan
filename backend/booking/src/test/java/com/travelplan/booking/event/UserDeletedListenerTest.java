@@ -12,6 +12,8 @@ import static org.mockito.Mockito.verify;
 import com.travelplan.booking.booking.BookingRepository;
 import com.travelplan.booking.booking.TravelSeats;
 import com.travelplan.booking.booking.TravelSeatsRepository;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.propagation.Propagator;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
@@ -34,8 +36,11 @@ class UserDeletedListenerTest {
     private final ProcessedEventRepository processedEvents = mock(ProcessedEventRepository.class);
     private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
     private final BookingRepository bookings = mock(BookingRepository.class);
+    private final Tracer tracer = mock(Tracer.class);
+    private final Propagator propagator = mock(Propagator.class);
+    private final TraceContextHandler traceContext = new TraceContextHandler(tracer, propagator);
     private final UserDeletedListener listener = new UserDeletedListener(JsonMapper.builder().build(), processedEvents,
-            seats, bookings);
+            seats, bookings, traceContext);
 
     @Test
     void newEventDeletesEachBookingUnderItsSeatsLockAndGivesThePlaceBack() {
@@ -109,6 +114,20 @@ class UserDeletedListenerTest {
 
         assertThatThrownBy(() -> listener.onUserDeleted(noUser)).isInstanceOf(IllegalArgumentException.class);
         verify(processedEvents, never()).insertIfNew(any());
+    }
+
+    @Test
+    void traceparentHeaderIsExtractedForUserDeleted() {
+        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of());
+        Message message = message(body());
+        message.getMessageProperties().setHeader("traceparent",
+                "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01");
+
+        listener.onUserDeleted(message);
+
+        verify(propagator).extract(any(), any());
+        verify(bookings).findTravelIdsOfUser(USER);
     }
 
     private static String body() {

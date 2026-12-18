@@ -39,6 +39,7 @@ vault_infra_secrets:
   postgres: postgres
   neo4j: neo4j
   rabbitmq: admin
+  grafana: admin
 # Seeded ADMIN of the admin dashboard (TP-13, ADR-013): secret/user/admin with this username and a
 # generated password. Read by the user service only (its policy covers secret/user/*).
 vault_user_admin_name: admin

@@ -1,0 +1,64 @@
+# ADR-023: Observability
+
+- **Status:** Accepted
+- **Date:** 2026-12-18
+- **Deciders:** Ayoub (sign-off), Youssef
+
+## Context
+
+Travel-Plan needs to prove that one request can be followed across HTTP services and that
+asynchronous events keep their origin trace. ADR-012 described a broader Grafana stack. That
+broader scope is no longer adopted for this ticket. The confirmed TP-32 scope is minimal:
+OpenTelemetry traces, Tempo, ECS trace fields in logs, and RabbitMQ trace continuity.
+
+## Decision
+
+### Tracing
+
+Every Spring Boot service uses the Spring Boot 4.2 OpenTelemetry starter with sampling probability
+`1.0`. Services export OTLP/HTTP traces to Tempo at `http://tempo:4318/v1/traces`.
+
+Gateway, service, database and RabbitMQ observations use W3C `traceparent` propagation. The
+producer writes the current traceparent in the existing transactional Outbox row and RabbitMQ
+message header. Booking extracts that context for `travel.deleted` and `user.deleted`.
+
+### Logs
+
+Every service writes ECS-compatible JSON to stdout through Spring Boot structured logging. Active
+traces add `trace.id` and `span.id` from the Micrometer tracing context. No fake trace values are
+generated for logs outside an active trace.
+
+### Tempo
+
+Tempo runs as a monolithic service on the internal `obs` network. It receives OTLP and stores traces
+in a persistent Docker volume. Tempo has no public address.
+
+### Grafana
+
+Grafana is also internal on `obs`. Only a Tempo datasource is provisioned; no dashboards are created.
+Local access uses `127.0.0.1:3000`. Server access uses an SSH tunnel to the server's loopback port.
+The Grafana admin password is read from Vault as `secret/infra/grafana` and passed through a root-only
+Docker secret file. It is not stored in Compose defaults or source control.
+
+### Deployment
+
+The existing Ansible app role deploys Tempo and Grafana alongside the application services. Re-runs
+must be idempotent and report `changed=0` when configuration and containers are already correct.
+
+## Not adopted
+
+- Alloy.
+- Loki.
+- Prometheus `eureka_sd`.
+- Grafana dashboards.
+- Public Grafana subdomain.
+- The TP-33 trace-continuity integration test.
+- A new failover/load-balancing proof.
+
+## Consequences
+
+- Administrators can correlate HTTP and RabbitMQ spans in Tempo.
+- JSON logs remain on stdout and expose real trace IDs when traced.
+- Grafana adds one small internal service; only the Tempo datasource is provisioned.
+- An SSH tunnel is required for Grafana access.
+- The implementation can be verified without introducing the broader logs, metrics or dashboard stack.

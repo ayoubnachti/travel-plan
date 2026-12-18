@@ -43,6 +43,15 @@ while IFS= read -r line; do
   fi
 done < <(tr -d '\r' < .env.example)
 
+log "Preparing Grafana admin secret"
+mkdir -p .secrets
+grafana_password="$(sed -n 's/^GRAFANA_ADMIN_PASSWORD=//p' .env | tr -d '\r' | tail -n 1)"
+[ -n "$grafana_password" ] || die "GRAFANA_ADMIN_PASSWORD is empty in .env"
+printf '%s' "$grafana_password" > .secrets/grafana_admin_password.tmp
+chmod 0600 .secrets/grafana_admin_password.tmp
+mv .secrets/grafana_admin_password.tmp .secrets/grafana_admin_password
+unset grafana_password
+
 log "Starting dev Vault"
 dc up -d --wait vault
 

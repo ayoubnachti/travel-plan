@@ -9,6 +9,8 @@ import static org.mockito.Mockito.verify;
 
 import com.travelplan.booking.booking.BookingRepository;
 import com.travelplan.booking.booking.TravelSeatsRepository;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.propagation.Propagator;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -25,8 +27,11 @@ class TravelDeletedListenerTest {
 
     private final ProcessedEventRepository processedEvents = mock(ProcessedEventRepository.class);
     private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
+    private final Tracer tracer = mock(Tracer.class);
+    private final Propagator propagator = mock(Propagator.class);
+    private final TraceContextHandler traceContext = new TraceContextHandler(tracer, propagator);
     private final TravelDeletedListener listener = new TravelDeletedListener(JsonMapper.builder().build(),
-            processedEvents, seats, mock(BookingRepository.class));
+            processedEvents, seats, mock(BookingRepository.class), traceContext);
 
     @Test
     void newEventDeletesTheTravelsBookings() {
@@ -63,6 +68,20 @@ class TravelDeletedListenerTest {
 
         assertThatThrownBy(() -> listener.onTravelDeleted(noTravel)).isInstanceOf(IllegalArgumentException.class);
         verify(processedEvents, never()).insertIfNew(any());
+    }
+
+    @Test
+    void traceparentHeaderIsExtractedForTravelDeleted() {
+        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        Message message = message("""
+                {"eventId":"%s","travelId":"%s"}""".formatted(EVENT, TRAVEL));
+        message.getMessageProperties().setHeader("traceparent",
+                "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01");
+
+        listener.onTravelDeleted(message);
+
+        verify(propagator).extract(any(), any());
+        verify(seats).deleteNow(TRAVEL);
     }
 
     private static Message message(String body) {

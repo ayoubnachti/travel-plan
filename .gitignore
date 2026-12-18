@@ -11,6 +11,7 @@ vault-init*.json
 unseal-keys*
 *.secret
 *.secrets
+.secrets/
 
 # ---- Java / Maven ----
 target/

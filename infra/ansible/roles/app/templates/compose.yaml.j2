@@ -297,12 +297,55 @@ services:
       start_period: 20s
     networks: [obs]
 
+  grafana:
+    image: {{ app_grafana_image }}
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    secrets:
+      - grafana_admin_password
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - type: bind
+        source: {{ app_src_dir }}/grafana/provisioning
+        target: /etc/grafana/provisioning
+        read_only: true
+    restart: unless-stopped
+    user: "{{ app_grafana_uid }}:{{ app_grafana_uid }}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: {{ app_grafana_memory }}
+    depends_on:
+      tempo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    networks: [obs]
+
 # Files written by the app role (root-only folder, each file owned by its container's user).
 secrets:
   postgres_password:
     file: ./secrets/postgres_password
   neo4j_auth:
     file: ./secrets/neo4j_auth
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password
 
 # ADR-017: edge = Caddy + gateways; app = service-to-service; data = internal (services, databases,
 # RabbitMQ, Vault); obs = observability (TP-32).
@@ -325,3 +368,4 @@ volumes:
   neo4j-logs: {}
   rabbitmq-data: {}
   tempo-data: {}
+  grafana-data: {}

@@ -27,6 +27,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [019](019-frontend-and-browser-support.md) | Frontend and browser support | Accepted (frontend serving still to decide) |
 | [020](020-api-conventions.md) | API conventions | Accepted |
 | [021](021-container-images-and-compose-layout.md) | Container images and Compose layout | Accepted |
+| [023](023-observability.md) | Observability | Accepted |
 
 ## Adding or changing an ADR
 

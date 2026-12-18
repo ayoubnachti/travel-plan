@@ -63,6 +63,12 @@ for s in "${SERVICES[@]}"; do
   v_root kv put "secret/$s/db" username="${s}_svc" password="$password" >/dev/null
 done
 
+log "Writing the Grafana admin password"
+grafana_password="$(env_get GRAFANA_ADMIN_PASSWORD)"
+[ -n "$grafana_password" ] || die "GRAFANA_ADMIN_PASSWORD is empty in .env"
+v_root kv put secret/infra/grafana password="$grafana_password" >/dev/null
+unset grafana_password
+
 log "Writing fake RabbitMQ credentials"
 for s in "${RABBITMQ_SERVICES[@]}"; do
   var="$(upper "$s")_RABBITMQ_PASSWORD"
