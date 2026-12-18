@@ -1,6 +1,6 @@
 # ADR-009: CI/CD
 
-- **Status:** Accepted (agent setup still to decide, after measuring)
+- **Status:** Accepted (amended 2026-12-18 in TP-38: pipeline as built, agents decided, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -62,3 +62,24 @@ New code needs at least 80% test coverage.
 - A single `WARN` line in a scanner log fails the build. Deprecated libraries must be fixed, not ignored.
 - A failed deploy rolls back by itself.
 - Builds and SonarQube share memory with buy-01 on the same server. That is why we run at most two modules at a time.
+
+## Amendment (TP-38, 2026-12-18): what was built
+
+The pipeline is the `Jenkinsfile` at the repo root. It differs from the plan above:
+
+| Plan | Built |
+|---|---|
+| Fail on any `WARN` line in the scanner log | Fails on any `[WARNING]` line in the `mvn verify` log that is not listed in `ci/allowed-warnings.txt`. The scanner log is not checked. |
+| Frontend: lint, unit tests, SonarQube | `npm ci`, lint, format check, unit tests (Vitest), build, then SonarQube and its quality gate |
+| New code needs 80% coverage | Set in SonarQube, not in the repo. Not verified. |
+| Image tag = git tree hash of the service folder | Cut (#31). The images are built on the server and tagged with the commit (ADR-021 amendment, `docs/ops/deploy.md`). |
+| Only changed services rebuilt and redeployed | Only on PRs are checks limited to changed modules. On `main`, every module is checked, and a deploy recreates every Spring container (`docs/ops/failover.md`, "Known limits"). |
+| Playwright smoke test after deploy | Cut (#34). After a deploy, Ansible checks the public URL and the admin dashboard (`docs/ops/ansible.md`, `app` role). |
+| `last-good` tag and automatic rollback | Not built. A failed deploy fails the build. To go back, deploy another commit by hand (`docs/ops/deploy.md`, "Deploy another commit by hand"). |
+| Nightly full analysis | Not built. The job re-scans GitHub once a day (`periodicFolderTrigger` in `infra/ci/casc.yaml`), in case a webhook was missed. It only builds branches and PRs with new commits, so it is not a nightly analysis. |
+
+**Agents (decided).** The controller has 0 executors. Two agents: `agent-backend` (JDK 25, Docker CLI, Gitleaks) and `agent-frontend` (Node). Details: `docs/ops/ci-server.md`, "What runs where" and "Versions".
+
+**Still as planned:** PR title and branch check, Gitleaks, backend modules two at a time with `mvn verify` (Spotless, tests, JaCoCo), one SonarQube project per module with a PR analysis and its quality gate, SonarQube 26.5 with the branch plugin, and a deploy on `main` only after every other stage is green.
+
+**Not adopted, now also true:** no registry, no extra CVE scanner.

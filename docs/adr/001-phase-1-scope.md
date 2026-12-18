@@ -1,6 +1,6 @@
 # ADR-001: Phase 1 scope
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-18 in TP-38: Dec 11 scope cut, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -47,3 +47,22 @@ We build every item in the brief, even the ones the audit sheet does not check. 
 - Phase 2 adds services and opens routes per role. The `user` and `travel` tables and the JWT stay the same.
 - Some code is only used by the admin for now (other roles, travel owner). It is still tested.
 - Neo4j is empty in phase 1. This is a known risk against the "must use PostgreSQL and Neo4j" rule (ADR-008).
+
+## Amendment (TP-38, 2026-12-18): Dec 11 scope cut
+
+On 2026-12-11 some planned work was cut. Each cut is written in the ADR it changes:
+
+| Cut | Issue | ADR |
+|---|---|---|
+| Sandbox test payment, webhooks, transactions | #21 | ADR-022 (replaces ADR-014) |
+| Login rate limit and lockout | #14 | ADR-013 amendment |
+| OpenAPI page at `/docs` | #35 | ADR-013 amendment |
+| Image tag = tree hash | #31 | ADR-009 amendment |
+| Playwright smoke test in Chromium and Firefox | #34 | ADR-009 and ADR-019 amendments |
+| Nightly `pg_dump` | #30 | ADR-007 amendment |
+| Loki, Alloy, Prometheus, dashboards | #33 | ADR-023 (coming with #32) |
+
+Two lines above change:
+
+- **"Payment methods with a sandbox test payment"** is now payment method records only (ADR-022).
+- **"We build every item in the brief"** no longer fully holds. The brief asks to integrate payment providers such as Stripe and PayPal. We only store method records: no money moves and no provider API is called (ADR-022).

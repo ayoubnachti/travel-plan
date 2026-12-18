@@ -1,6 +1,6 @@
 # ADR-002: Service boundaries
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-18 in TP-38: gateway and `payment` as built, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -53,3 +53,11 @@ Rules:
 - Creating a booking needs `travel` to be up. A circuit breaker returns a clear error when it is not (ADR-003, ADR-020).
 - Deletes across services are not instant. They finish shortly after, when the event is handled (ADR-005).
 - New features (for example search) come as new services. These six do not change.
+
+## Amendment (TP-38, 2026-12-18): what was built
+
+- **`gateway`: no circuit breaker.** It does routing, the token and role check, retries of `GET`, and a health check of every replica (ADR-003 amendment, `docs/ops/failover.md`).
+- **`payment`: payment methods only.** No test payments, no transactions, no webhooks, no provider keys (ADR-022). The "Payments inside `booking`" point above still holds for phase 2.
+- **`booking` also calls `user`**, to check that the person added to a travel is a `TRAVELER` (`client/UserApi.java` in `booking`).
+- **When `travel` or `user` is down, `booking` answers 503** with a ProblemDetail body, not through a circuit breaker. See `DependencyUnavailableException` in `backend/booking/src/main/java/com/travelplan/booking/web/ApiExceptionHandler.java`.
+- **Direct calls use `http://travel`**, not `lb://travel`. The name is resolved through Eureka by the load balancer client, so the result is the same: one live replica per call (`client/RemoteClientsConfig.java` in `booking` and `user`).
