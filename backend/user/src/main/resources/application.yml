@@ -1,3 +1,10 @@
+logging:
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        name: ${spring.application.name}
 spring:
   application:
     name: user
@@ -87,5 +94,23 @@ management:
     rabbit:
       enabled: false
   tracing:
+    mdc:
+      trace-id-key: trace.id
+      span-id-key: span.id
+    propagation:
+      type: w3c
     sampling:
       probability: 1.0   # keep every trace (ADR-012); Boot's default is 0.1
+    export:
+      otlp:
+        enabled: true
+  opentelemetry:
+    resource-attributes:
+      service.name: ${spring.application.name}
+      service.namespace: travel-plan
+      deployment.environment: ${SPRING_PROFILES_ACTIVE:dev}
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://tempo:4318/v1/traces}
+          transport: http
