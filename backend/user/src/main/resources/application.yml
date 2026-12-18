@@ -80,6 +80,18 @@ eureka:
     lease-expiration-duration-in-seconds: 10
 
 management:
+  # TP-32: traces only. The OpenTelemetry starter also brings an OTLP metrics registry: off.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  # No traces for background work: @Scheduled runs (the outbox relay). Health checks and Eureka
+  # traffic are dropped by observability/InfrastructureTrafficPredicate.
+  observations:
+    enable:
+      "[tasks.scheduled]": false
+      # Off: security spans of dropped actuator requests would become orphan root traces.
+      "[spring.security]": false
   endpoints:
     web:
       exposure:

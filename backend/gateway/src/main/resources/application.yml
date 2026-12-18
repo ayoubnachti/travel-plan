@@ -6,6 +6,10 @@ logging:
       service:
         name: ${spring.application.name}
 spring:
+  # WebFlux: copy the trace context in every Reactor operator, so log lines inside a request carry
+  # trace.id / span.id (TP-32). Boot's default is "limited".
+  reactor:
+    context-propagation: auto
   application:
     name: gateway
   cloud:
@@ -98,6 +102,18 @@ eureka:
     lease-expiration-duration-in-seconds: 10
 
 management:
+  # TP-32: traces only. The OpenTelemetry starter also brings an OTLP metrics registry: off.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  # No traces for background work: @Scheduled runs (the outbox relay). Health checks and Eureka
+  # traffic are dropped by observability/InfrastructureTrafficPredicate.
+  observations:
+    enable:
+      "[tasks.scheduled]": false
+      # Off: security spans of dropped actuator requests would become orphan root traces.
+      "[spring.security]": false
   endpoints:
     web:
       exposure:
