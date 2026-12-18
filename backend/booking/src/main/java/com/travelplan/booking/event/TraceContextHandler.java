@@ -32,7 +32,7 @@ class TraceContextHandler {
         headers.put(TRACEPARENT, traceparent);
         try {
             Span.Builder extracted = propagator.extract(headers, Map::get);
-            if (extracted == null || extracted == Span.Builder.NOOP) {
+            if (extracted == Span.Builder.NOOP) {
                 return startIndependentConsumerSpan();
             }
             return extracted.name("rabbitmq.consume").kind(Span.Kind.CONSUMER).start();
@@ -47,7 +47,7 @@ class TraceContextHandler {
             return;
         }
 
-        try (Tracer.SpanInScope scope = tracer.withSpan(span)) {
+        try (Tracer.SpanInScope ignored = tracer.withSpan(span)) {
             operation.run();
         } finally {
             span.end();
@@ -56,9 +56,6 @@ class TraceContextHandler {
 
     private Span startIndependentConsumerSpan() {
         Span.Builder builder = tracer.spanBuilder();
-        if (builder == null) {
-            return Span.NOOP;
-        }
         return builder.setNoParent().name("rabbitmq.consume").kind(Span.Kind.CONSUMER).start();
     }
 }
