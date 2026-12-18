@@ -249,6 +249,10 @@
     </div>
   }
 
+  @if (noticeMessage()) {
+    <div class="alert alert-warning" role="alert">{{ noticeMessage() }}</div>
+  }
+
   <div class="row g-4">
     <div class="col-12 col-lg-7">
       <div class="card border-0 shadow-sm">

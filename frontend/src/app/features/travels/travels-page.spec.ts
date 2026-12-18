@@ -1,10 +1,11 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Subject } from 'rxjs';
+import type { Mock } from 'vitest';
 
 import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
-import { UserPage } from '../../core/users/user.models';
+import { User, UserPage } from '../../core/users/user.models';
 import { UsersService } from '../../core/users/users.service';
 import { TravelsPage } from './travels-page';
 
@@ -15,6 +16,14 @@ describe('TravelsPage', () => {
   let createResponse$: Subject<Travel>;
   let updateResponse$: Subject<Travel>;
   let deleteResponse$: Subject<void>;
+  let getResponse$: Subject<Travel>;
+  let travelsServiceMock: {
+    listAll: Mock<TravelsService['listAll']>;
+    get: Mock<TravelsService['get']>;
+    create: Mock<TravelsService['create']>;
+    update: Mock<TravelsService['update']>;
+    delete: Mock<TravelsService['delete']>;
+  };
 
   const travel: Travel = {
     id: 'travel-1',
@@ -38,18 +47,21 @@ describe('TravelsPage', () => {
     createResponse$ = new Subject<Travel>();
     updateResponse$ = new Subject<Travel>();
     deleteResponse$ = new Subject<void>();
+    getResponse$ = new Subject<Travel>();
+    travelsServiceMock = {
+      listAll: vi.fn<TravelsService['listAll']>(() => travelsResponse$.asObservable()),
+      get: vi.fn<TravelsService['get']>(() => getResponse$.asObservable()),
+      create: vi.fn<TravelsService['create']>(() => createResponse$.asObservable()),
+      update: vi.fn<TravelsService['update']>(() => updateResponse$.asObservable()),
+      delete: vi.fn<TravelsService['delete']>(() => deleteResponse$.asObservable()),
+    };
 
     await TestBed.configureTestingModule({
       imports: [TravelsPage],
       providers: [
         {
           provide: TravelsService,
-          useValue: {
-            listAll: () => travelsResponse$.asObservable(),
-            create: () => createResponse$.asObservable(),
-            update: () => updateResponse$.asObservable(),
-            delete: () => deleteResponse$.asObservable(),
-          },
+          useValue: travelsServiceMock,
         },
         {
           provide: UsersService,
@@ -267,20 +279,190 @@ describe('TravelsPage', () => {
     expect(page.editingTravel()).toBeNull();
   });
 
-  it('should display optimistic-locking update conflict', () => {
-    fixture.detectChanges();
-    const page = fixture.componentInstance;
-    page.openEdit(travel);
+  describe('when the travel changed or disappeared on the server', () => {
+    // Texts from TravelService, TravelNotFoundException and GatewayErrorHandler.
+    const conflictDetail =
+      'Travel was modified by another request. Please reload it and try again.';
+    const notFoundDetail = "Travel 'travel-1' was not found.";
+    const unavailableDetail = 'The service is not available right now. Try again in a few seconds.';
 
-    page.update();
-    updateResponse$.error(
-      new HttpErrorResponse({
-        status: 409,
-        error: { detail: 'This travel was changed by another request.' },
-      }),
-    );
+    const manager: User = {
+      id: 'manager-1',
+      username: 'manager',
+      email: 'manager@example.com',
+      fullName: 'Travel Manager',
+      role: 'TRAVEL_MANAGER',
+      createdAt: '2026-12-01T10:00:00Z',
+      updatedAt: '2026-12-01T10:00:00Z',
+    };
 
-    expect(page.updateErrorMessage()).toContain('another request');
+    const problem = (status: number, detail: string) =>
+      new HttpErrorResponse({ status, error: { type: 'about:blank', status, detail } });
+
+    const page = () => fixture.nativeElement as HTMLElement;
+
+    const alertTexts = () =>
+      Array.from(page().querySelectorAll('[role="alert"]')).map((alert) =>
+        alert.textContent?.trim(),
+      );
+
+    const button = (text: string, root: ParentNode = page()) => {
+      const found = Array.from(root.querySelectorAll('button')).find(
+        (candidate) => candidate.textContent?.trim() === text,
+      );
+      if (!found) {
+        throw new Error(`No button "${text}"`);
+      }
+      return found;
+    };
+
+    const editTitle = () => page().querySelector<HTMLInputElement>('#edit-title');
+
+    const renderList = () => {
+      fixture.detectChanges();
+      travelsResponse$.next([travel]);
+      fixture.detectChanges();
+      managersResponse$.next({
+        content: [manager],
+        page: 0,
+        size: 100,
+        totalElements: 1,
+        totalPages: 1,
+      });
+      fixture.detectChanges();
+    };
+
+    const editAndSave = (title: string) => {
+      button('Edit').click();
+      fixture.detectChanges();
+      const input = editTitle();
+      if (!input) {
+        throw new Error('Edit form is not open');
+      }
+      input.value = title;
+      input.dispatchEvent(new Event('input'));
+      button('Save changes').click();
+      fixture.detectChanges();
+    };
+
+    it('should show the 409 detail, reload, and send the current version on the next save', () => {
+      renderList();
+      editAndSave('My edit');
+      expect(travelsServiceMock.update).toHaveBeenCalledWith(
+        'travel-1',
+        expect.objectContaining({ title: 'My edit', version: 0 }),
+      );
+
+      updateResponse$.error(problem(409, conflictDetail));
+      fixture.detectChanges();
+
+      expect(alertTexts()).toContain(conflictDetail);
+      expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(2);
+      expect(travelsServiceMock.get).toHaveBeenCalledWith('travel-1');
+
+      const current: Travel = { ...travel, title: 'Changed elsewhere', version: 4 };
+      travelsResponse$.next([current]);
+      getResponse$.next(current);
+      fixture.detectChanges();
+
+      expect(editTitle()?.value).toBe('Changed elsewhere');
+      expect(alertTexts()).toContain(conflictDetail);
+
+      const secondUpdate$ = new Subject<Travel>();
+      travelsServiceMock.update.mockReturnValueOnce(secondUpdate$.asObservable());
+      button('Save changes').click();
+      fixture.detectChanges();
+
+      expect(travelsServiceMock.update).toHaveBeenLastCalledWith(
+        'travel-1',
+        expect.objectContaining({ title: 'Changed elsewhere', version: 4 }),
+      );
+
+      secondUpdate$.next({ ...current, version: 5 });
+      fixture.detectChanges();
+
+      expect(editTitle()).toBeNull();
+    });
+
+    it('should not reopen the form when the admin cancelled before the reload arrived', () => {
+      renderList();
+      editAndSave('My edit');
+      updateResponse$.error(problem(409, conflictDetail));
+      fixture.detectChanges();
+
+      button('Cancel').click();
+      getResponse$.next({ ...travel, version: 4 });
+      fixture.detectChanges();
+
+      expect(editTitle()).toBeNull();
+    });
+
+    it('should close the form when the travel is gone by the time it is reloaded', () => {
+      renderList();
+      editAndSave('My edit');
+      updateResponse$.error(problem(409, conflictDetail));
+      fixture.detectChanges();
+
+      getResponse$.error(problem(404, notFoundDetail));
+      fixture.detectChanges();
+
+      expect(editTitle()).toBeNull();
+      expect(alertTexts()).toContain(notFoundDetail);
+      expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(3);
+    });
+
+    it('should keep the 409 detail and add the reason when the reload fails', () => {
+      renderList();
+      editAndSave('My edit');
+      updateResponse$.error(problem(409, conflictDetail));
+      fixture.detectChanges();
+
+      getResponse$.error(problem(503, unavailableDetail));
+      fixture.detectChanges();
+
+      expect(alertTexts()).toContain(`${conflictDetail} ${unavailableDetail}`);
+      expect(editTitle()).not.toBeNull();
+    });
+
+    it('should close the form, clear the details and reload on 404 when saving', () => {
+      renderList();
+      button('Morocco Tour').click();
+      fixture.detectChanges();
+      editAndSave('My edit');
+
+      updateResponse$.error(problem(404, notFoundDetail));
+      fixture.detectChanges();
+
+      expect(editTitle()).toBeNull();
+      expect(alertTexts()).toContain(notFoundDetail);
+      expect(page().textContent).toContain('Select a travel to view details.');
+      expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(2);
+      expect(travelsServiceMock.get).not.toHaveBeenCalled();
+    });
+
+    it('should close the confirmation and reload on 404 when deleting', () => {
+      renderList();
+      button('Delete').click();
+      fixture.detectChanges();
+      const confirmation = page().querySelector('.alert-warning');
+      if (!confirmation) {
+        throw new Error('Delete confirmation is not open');
+      }
+      button('Delete', confirmation).click();
+      expect(travelsServiceMock.delete).toHaveBeenCalledWith('travel-1');
+
+      deleteResponse$.error(problem(404, notFoundDetail));
+      fixture.detectChanges();
+
+      expect(page().textContent).not.toContain('Confirm deletion');
+      expect(alertTexts()).toContain(notFoundDetail);
+      expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(2);
+
+      button('Create travel').click();
+      fixture.detectChanges();
+
+      expect(alertTexts()).not.toContain(notFoundDetail);
+    });
   });
 
   it('should delete a travel after confirmation', () => {

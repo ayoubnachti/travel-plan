@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
+import { isHttpStatus } from '../../core/http/http-status';
 import { problemMessage } from '../../core/http/problem-message';
 import { CreateTravelRequest, Travel, UpdateTravelRequest } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
@@ -33,6 +34,8 @@ export class TravelsPage {
   readonly managersLoading = signal(false);
   readonly errorMessage = signal('');
   readonly managersErrorMessage = signal('');
+  /** Shown above the list when an action closed its form, e.g. the travel no longer exists. */
+  readonly noticeMessage = signal('');
 
   readonly selectedTravel = signal<Travel | null>(null);
 
@@ -121,6 +124,7 @@ export class TravelsPage {
   }
 
   openCreate(): void {
+    this.noticeMessage.set('');
     this.createErrorMessage.set('');
     this.createForm.reset({
       title: '',
@@ -182,7 +186,12 @@ export class TravelsPage {
   }
 
   openEdit(travel: Travel): void {
+    this.noticeMessage.set('');
     this.updateErrorMessage.set('');
+    this.fillEditForm(travel);
+  }
+
+  private fillEditForm(travel: Travel): void {
     this.editForm.reset({
       title: travel.title,
       description: travel.description ?? '',
@@ -245,14 +254,63 @@ export class TravelsPage {
         this.selectedTravel.set(updated);
         this.load();
       },
+      error: (error: unknown) => this.handleUpdateError(travel.id, error),
+    });
+  }
+
+  private handleUpdateError(id: string, error: unknown): void {
+    this.updating.set(false);
+    if (isHttpStatus(error, 404)) {
+      this.handleMissingTravel(id, error);
+      return;
+    }
+
+    const message = problemMessage(error, 'Unable to update travel.');
+    this.updateErrorMessage.set(message);
+    if (isHttpStatus(error, 409)) {
+      this.reloadAfterConflict(id, message);
+    }
+  }
+
+  /** Edit conflict (stale version): reload the list and rebuild the form from the current travel. */
+  private reloadAfterConflict(id: string, conflictMessage: string): void {
+    this.load();
+    this.travelsService.get(id).subscribe({
+      next: (current) => {
+        if (this.editingTravel()?.id === id) {
+          this.fillEditForm(current);
+        }
+      },
       error: (error: unknown) => {
-        this.updateErrorMessage.set(problemMessage(error, 'Unable to update travel.'));
-        this.updating.set(false);
+        if (isHttpStatus(error, 404)) {
+          this.handleMissingTravel(id, error);
+          return;
+        }
+        const reloadMessage = problemMessage(error, 'Unable to reload the travel.');
+        this.updateErrorMessage.set(`${conflictMessage} ${reloadMessage}`);
       },
     });
   }
 
+  /** The travel was deleted elsewhere: close what was open for it and show the server's message. */
+  private handleMissingTravel(id: string, error: unknown): void {
+    this.noticeMessage.set(problemMessage(error, 'This travel no longer exists.'));
+    if (this.editingTravel()?.id === id) {
+      this.editingTravel.set(null);
+      this.updateErrorMessage.set('');
+    }
+    if (this.deletingTravel()?.id === id) {
+      this.deletingTravel.set(null);
+      this.deleteErrorMessage.set('');
+    }
+    if (this.selectedTravel()?.id === id) {
+      this.selectedTravel.set(null);
+    }
+    this.load();
+  }
+
   openDelete(travel: Travel): void {
+    this.noticeMessage.set('');
     this.deleteErrorMessage.set('');
     this.deletingTravel.set(travel);
   }
@@ -282,8 +340,12 @@ export class TravelsPage {
         this.load();
       },
       error: (error: unknown) => {
-        this.deleteErrorMessage.set(problemMessage(error, 'Unable to delete travel.'));
         this.deleting.set(false);
+        if (isHttpStatus(error, 404)) {
+          this.handleMissingTravel(travel.id, error);
+          return;
+        }
+        this.deleteErrorMessage.set(problemMessage(error, 'Unable to delete travel.'));
       },
     });
   }
