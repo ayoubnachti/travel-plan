@@ -63,12 +63,12 @@ Frontend setup and commands: [Frontend README](frontend/README.md).
 ./scripts/dev-up.sh
 ```
 The script checks the prerequisites, creates `.env` from `.env.example` if it is missing,
-starts and seeds the dev Vault, starts PostgreSQL, Neo4j and RabbitMQ and provisions them
+writes the Grafana admin password to `.secrets/` (git-ignored), starts and seeds the dev Vault, starts PostgreSQL, Neo4j and RabbitMQ and provisions them
 (one database and one user per service, Neo4j constraints, RabbitMQ vhost and users),
 then builds and starts the stack. It is safe to re-run.
 The first run on a clean machine takes longer (image pulls, Maven downloads; not measured).
-With images already built, one run took 2 min 13 s (measured 2026-12-06,
-[docs/ops/data-stores.md](docs/ops/data-stores.md)).
+With images already built, one run took 2 min 13 s (measured 2026-12-06, before Tempo and
+Grafana were added; [docs/ops/data-stores.md](docs/ops/data-stores.md)).
 
 | What | URL |
 |---|---|

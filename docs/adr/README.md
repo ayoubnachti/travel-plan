@@ -25,7 +25,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [017](017-hardening-and-patching.md) | Hardening and patching | Accepted (amended in TP-27, TP-23, TP-38) |
 | [018](018-git-workflow.md) | Git workflow | Accepted (amended in TP-38: admin can bypass in a PR) |
 | [019](019-frontend-and-browser-support.md) | Frontend and browser support | Accepted (amended in TP-25, TP-38: no browser tests, no API docs page) |
-| [020](020-api-conventions.md) | API conventions | Accepted |
+| [020](020-api-conventions.md) | API conventions | Accepted (amended in TP-38: no OpenAPI docs) |
 | [021](021-container-images-and-compose-layout.md) | Container images and Compose layout | Accepted (amended in TP-25) |
 | [022](022-payments.md) | Payments | Accepted (replaces ADR-014) |
 | [023](023-observability.md) | Observability | Accepted |
