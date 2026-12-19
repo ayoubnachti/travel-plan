@@ -1,6 +1,7 @@
 # Server baseline (OCI instance)
 
 Measured 2026-12-02 (TP-3), before Travel-Plan was deployed. Raw output: `free -h`, `df -h /`, `nproc`, `docker stats --no-stream`.
+Measured again on 2026-12-19, with Travel-Plan running: see the last section.
 
 ## Explain it in the audit
 
@@ -11,6 +12,10 @@ Measured 2026-12-02 (TP-3), before Travel-Plan was deployed. Raw output: `free -
    freed about 2.5 GiB, and buy-01's CI is frozen as a result.
 4. **CPU is the tighter limit** during builds: CI builds at most 2 modules in parallel (TP-7).
 5. **If memory runs short,** the next lever is stopping the buy-01 application. Not decided yet.
+6. **Measured again on 2026-12-19,** with everything running: about 11.9 GiB used by containers
+   (Travel-Plan 5.4 GiB, CI 3.9 GiB, buy-01 2.6 GiB). Grafana was at 93% of its 512M at idle, so its
+   limit is now 768M. The Spring services sit at 68–95% of their 384M at idle (`user` is the
+   highest): a JVM sizing fact, not changed in TP-38.
 
 ## Host
 
@@ -55,6 +60,49 @@ About 2.5 GiB freed for Travel-Plan.
 
 ## Notes for capacity planning
 
-- Travel-Plan runs everything ×2 (ADR-003). buy-01's Spring services use 450–620 MiB each, so 12+ JVMs plus PostgreSQL, Neo4j, RabbitMQ, Vault and the observability stack need several GiB; this is an estimate, measured for real when the stack first runs (TP-5/TP-25) and when deciding on-demand agents (CI8, Dec 4).
+- Travel-Plan runs everything ×2 (ADR-003). buy-01's Spring services use 450–620 MiB each, so 12+ JVMs plus PostgreSQL, Neo4j, RabbitMQ, Vault and the observability stack need several GiB; this is an estimate, measured for real when the stack first runs (TP-5/TP-25) and when deciding on-demand agents (CI8, Dec 4). Measured: Travel-Plan uses 5.4 GiB (2026-12-19, last section).
 - 4 vCPU is the tighter limit during builds: hence at most 2 parallel module builds in CI (TP-7).
 - If memory runs short, the next lever is stopping the buy-01 application (decision for later, not taken here).
+
+## Measured 2026-12-19 (Travel-Plan running, after TP-32)
+
+`docker stats --no-stream`, about 11:40, Grafana and Tempo up 22 minutes, before the Grafana limit
+change. Used / limit as Docker reports them.
+
+### Travel-Plan
+
+| Container | Used | Limit | % of limit |
+|---|---|---|---|
+| `travel-plan-user-1`, `-user-2` | 363.3, 365.0 MiB | 384M each | 95%, 95% |
+| `travel-plan-travel-1`, `-travel-2` | 340.4, 342.2 MiB | 384M each | 89%, 89% |
+| `travel-plan-booking-1`, `-booking-2` | 326.0, 326.3 MiB | 384M each | 85%, 85% |
+| `travel-plan-payment-1`, `-payment-2` | 310.4, 304.2 MiB | 384M each | 81%, 79% |
+| `travel-plan-discovery-1`, `-discovery-2` | 265.2, 266.3 MiB | 384M each | 69%, 69% |
+| `travel-plan-gateway-1`, `-gateway-2` | 263.6, 259.7 MiB | 384M each | 69%, 68% |
+| `travel-plan-grafana-1` | 477.0 MiB | 512M | **93%** |
+| `travel-plan-tempo-1` | 205.9 MiB | 512M | 40% |
+| `travel-plan-neo4j-1` | 653.3 MiB | 1G | 64% |
+| `travel-plan-postgres-1` | 206.4 MiB | 512M | 40% |
+| `travel-plan-rabbitmq-1` | 160.7 MiB | 512M | 31% |
+| `travel-plan-vault` | 44.9 MiB | 256M | 18% |
+| `travel-plan-web-1` | 14.4 MiB | 64M | 22% |
+| **Total (19 containers)** | **5.4 GiB** | **7.8 GiB** | |
+
+### All groups
+
+| Group | Containers | Used |
+|---|---|---|
+| Travel-Plan | the 19 above | 5.4 GiB |
+| CI (Jenkins, SonarQube) | `jenkins-sonarqube-1` 2.34 GiB / 4 GiB, `jenkins-jenkins-1` 953.6 MiB / 1.5 GiB, `jenkins-agent-frontend-1` 300.4 MiB / 2 GiB, `jenkins-agent-backend-1` 223.9 MiB / 3 GiB, `jenkins-sonar-db-1` 124.4 MiB / 512 MiB | 3.9 GiB (limits 11 GiB) |
+| buy-01 | `cart-service` 413.5, `api-gateway` 394.8, `product-service` 384.9, `order-service` 384.3, `media-service` 376.1, `discovery-server` 311.1, `user-service` 264.0, `mongodb` 102.2, `frontend` 6.8 MiB | 2.6 GiB |
+| Edge | `caddy` 21.6 MiB | 21.6 MiB |
+| **All containers** | 34 | **11.9 GiB** of 23 GiB |
+
+The buy-01 containers and Caddy have no memory limit: Docker reports 23.41 GiB, the whole host.
+
+Notes:
+
+- **Grafana was at 93% of 512M at idle** (no restart, not OOM-killed). Its limit was raised to 768M
+  (`app_grafana_memory`, [deploy.md](deploy.md), "Memory limits").
+- **The Spring services sit at 68–95% of their 384M at idle**; `user` is the highest at 95%. This is
+  a JVM sizing fact to record, not changed in TP-38.

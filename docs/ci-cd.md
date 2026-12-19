@@ -39,6 +39,11 @@ model and how to change them: [ops/ci-server.md](ops/ci-server.md).
    `Deploy` stage runs `scripts/ci-deploy.sh`, which runs `deploy.yml` over SSH with the deploy
    key. Ansible builds the images on the server, starts them, and checks the public URL and the
    dashboard ([ops/deploy.md](ops/deploy.md)). There is no automatic rollback.
+   Jenkins holds no Vault token, so it never creates a secret: when a login or password file is
+   missing on the server, the stage stops before changing anything, and a root-token run from the
+   laptop must create it. Real example, 2026-12-19: the first deploy after #95 (Tempo and Grafana)
+   stopped at `Missing on the server: ['grafana_admin_password']`. The root-token run
+   `site.yml --tags vault,app` created it, and its second run gave `ok=51 changed=0 failed=0`.
 8. **Who can change the pipeline?** Only through a reviewed PR. The `Jenkinsfile` takes effect
    when it is merged. The Jenkins configuration (`infra/ci/casc.yaml`) takes effect when Ayoub
    runs the `ci` role. Nobody changes settings in the Jenkins UI. Youssef can run builds and read
@@ -58,7 +63,7 @@ timeout, timestamps.
 | Backend Build and Test | `agent-backend`, JDK 25 | a backend module changed | `./mvnw clean verify` per module, two modules at a time | a test fails, Spotless fails, or an unlisted `[WARNING]` line |
 | SonarQube Analysis and Quality Gate | `agent-backend` | a backend module changed | one analysis per module (`travel-plan-<module>`), PR analysis on PRs, JaCoCo coverage; then the gate | the gate is not `OK` |
 | Frontend CI | `agent-frontend`, Node | `frontend/` changed | `npm ci`, `ng lint`, `prettier --check`, Vitest with coverage, `ng build`, then SonarQube (`travel-plan-web`) and its gate | any step fails, or the gate is not `OK` |
-| Deploy | `agent-backend` | `main` only | `scripts/ci-deploy.sh` → `deploy.yml` (`-e app_provision=false`) | Ansible fails, or the public URL or the dashboard does not answer |
+| Deploy | `agent-backend` | `main` only | `scripts/ci-deploy.sh` → `deploy.yml` (`-e app_provision=false`) | Ansible fails, a login or password file is missing on the server, or the public URL or the dashboard does not answer |
 
 After every build: JUnit results are published, and the JaCoCo reports are kept as build
 artifacts.

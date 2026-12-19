@@ -89,7 +89,7 @@ On a first deploy the dry run says *"Compose can't be checked now"*: the checkou
 files don't exist yet, so there is nothing to compare. Use `site.yml` (not `deploy.yml`) the first time:
 the vault role must create `secret/infra/*` before the app role reads them.
 
-## First deploy after the TP-32 merge (Tempo and Grafana, once)
+## First deploy after the TP-32 merge (Tempo and Grafana, done 2026-12-19)
 
 Jenkins can't create the Grafana admin password: the vault role must create `secret/infra/grafana`,
 then the app role writes `secrets/grafana_admin_password` from it, and both need the root token. Run
@@ -107,6 +107,10 @@ If Jenkins' Deploy stage gets there first, it stops at *"Missing on the server: 
 before changing anything: run the commands above, then re-run the Jenkins build. Don't run them while a
 `main` build is deploying (Known limits). Afterwards, check the two traces as in
 [observability.md](../observability.md) (Tempo query over SSH, Grafana through the tunnel).
+
+Done on 2026-12-19: the Jenkins deploy of the #95 merge got there first and stopped at
+`Missing on the server: ['grafana_admin_password']`, before changing anything. The commands above
+created the secret and the password file; the second run gave `ok=51 changed=0 failed=0`.
 
 ## Deploy another commit by hand
 
