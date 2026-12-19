@@ -12,6 +12,7 @@ Infrastructure and admin dashboard for a Travel Management System: Spring Boot m
 | `compose.yaml` / `compose.dev.yaml` | Base stack (no published ports) / local development overrides (loopback ports) |
 | `neo4j/` | Neo4j constraints and indexes (`constraints.cypher`) |
 | `rabbitmq/` | RabbitMQ config overrides |
+| `tempo/`, `grafana/` | Tempo config (traces, 7 days) and Grafana provisioning (Tempo datasource only) |
 | `vault/` | Vault policies, one per service |
 | `frontend/` | Angular admin dashboard |
 | `infra/` | Ansible roles and playbooks |
@@ -48,10 +49,14 @@ With images already built, it takes about 2–3 minutes.
 | PostgreSQL | `127.0.0.1:5432`, `<service>_db` / `<service>_svc` |
 | Neo4j Browser | http://127.0.0.1:7474, connect to `bolt://127.0.0.1:7687` |
 | RabbitMQ UI | http://127.0.0.1:15672, user `admin` |
+| Grafana (traces) | http://127.0.0.1:3000, user `admin` |
 
 All ports listen on loopback only. Passwords: `.env` (admin users) and the dev Vault
 (service users). Details: [docs/ops/data-stores.md](docs/ops/data-stores.md).
 Schemas: [docs/schema.md](docs/schema.md).
+Traces: every service sends its spans to Tempo, which has no port (query it from a container on the
+`obs` network), and Grafana shows them. How to follow one request across the services and RabbitMQ:
+[docs/observability.md](docs/observability.md).
 
 ### Smoke test
 Wait about 60–90 s after the services report healthy (Eureka refresh cycles), then log in as the

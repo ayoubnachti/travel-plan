@@ -1,6 +1,6 @@
 # ADR-012: Observability
 
-- **Status:** Accepted
+- **Status:** Replaced by ADR-023
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
