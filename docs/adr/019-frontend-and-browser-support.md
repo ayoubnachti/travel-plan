@@ -1,6 +1,6 @@
 # ADR-019: Frontend and browser support
 
-- **Status:** Accepted (completed 2026-12-10 in TP-25: how the frontend is served)
+- **Status:** Accepted (completed 2026-12-10 in TP-25: how the frontend is served; amended 2026-12-18 in TP-38: browser tests and API docs cut, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -40,3 +40,11 @@ The audit tests the admin CRUD through the dashboard. The API must also be easy 
 - The dashboard is tested in both browsers on every deploy.
 - The Angular, ng-bootstrap and Bootstrap versions must stay compatible. We update them together.
 - The OpenAPI page gives the auditor a live list of every endpoint.
+
+## Amendment (TP-38, 2026-12-18): Dec 11 scope cut
+
+- **No browser tests.** The Playwright smoke test in Chromium and Firefox (#34) was cut. Nothing in the repo records a test in Firefox or Chrome. Not verified. The consequence "tested in both browsers on every deploy" no longer holds.
+- **Responsive:** Bootstrap's grid and breakpoints, as above. No automated check of small screens.
+- **No API docs page.** The springdoc OpenAPI page at `/docs` (#35) was cut. The consequence "the OpenAPI page gives the auditor a live list of every endpoint" no longer holds. Endpoints are listed by hand in `docs/auth.md`, `docs/users-api.md`, `docs/booking-api.md` and `docs/payment-api.md`. The travel CRUD routes have no such page yet.
+- **Unit tests:** Vitest, as planned. CI runs lint, format check, unit tests and build on every PR that touches `frontend/` (ADR-009 amendment).
+- **Library table:** `docs/libraries.md` (TP-38).

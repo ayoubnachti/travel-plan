@@ -1,6 +1,6 @@
 # ADR-020: API conventions
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-19 in TP-38: no OpenAPI docs, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -52,3 +52,11 @@ Every service has one shared error handler, so no controller builds error bodies
 - One path to search for in logs, traces and docs.
 - The frontend reads every error the same way and can show a clear message.
 - Spring Security's default 401 and 403 responses must be replaced so they also return ProblemDetail.
+
+## Amendment (TP-38, 2026-12-19): no OpenAPI docs
+
+The example above names "the OpenAPI docs". They don't exist: the OpenAPI page (#35) was cut on
+2026-12-11, and no service has springdoc (ADR-019 and ADR-006 amendments). The rule is unchanged:
+the path is the same in the browser, the gateway, the service and the logs. The API pages are in
+`docs/` ([users-api.md](../users-api.md), [booking-api.md](../booking-api.md),
+[payment-api.md](../payment-api.md)).

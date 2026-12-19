@@ -1,6 +1,6 @@
 # ADR-006: Versions
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-18 in TP-38: unused pins after the Dec 11 cut, see the end; amended 2026-12-19 in TP-38: Tempo and Grafana after #32)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -71,3 +71,30 @@ All image tags in this ADR verified with `docker manifest inspect` on 2026-12-03
 - The Boot/Cloud fallback is a two-line pom change on the TP-5 skeleton.
 - TP-9 changes scope: Sonar stays on 26.5 with the compromised emSign roots removed via a derived image.
 - TP-8 includes the Jenkins 2.580.3 + plugin security upgrade, before TP-7 runs on the server.
+
+## Amendment (TP-38, 2026-12-18): pins after the Dec 11 cut
+
+The tables above are kept as checked on 2026-12-02. These rows changed:
+
+| Row | Now |
+|---|---|
+| springdoc-openapi `3.2.1` | Not used. The OpenAPI page (#35) was cut, and no `backend/*/pom.xml` has springdoc. |
+| Loki, Alloy, Prometheus | Not used. Cut with #33. |
+| Jenkins | The server runs `2.580.3` (`docs/ops/ci-server.md`, "Versions" and "TP-29 cutover", checked 2026-12-17). |
+
+Pinned elsewhere, not listed above:
+
+| Component | Pin | Where |
+|---|---|---|
+| k6 | `grafana/k6:2.4.0` | `scripts/failover-test.sh` (TP-28) |
+
+## Amendment (TP-38, 2026-12-19): Tempo and Grafana after #32
+
+#32 (merged in #95) kept the Tempo and Grafana pins above. Decision: [ADR-023](023-observability.md),
+which replaces ADR-012: every "ADR-012" in the tables above now means ADR-023.
+
+| Row | Now |
+|---|---|
+| Tempo `grafana/tempo:3.1.1` | Used. Traces only, 7 days. Pinned in `compose.yaml` and `app_tempo_image` (`infra/ansible/roles/app/defaults/main.yml`). |
+| Grafana `grafana/grafana:13.3.2` | Used, with a Tempo datasource only (no dashboards). Internal: on `obs` only, no published port, reached by an SSH tunnel ([docs/observability.md](../observability.md)). There is no `grafana.ayoubnachti.dev`. Pinned in `compose.yaml` and `app_grafana_image`. |
+| Loki, Alloy, Prometheus | Cut (#33, ADR-023 "Not adopted"). No file in the repo pins them. |

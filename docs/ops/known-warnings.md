@@ -3,6 +3,23 @@
 Log lines that appear today, why they appear, and why we leave them. Re-check on every
 Spring Boot / Spring Cloud upgrade.
 
+## Explain it in the audit
+
+1. **What this page is:** every warning that shows today in logs or builds, its cause, and why it
+   stays. It is checked again on every Spring Boot or Spring Cloud upgrade.
+2. **Each row has a reason and an end.** The cause is upstream or harmless, and the row says when to
+   remove it (an upstream fix, a version, a ticket).
+3. **CI fails on any new Maven warning.** Only full lines listed in `ci/allowed-warnings.txt` pass.
+   An empty line in that file would match everything, so it must not have one.
+4. **Silencing is narrow.** The Ansible filter hides one message only. The Lombok flag applies to the
+   `user` module's build, not to the running service.
+5. **Upstream bugs are tracked.** Example: the Eureka dashboard bug is fixed in 5.1.1, and Dependabot
+   will pick it up.
+6. **Dev-only warnings stay in dev.** Vault's dev-mode warning never shows on the server, which runs
+   Vault in server mode.
+
+## Warnings
+
 | Where | Message | Cause | Decision |
 |---|---|---|---|
 | discovery (dashboard) | Navbar and styling missing; browser console `Unexpected token '?'` in `wro.js` | `wro.js` ships as a 2-byte placeholder in spring-cloud-netflix-eureka-server 5.1.0 | Upstream bug [spring-cloud-netflix#4637](https://github.com/spring-cloud/spring-cloud-netflix/issues/4637), fixed for 5.1.1 / Spring Cloud 2026.0.1. Dashboard is internal-only. Picked up by Dependabot. |

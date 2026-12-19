@@ -1,6 +1,6 @@
 # ADR-014: Payments
 
-- **Status:** Accepted (Stripe account sign-up still to check)
+- **Status:** Replaced by ADR-022 (2026-12-18). Not built as written: the scope was cut on 2026-12-11 (issue #21), and no Stripe account is possible from Morocco (issue #42).
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 

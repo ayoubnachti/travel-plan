@@ -4,6 +4,14 @@ Caddy is the only container that publishes ports (80 and 443, ADR-017). It gets 
 certificate for `travel.ayoubnachti.dev`, redirects HTTP to HTTPS, adds HSTS and sends requests to
 the gateway replicas. Decisions: ADR-016 (TLS), ADR-003 (two gateways), ADR-011 (Ansible).
 
+## Explain it in the audit
+
+1. Caddy is the only way in: ports 80 and 443, everything else stays on internal Docker networks.
+2. Our site file is written by Ansible, so it is reviewed in a PR and the same on every run (`changed=0`).
+3. The certificate comes from Let's Encrypt only: the issuer is pinned in the file, and `openssl` shows `O=Let's Encrypt`.
+4. HTTP is redirected to HTTPS, and HSTS tells browsers to never use HTTP for this site again.
+5. Caddy sends `/api/*` to two gateways in turn and skips one that fails, so one gateway can die without errors. Every other path goes to the admin dashboard container.
+
 ## Who owns what
 
 Caddy on the server is **shared host infrastructure**: the same container also serves buy-01, Jenkins
@@ -125,11 +133,3 @@ ok=7  changed=0 unreachable=0 failed=0 skipped=4   # no edge-network warning
 - Caddy runs 2.11.4 until the recreate in host setup step 3.
 - One Caddy: if it stops, every site on the server is down (ADR-003).
 - No content security policy header yet (the SPA's needs are not known until the screens exist).
-
-## Explain it in the audit
-
-1. Caddy is the only way in: ports 80 and 443, everything else stays on internal Docker networks.
-2. Our site file is written by Ansible, so it is reviewed in a PR and the same on every run (`changed=0`).
-3. The certificate comes from Let's Encrypt only: the issuer is pinned in the file, and `openssl` shows `O=Let's Encrypt`.
-4. HTTP is redirected to HTTPS, and HSTS tells browsers to never use HTTP for this site again.
-5. Caddy sends `/api/*` to two gateways in turn and skips one that fails, so one gateway can die without errors. Every other path goes to the admin dashboard container.

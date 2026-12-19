@@ -23,6 +23,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 | Images | `travel-plan/<service>:<commit, 12 chars>` (6 Spring services + `web`), built with `docker compose build`, only when missing |
 | Compose file | `/opt/travel-plan/app/compose.yaml`, from `roles/app/templates/compose.yaml.j2`. Project `travel-plan` |
 | Containers | `travel-plan-discovery-1`, `travel-plan-discovery-2` (two Eureka peers, TP-28), `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment}-1/2`, `travel-plan-{postgres,neo4j,rabbitmq}-1`, `travel-plan-web-1`, `travel-plan-{tempo,grafana}-1` (TP-32, on `obs` only, no published port) |
+| Memory limits | Spring services 384M each (`app_spring_memory`), data stores: [data-stores.md](data-stores.md#memory-measured-in-dev-2026-12-06-idle). Tempo 512M (`app_tempo_memory`). Grafana 768M (`app_grafana_memory`): raised from 512M on 2026-12-19, because it used 477 MiB of 512 MiB (93%) at idle, 22 min after start (no restart, not OOM-killed). Measurements: [server-baseline.md](server-baseline.md) |
 | Networks | `travel-plan-edge` (Caddy + gateways + web, made by the caddy role), `travel-plan_app` (fixed subnet `10.250.25.0/24`), `travel-plan-data` (internal, made by the vault role), `travel-plan_obs` |
 | Vault logins | `/opt/travel-plan/app/vault/<service>.env` (root only, `0600`): role_id + secret_id of that service only |
 | Data store passwords | `/opt/travel-plan/app/secrets/{postgres_password,neo4j_auth,grafana_admin_password}` (`0400`, owned by the container user; Grafana uid 472), from Vault `secret/infra/*` |
@@ -88,7 +89,7 @@ On a first deploy the dry run says *"Compose can't be checked now"*: the checkou
 files don't exist yet, so there is nothing to compare. Use `site.yml` (not `deploy.yml`) the first time:
 the vault role must create `secret/infra/*` before the app role reads them.
 
-## First deploy after the TP-32 merge (Tempo and Grafana, once)
+## First deploy after the TP-32 merge (Tempo and Grafana, done 2026-12-19)
 
 Jenkins can't create the Grafana admin password: the vault role must create `secret/infra/grafana`,
 then the app role writes `secrets/grafana_admin_password` from it, and both need the root token. Run
@@ -106,6 +107,13 @@ If Jenkins' Deploy stage gets there first, it stops at *"Missing on the server: 
 before changing anything: run the commands above, then re-run the Jenkins build. Don't run them while a
 `main` build is deploying (Known limits). Afterwards, check the two traces as in
 [observability.md](../observability.md) (Tempo query over SSH, Grafana through the tunnel).
+
+Done on 2026-12-19: the Jenkins deploy of the #95 merge got there first and stopped at
+`Missing on the server: ['grafana_admin_password']`, before changing anything. The commands above
+created the secret and the password file; the second run gave `ok=51 changed=0 failed=0`.
+Trace check on the server, same day: both traces checked, proof A (gateway → `user`) and proof B
+(a travel delete through RabbitMQ to booking), see
+[observability.md](../observability.md#server-proof-2026-12-19).
 
 ## Deploy another commit by hand
 

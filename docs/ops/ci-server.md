@@ -4,6 +4,31 @@ This page explains the CI server that builds Travel-Plan: what runs where, who c
 It was set up in TP-8 (2026-12-04). TP-54 (2026-12-07) added Gitleaks and the SonarQube quality-gate webhook.
 TP-29 (2026-12-17) moved its whole configuration into this repo (`infra/ci/`), applied by the Ansible `ci` role (ADR-010), and dropped buy-01 from it.
 
+## Explain it in the audit
+
+1. **What runs:** a Jenkins controller with 0 executors, two build agents (`agent-backend`: JDK 25,
+   Docker CLI, Gitleaks; `agent-frontend`: Node 26.15.0), SonarQube 26.5 Community with the branch
+   plugin, and its PostgreSQL. Same OCI host as the app, Compose project `jenkins`.
+2. **Configuration as code:** everything is in `infra/ci/` (`casc.yaml`, `plugins.txt`, Dockerfiles,
+   Compose files), applied by the Ansible `ci` role (TP-29, ADR-010). The `travel-plan` job is Job DSL
+   in `casc.yaml`. A change made in the UI is put back on the next start.
+3. **Who can do what:** anonymous users get nothing (403). Youssef can read, build and cancel the
+   `travel-plan` job only: no Configure, Credentials, Script Console or Replay. The CI Sonar user can
+   only browse and analyse the 7 private `travel-plan-*` projects.
+4. **Secrets:** in `/opt/travel-plan/ci/.env` (root, `0600`), never in git. Ansible checks that every
+   key is set but never writes the file. They are not in Vault yet (follow-up).
+5. **GitHub and Sonar webhooks are signed.** A GitHub App installed on this repo only, with the
+   smallest permissions that work. The quality-gate webhook from SonarQube has a secret too, because
+   its URL is public through Caddy.
+6. **Known vulnerabilities:** security-critical plugins are pinned to fixed versions (advisories checked
+   up to 2026-12-09). The SonarQube image has the compromised emSign ECC Root CA - G3 removed from
+   its truststore, and the build checks it (TP-9).
+7. **Backup:** `jenkins_home`, the Sonar database and `.env`, taken by hand before a risky change
+   (done for the TP-29 cutover, proof below). The config is in git. There is no scheduled backup
+   (no cron or timer in `infra/`).
+8. **Biggest accepted risk:** `agent-backend` mounts `docker.sock`, which is root on the host. Builds
+   need Docker. Only PRs from users with write access run their Jenkinsfile (Risks below).
+
 ## What runs where
 
 | Item | Value |

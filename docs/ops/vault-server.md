@@ -4,6 +4,14 @@ Vault holds every production secret: database and RabbitMQ passwords, the JWT si
 the payment keys. Decision: ADR-016 (amended in TP-24). The Ansible `vault` role sets it up
 (`infra/ansible/roles/vault`). Local development uses a separate dev-mode Vault: `docs/ops/dev-vault.md`.
 
+## Explain it in the audit
+
+1. **Sealed vs unsealed:** Vault encrypts all its data. After a start it is sealed: it has the data but not the key to read it. Unsealing rebuilds that key in memory.
+2. **Shamir shares:** the key is split into 3 parts; any 2 rebuild it. One leaked part is useless alone, and losing one part is not fatal.
+3. **AppRole:** each service logs in with its own role_id + secret_id and gets a short token (1 h, max 24 h), like a username and password made for machines.
+4. **Policies:** each token can only read `secret/<its service>/*`. The role checks it: `user` reads its own secret and gets "permission denied" on `travel`'s.
+5. **Why no dev mode:** dev mode keeps everything in memory, starts unsealed with a known root token and no TLS. Fine on a laptop with fake values, never for real secrets.
+
 ## What runs
 
 | What | Value |
@@ -126,11 +134,3 @@ own `secret/<service>/db`, and gets "permission denied" on the next service's pa
 - No Vault audit log and no backup of the Vault volume yet.
 - The TLS key file belongs to uid 100 on the host too (the container's vault user).
 - Memory locking is off and the server has swap (see Exceptions).
-
-## Explain it in the audit
-
-1. **Sealed vs unsealed:** Vault encrypts all its data. After a start it is sealed: it has the data but not the key to read it. Unsealing rebuilds that key in memory.
-2. **Shamir shares:** the key is split into 3 parts; any 2 rebuild it. One leaked part is useless alone, and losing one part is not fatal.
-3. **AppRole:** each service logs in with its own role_id + secret_id and gets a short token (1 h, max 24 h), like a username and password made for machines.
-4. **Policies:** each token can only read `secret/<its service>/*`. The role checks it: `user` reads its own secret and gets "permission denied" on `travel`'s.
-5. **Why no dev mode:** dev mode keeps everything in memory, starts unsealed with a known root token and no TLS. Fine on a laptop with fake values, never for real secrets.

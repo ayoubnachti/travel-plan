@@ -3,6 +3,38 @@
 Travel-Plan uses two databases: PostgreSQL for the services' data and Neo4j for
 phase 2 recommendations. How they run and how to connect: [ops/data-stores.md](ops/data-stores.md).
 
+## Explain it in the audit
+
+1. **Why one database per service, not one shared database?** Each service owns its data, so it
+   deploys and migrates on its own (ADR-002). All four databases share one PostgreSQL server to
+   save memory. Each one has its own user, and `CONNECT` is removed from `PUBLIC`, so a service
+   can't open another service's database (ADR-007).
+2. **How do deletes cascade?** Inside one database, with foreign keys `ON DELETE CASCADE`: a
+   travel's destinations, activities, accommodations and transports; a user's refresh tokens; a
+   travel's bookings in `booking_db`. Across services, with events: `user.deleted` and
+   `travel.deleted` are written to an outbox table in the same transaction as the delete, and
+   `booking` deletes the matching bookings (ADR-005).
+3. **Why do `bookings.user_id` and `travels.manager_id` have no foreign key?** The user and the
+   travel live in other databases. A foreign key can't cross databases. Events keep them in step
+   instead (answer 2).
+4. **What stops two admins from breaking the data at the same time?** `travels.version`
+   (optimistic locking): an edit built on an old copy gets 409. Adding a traveler locks the
+   travel's `travel_seats` row (`SELECT … FOR UPDATE`), so two requests can't take the last
+   place. `UNIQUE (travel_id, user_id)`: the same traveler can't be added twice.
+5. **Why can't a payment method in use be deleted?** Anything that points to it uses
+   `ON DELETE RESTRICT`, so payment history can't disappear with its method. The API answers 409
+   (ADR-022). In phase 1 the only such table is `payment_method_references`.
+6. **Who changes the schema?** Flyway, with versioned SQL files in each service's
+   `src/main/resources/db/migration`. Hibernate only checks the schema (`ddl-auto=validate`).
+7. **Why Neo4j, and why is it empty?** Phase 2 recommends travels from past bookings and ratings,
+   using 3 travel fields: destination, activity, accommodation. Each is a shared node, so a graph
+   query finds travels that share them. No phase 1 feature needs it, so Neo4j has its constraints
+   and indexes but no data (ADR-008). This is a known risk ("Known risks" below).
+8. **How do you show it?** PostgreSQL: `\d` in `psql`, run inside the PostgreSQL container
+   (`docker exec`). Neo4j: `SHOW CONSTRAINTS; SHOW INDEXES;` in the Neo4j Browser, on
+   `127.0.0.1:7474` in dev, through an SSH tunnel on the server
+   ([ops/data-stores.md](ops/data-stores.md), "Admin UIs on the server").
+
 ## PostgreSQL
 
 One server, one database and one user per service (ADR-007).
@@ -306,3 +338,16 @@ LIMIT 10;
 
 `travel_start_date` serves the date filter. The uniqueness constraints make the
 `{id: $userId}` lookup and the event updates (`MERGE` by id or key) fast and free of duplicates.
+
+### Known risks
+
+- **Neo4j holds no data in phase 1.** The brief says we must use PostgreSQL and Neo4j. An auditor
+  may say Neo4j is "set up but not used". Our answer is the model above, the constraints that run
+  on every deploy (`infra/ansible/roles/app/tasks/provision.yml`), and the phase 2 plan
+  (ADR-008, ADR-001).
+- **It uses memory for no phase 1 feature.** Measured in dev, idle: 610–660 MiB with a 1 GiB
+  limit ([ops/data-stores.md](ops/data-stores.md), "Memory").
+- **Community edition limits.** One instance, no cluster. No roles: anyone who logs in can do
+  everything, so Neo4j is protected by the internal `data` network and one password from Vault.
+  Only uniqueness constraints: "required property" checks must be done by the phase 2 service.
+- **The model is not tested with data.** The example query above has not been run in phase 1.

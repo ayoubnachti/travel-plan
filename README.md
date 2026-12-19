@@ -1,23 +1,52 @@
 # Travel-Plan
 
 Infrastructure and admin dashboard for a Travel Management System: Spring Boot microservices behind an API gateway, an Angular admin UI, PostgreSQL and Neo4j, deployed with Jenkins, SonarQube, Ansible, Vault and Let's Encrypt.
+Live at https://travel.ayoubnachti.dev (admin login only).
 
+CI: every PR shows the Jenkins result in GitHub, and the check
+`continuous-integration/jenkins/pr-merge` must pass before a merge. Quality gates are on the
+private SonarQube projects.
+No public badges: this Jenkins gives anonymous users nothing (403) and has no badge plugin
+([docs/ci-cd.md](docs/ci-cd.md)).
 
-## Planned layout
+## Architecture
+
+```mermaid
+flowchart LR
+    B[Browser] -- HTTPS --> C[Caddy]
+    C -- "/api/*" --> G[gateway ×2]
+    C -- other paths --> W[web: Angular]
+    G -. Eureka .-> E[discovery ×2]
+    G --> S[user, travel, booking, payment<br/>×2 each]
+    S --> PG[(PostgreSQL<br/>one database per service)]
+    S -- delete events --> R[(RabbitMQ)]
+    V[Vault] -. secrets .-> S
+    N[(Neo4j<br/>no data in phase 1)]
+```
+
+Services, calls between them, one request step by step, and the limits:
+[docs/architecture.md](docs/architecture.md).
+
+## Repository layout
 
 | Path | Contents |
 |---|---|
-| `backend/<service>` | One Maven project per microservice: `gateway`, `discovery`, `user`, `travel`, `booking`, `payment` |
+| `backend/<service>` | One Maven project per service: `gateway`, `discovery`, `user`, `travel`, `booking`, `payment` |
 | `backend/Dockerfile` | Shared image recipe for all Spring services (Temurin 25 JRE, non-root uid 10001, layered jar) |
+| `backend/eclipse-formatter.xml` | Java format checked by Spotless |
+| `frontend/` | Angular admin dashboard, and the `web` image that serves it (Caddy) |
 | `compose.yaml` / `compose.dev.yaml` | Base stack (no published ports) / local development overrides (loopback ports) |
 | `neo4j/` | Neo4j constraints and indexes (`constraints.cypher`) |
 | `rabbitmq/` | RabbitMQ config overrides |
 | `tempo/`, `grafana/` | Tempo config (traces, 7 days) and Grafana provisioning (Tempo datasource only) |
-| `vault/` | Vault policies, one per service |
-| `frontend/` | Angular admin dashboard |
-| `infra/` | Ansible roles and playbooks |
-| `docs/` | Architecture, ADRs (`docs/adr/`), runbooks |
+| `vault/policies/` | Vault policies, one per service |
+| `infra/ansible/` | Ansible roles and playbooks (`site.yml`, `deploy.yml`) and the pinned Ansible image |
+| `infra/ci/` | Jenkins and SonarQube setup as code (`casc.yaml`, `plugins.txt`, Compose files) |
+| `Jenkinsfile` | The CI/CD pipeline |
+| `ci/allowed-warnings.txt` | Maven warnings CI accepts |
+| `loadtest/` | k6 failover test |
 | `scripts/` | Developer and ops scripts |
+| `docs/` | Architecture, ADRs (`docs/adr/`), runbooks (`docs/ops/`) |
 
 Frontend setup and commands: [Frontend README](frontend/README.md).
 
@@ -34,11 +63,12 @@ Frontend setup and commands: [Frontend README](frontend/README.md).
 ./scripts/dev-up.sh
 ```
 The script checks the prerequisites, creates `.env` from `.env.example` if it is missing,
-starts and seeds the dev Vault, starts PostgreSQL, Neo4j and RabbitMQ and provisions them
+writes the Grafana admin password to `.secrets/` (git-ignored), starts and seeds the dev Vault, starts PostgreSQL, Neo4j and RabbitMQ and provisions them
 (one database and one user per service, Neo4j constraints, RabbitMQ vhost and users),
 then builds and starts the stack. It is safe to re-run.
-The first run on a clean machine takes a few minutes (image pulls, Maven downloads).
-With images already built, it takes about 2–3 minutes.
+The first run on a clean machine takes longer (image pulls, Maven downloads; not measured).
+With images already built, one run took 2 min 13 s (measured 2026-12-06, before Tempo and
+Grafana were added; [docs/ops/data-stores.md](docs/ops/data-stores.md)).
 
 | What | URL |
 |---|---|
@@ -142,7 +172,8 @@ scripts/failover-test.sh dev-kill-user "docker kill travel-plan-user-1"   # then
 ```
 k6 in a container, 60 s of load, kills the replica after 15 s, fails if any request failed.
 Results in `loadtest/results/` (not committed). How failover works and the measured numbers:
-[docs/ops/failover.md](docs/ops/failover.md).
+[docs/ops/failover.md](docs/ops/failover.md). This is the load test: it proves failover under
+load. There is no throughput or capacity test, so we give no requests-per-second figure.
 
 ## Contributing
 
@@ -154,3 +185,44 @@ Results in `loadtest/results/` (not committed). How failover works and the measu
 
 - Youssef Jaouhar ([@Jaouhar-Yossef](https://github.com/Jaouhar-Yossef))
 - Ayoub Nachti ([@ayoubnachti](https://github.com/ayoubnachti))
+
+## Documentation
+
+The main docs start with an "Explain it in the audit" section. The runbooks in `docs/ops/` are
+step-by-step guides; some have one too.
+
+| Area | Doc |
+|---|---|
+| Architecture | [docs/architecture.md](docs/architecture.md) |
+| Decisions | [docs/adr/README.md](docs/adr/README.md) (ADR index) |
+| Data schemas (PostgreSQL, Neo4j) | [docs/schema.md](docs/schema.md) |
+| Security | [docs/security.md](docs/security.md) |
+| CI/CD | [docs/ci-cd.md](docs/ci-cd.md), server: [docs/ops/ci-server.md](docs/ops/ci-server.md) |
+| Libraries | [docs/libraries.md](docs/libraries.md) |
+| Ansible and deploy | [docs/ops/ansible.md](docs/ops/ansible.md), [docs/ops/deploy.md](docs/ops/deploy.md) |
+| Failover and load test | [docs/ops/failover.md](docs/ops/failover.md) |
+| Login and tokens | [docs/auth.md](docs/auth.md) |
+| APIs | [users](docs/users-api.md), [bookings](docs/booking-api.md), [payment methods](docs/payment-api.md) (no travel API page yet) |
+| Events | [travel.deleted](docs/travel-events.md), [user.deleted](docs/user-events.md) |
+| Runbooks | [caddy](docs/ops/caddy.md), [data stores](docs/ops/data-stores.md), [dev Vault](docs/ops/dev-vault.md), [server Vault](docs/ops/vault-server.md), [server baseline](docs/ops/server-baseline.md), [known warnings](docs/ops/known-warnings.md) |
+| Observability (traces) | [docs/observability.md](docs/observability.md), [ADR-023](docs/adr/023-observability.md) |
+
+### Audit questions
+
+C1–C13 are the 13 "Comprehension" questions of the audit sheet, in order.
+
+| | Question | Answered in |
+|---|---|---|
+| C1 | Boundaries defined by business domain? | [architecture.md](docs/architecture.md), answer 1 |
+| C2 | Services aligned with business functions? | [architecture.md](docs/architecture.md), answer 2 |
+| C3 | Services operate independently? | [architecture.md](docs/architecture.md), answer 3 |
+| C4 | Deploy, update, scale one service without affecting others? | [architecture.md](docs/architecture.md), answer 4 (a deploy recreates every container: known limit) |
+| C5 | Independent scalability? | [architecture.md](docs/architecture.md), answer 5 |
+| C6 | Still working when services fail? | [architecture.md](docs/architecture.md), answer 6; [ops/failover.md](docs/ops/failover.md) |
+| C7 | An API gateway? | [architecture.md](docs/architecture.md), answer 7 |
+| C8 | Trace a request across services? | [observability.md](docs/observability.md): proofs A–C in dev, [server proof](docs/observability.md#server-proof-2026-12-19) of A and B (2026-12-19); summary: [architecture.md](docs/architecture.md), answer 8 |
+| C9 | Explain an Ansible playbook | [ops/ansible.md](docs/ops/ansible.md); `deploy.yml` step by step: [ops/deploy.md](docs/ops/deploy.md) |
+| C10 | Unit tests for each feature, run on every PR? | [ci-cd.md](docs/ci-cd.md), answer 2 |
+| C11 | SonarQube free of errors or warnings that break CI? | [ci-cd.md](docs/ci-cd.md), answers 3 and 4 |
+| C12 | TLS, secret management, least privilege? | [security.md](docs/security.md) |
+| C13 | PostgreSQL and Neo4j schemas support the requirements? | [schema.md](docs/schema.md) |

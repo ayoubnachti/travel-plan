@@ -3,6 +3,22 @@
 Local HashiCorp Vault for development. `./scripts/dev-up.sh` starts and seeds it.
 All values are fake dev placeholders. Real secrets live only in the server Vault.
 
+## Explain it in the audit
+
+1. **Dev only.** Dev mode: in memory, unsealed on start, plain HTTP, reachable on `127.0.0.1` only.
+   Every value is fake. The server Vault is a different setup (ADR-016).
+2. **What it holds:** each service's PostgreSQL and RabbitMQ login, the JWT key pair and the seeded
+   admin login. `scripts/vault-seed-dev.sh` writes them again on every `dev-up`.
+3. **One policy per service.** Each grants `read` on `secret/data/<service>/*` and nothing else. Each
+   service logs in with its own AppRole. Gateway and discovery have none: they need no secrets.
+4. **Checked on every run.** The seed script logs in as each AppRole, reads its own path, and must
+   get `permission denied` on the next service's path. Any other result fails the script.
+5. **A container gets only its own login** (`role_id` + `secret_id`), never the whole `.env.vault`.
+6. **No secrets, no start.** No `optional:` import and `fail-fast: true`: a service never starts
+   without its secrets.
+7. **Hardening:** uid 100, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, no
+   `IPC_LOCK`.
+
 ## What it is
 
 - Image `hashicorp/vault:2.2.2`, defined only in `compose.dev.yaml`.
@@ -58,7 +74,7 @@ The script also writes `.env.vault` (git-ignored) with `<SERVICE>_VAULT_ROLE_ID`
 | `secret_id_ttl` | none (0) |
 | `secret_id_num_uses` | unlimited (0) |
 
-These are dev values. Server values are set in TP-24.
+The server uses the same values (TP-24, [vault-server.md](vault-server.md)).
 
 Gateway and discovery have no Vault role: they need no secrets.
 
@@ -163,8 +179,8 @@ The server Vault is described in ADR-016. It reuses the same `vault/policies/` f
 | | Dev | Server |
 |---|---|---|
 | Mode | dev (`server -dev`) | server |
-| Storage | in-memory, wiped on restart | Decided in TP-24 |
-| TLS | no (plain HTTP, loopback only) | TLS listener |
-| Unseal | automatic | Shamir 5/3, manual |
-| Root token | fixed, from `.env` | Decided in TP-24 |
+| Storage | in-memory, wiped on restart | `file` storage on a Docker volume ([vault-server.md](vault-server.md)) |
+| TLS | no (plain HTTP, loopback only) | self-signed certificate made by Ansible ([vault-server.md](vault-server.md)) |
+| Unseal | automatic | manual, 3 key parts, any 2 (ADR-016 TP-24 amendment) |
+| Root token | fixed, from `.env` | kept offline in the password manager, not revoked ([vault-server.md](vault-server.md)) |
 | Deployed by | `scripts/dev-up.sh` (Compose) | Ansible `vault` role (TP-24) |

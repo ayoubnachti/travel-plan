@@ -3,7 +3,7 @@
 # Never restarts or recreates the Caddy container: a reload keeps every other site up.
 # Runbook: docs/ops/caddy.md
 
-- name: Create the edge network (Caddy, gateway, Grafana)
+- name: Create the edge network (Caddy, gateway)
   community.docker.docker_network:
     name: "{{ caddy_edge_network }}"
     internal: false

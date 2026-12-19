@@ -1,6 +1,6 @@
 # ADR-007: PostgreSQL layout
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-18 in TP-38: no backups, payments, no circuit breaker, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -57,3 +57,9 @@ The database is only on the internal `data` network. It publishes no port (ADR-0
 - Cascades inside one service are done by the database. Cascades across services use events (ADR-005).
 - If PostgreSQL goes down, every service that needs it fails. The circuit breaker returns a clear error (ADR-003).
 - In the worst case we lose up to one day of data, back to the last nightly dump.
+
+## Amendment (TP-38, 2026-12-18): what was built
+
+- **No backups.** The nightly `pg_dump` and its restore runbook (#30) were cut. The data lives only in the `postgres-data` Docker volume on the server (`infra/ansible/roles/app/templates/compose.yaml.j2`). If that volume is lost, all data is lost. This replaces the consequence "we lose up to one day of data". Known risk.
+- **Payments:** there is no transactions table. The `RESTRICT` rule is on `payment_method_references`, a stand-in that nothing in the app writes yet (ADR-022, `docs/schema.md`).
+- **No circuit breaker** (ADR-003 amendment). What a request gets while PostgreSQL is down has not been measured.
