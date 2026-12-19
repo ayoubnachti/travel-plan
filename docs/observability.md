@@ -136,18 +136,37 @@ Booking's log line: `trace.id=bb7077359703567154cf5f88e8618a76`, `span.id=d45f07
 
 ## Server proof (2026-12-19)
 
-Proof B on the server: `https://travel.ayoubnachti.dev`, `main` at `f6e2e88` (deployed by Jenkins
-build #30), 2026-12-19 12:19 UTC. Same steps as proof B with the public URL instead of
-`127.0.0.1:8080`. Tempo was queried over SSH (`docker run` on `travel-plan_obs`, see "Query Tempo
-without a port"). The proof users and travel were deleted afterwards.
+Proofs A and B on the server: `https://travel.ayoubnachti.dev`, `main` at `f6e2e88` (deployed by
+Jenkins build #30). Same steps as in dev, with the public URL instead of `127.0.0.1:8080` and our own
+`traceparent`. Tempo was queried over SSH (`docker run` on `travel-plan_obs`, see "Query Tempo
+without a port"). Every span has `deployment.environment=prod`.
 
-Result: 204, the travel's booking removed (0 left), trace `88e1bad83897b8fa2d89dba395d408a4`, 4 spans,
-all with `deployment.environment=prod`. The outbox row stored
+### Proof A on the server: gateway → service
+
+12:26 UTC, `GET /api/users?size=1` with `traceparent`
+`00-a96704c3e6683a2df9ee736fc0a15edc-76133a0f4eb5b9b4-01`. Result: 200, trace
+`a96704c3e6683a2df9ee736fc0a15edc`, 3 spans.
+
+| Service | Kind | Span | Span id | Parent |
+|---|---|---|---|---|
+| gateway | SERVER | `http get` | `65fca0b9f4debcab` | the curl's `traceparent` (`76133a0f4eb5b9b4`) |
+| gateway | CLIENT | `HTTP GET` | `11f3025a72627141` | `65fca0b9f4debcab` |
+| user | SERVER | `http get /api/users` | `1eba88411eb82d37` | `11f3025a72627141` |
+
+**Screenshot:** _to add_ (Grafana → Explore → Tempo → trace `a96704c3…`).
+
+### Proof B on the server: travel delete → RabbitMQ → booking
+
+12:19 UTC, with `traceparent` `00-88e1bad83897b8fa2d89dba395d408a4-0222d9c71d3ad68b-01`. The proof
+users and travel were deleted afterwards.
+
+Result: 204, the travel's booking removed (0 left), trace `88e1bad83897b8fa2d89dba395d408a4`, 4 spans.
+The outbox row stored
 `00-88e1bad83897b8fa2d89dba395d408a4-44472e38cb0355ba-01`: travel's server span.
 
 | Service | Kind | Span | Span id | Parent |
 |---|---|---|---|---|
-| gateway | SERVER | `http delete` | `22ce9df0bdcb5e1a` | the curl's `traceparent` (`0222d9c71d3ad68b`) |
+| gateway | SERVER | `http delete` | `22ce9df0bdcb5e1a` | the curl's `traceparent` (`0222d9c71d3ad68b`, checked against the header sent) |
 | gateway | CLIENT | `HTTP DELETE` | `bbaa67ce854ac017` | `22ce9df0bdcb5e1a` |
 | travel | SERVER | `http delete /api/travels/{id}` | `44472e38cb0355ba` | `bbaa67ce854ac017` |
 | booking | CONSUMER | `rabbitmq.consume` | `c355afc7d5c3d6bf` | **`44472e38cb0355ba`** (travel's server span) |
