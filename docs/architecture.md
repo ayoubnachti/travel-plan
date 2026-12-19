@@ -45,9 +45,11 @@ Compose on one OCI server, deployed by Ansible. The decisions behind it are in t
    `user` saves the `traceparent` in the outbox row, the relay puts it on the message, and
    `booking`'s consumer span is a child of the producer's HTTP span, in the same trace. Proven in
    dev on 2026-12-18 for gateway → `user`, and for a `travel` and a `user` delete through RabbitMQ
-   to `booking`. Grafana shows the traces; on the server it is reached by an SSH tunnel. Not traced:
-   direct HTTP calls between services (the called service starts a new trace) and database calls
-   ([observability.md](observability.md), [ADR-023](adr/023-observability.md)).
+   to `booking`; proven on the server on 2026-12-19 for the `travel` delete
+   ([observability.md](observability.md#server-proof-2026-12-19)). Grafana shows the traces; on the
+   server it is reached by an SSH tunnel. Not traced: direct HTTP calls between services (the called
+   service starts a new trace) and database calls ([observability.md](observability.md),
+   [ADR-023](adr/023-observability.md)).
 
 ## Diagram
 

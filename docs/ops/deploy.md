@@ -111,6 +111,8 @@ before changing anything: run the commands above, then re-run the Jenkins build.
 Done on 2026-12-19: the Jenkins deploy of the #95 merge got there first and stopped at
 `Missing on the server: ['grafana_admin_password']`, before changing anything. The commands above
 created the secret and the password file; the second run gave `ok=51 changed=0 failed=0`.
+Trace check on the server, same day: proof B (a travel delete through RabbitMQ to booking) passed,
+see [observability.md](../observability.md#server-proof-2026-12-19). Proof A was not repeated on the server.
 
 ## Deploy another commit by hand
 

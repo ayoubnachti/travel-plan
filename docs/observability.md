@@ -134,6 +134,30 @@ Booking's log line: `trace.id=bb7077359703567154cf5f88e8618a76`, `span.id=d45f07
 
 **Screenshot:** _to add_ (Grafana → Explore → Tempo → trace `bb707735…`).
 
+## Server proof (2026-12-19)
+
+Proof B on the server: `https://travel.ayoubnachti.dev`, `main` at `f6e2e88` (deployed by Jenkins
+build #30), 2026-12-19 12:19 UTC. Same steps as proof B with the public URL instead of
+`127.0.0.1:8080`. Tempo was queried over SSH (`docker run` on `travel-plan_obs`, see "Query Tempo
+without a port"). The proof users and travel were deleted afterwards.
+
+Result: 204, the travel's booking removed (0 left), trace `88e1bad83897b8fa2d89dba395d408a4`, 4 spans,
+all with `deployment.environment=prod`. The outbox row stored
+`00-88e1bad83897b8fa2d89dba395d408a4-44472e38cb0355ba-01`: travel's server span.
+
+| Service | Kind | Span | Span id | Parent |
+|---|---|---|---|---|
+| gateway | SERVER | `http delete` | `22ce9df0bdcb5e1a` | the curl's `traceparent` (`0222d9c71d3ad68b`) |
+| gateway | CLIENT | `HTTP DELETE` | `bbaa67ce854ac017` | `22ce9df0bdcb5e1a` |
+| travel | SERVER | `http delete /api/travels/{id}` | `44472e38cb0355ba` | `bbaa67ce854ac017` |
+| booking | CONSUMER | `rabbitmq.consume` | `c355afc7d5c3d6bf` | **`44472e38cb0355ba`** (travel's server span) |
+
+Booking's consumer span starts 0.84 s after travel's server span. Booking's log line:
+`trace.id=88e1bad83897b8fa2d89dba395d408a4`, `span.id=c355afc7d5c3d6bf`,
+`travel.deleted b012d928-…: travel fa96c160-… gone, 1 booking(s) deleted`.
+
+**Screenshot:** _to add_ (Grafana → Explore → Tempo → trace `88e1bad8…`).
+
 ## A message that fails
 
 A `travel.deleted` without `travelId`, published by hand with a `traceparent` (dev, 2026-12-18): trace
