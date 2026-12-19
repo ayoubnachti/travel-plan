@@ -1,6 +1,6 @@
 # ADR-011: Ansible
 
-- **Status:** Accepted (amended 2026-12-07 in TP-23: how Ansible connects, what `common` and `docker` do; amended 2026-12-09 in TP-26: scope of `caddy`; amended 2026-12-18 in TP-38: roles and deploys as built, see the end)
+- **Status:** Accepted (amended 2026-12-07 in TP-23: how Ansible connects, what `common` and `docker` do; amended 2026-12-09 in TP-26: scope of `caddy`; amended 2026-12-18 in TP-38: roles and deploys as built, see the end; amended 2026-12-19 in TP-38: Tempo and Grafana in the `app` role)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -70,7 +70,19 @@ We work on Windows. Ansible does not run on Windows as a control node.
 
 ## Amendment (TP-38, 2026-12-18): what was built
 
-- **Roles:** `common`, `docker`, `vault`, `caddy`, `app` and `ci` (`infra/ansible/roles/`). There is no `backups` role: the nightly dump (#30) was cut (ADR-007 amendment). There is no `observability` role: on the #32 branch, Tempo is added to the `app` role. ADR-023 (coming with #32).
+- **Roles:** `common`, `docker`, `vault`, `caddy`, `app` and `ci` (`infra/ansible/roles/`). There is no `backups` role: the nightly dump (#30) was cut (ADR-007 amendment). There is no `observability` role (2026-12-19 amendment below).
 - **Who runs what:** Jenkins runs only `deploy.yml` (the `app` role), through `scripts/ci-deploy.sh`. `site.yml` and the `ci` role (`--tags ci`) are run by hand from a laptop. Jenkins never runs the `ci` role (`docs/ops/ansible.md`).
 - **A deploy recreates every Spring container at once**, not only the changed service. Measured on the server: about 40 s of errors (`docs/ops/failover.md`, "Known limits"). This replaces "a short downtime for the service being deployed".
 - **Idempotence:** proven by hand, `changed=0` on the second run (`docs/ops/ansible.md`, "Proof"). A CI check of this is part of #37, still open.
+
+## Amendment (TP-38, 2026-12-19): Tempo and Grafana in the `app` role
+
+- **No `observability` role.** #32 (merged in #95) put Tempo and Grafana in the `app` role: the same
+  Compose project (`travel-plan`) and template as the services
+  (`infra/ansible/roles/app/templates/compose.yaml.j2`).
+- **Same secret-file pattern as the data stores.** The vault role creates `secret/infra/grafana`. The
+  `app` role writes it to `/opt/travel-plan/app/secrets/grafana_admin_password` (`0400`, Grafana's
+  uid 472), only in a run with the root token ([docs/ops/deploy.md](../ops/deploy.md)).
+- **A separate role** makes sense only if phase 2 brings back Loki, Alloy or Prometheus.
+
+Decision: [ADR-023](023-observability.md). How it works: [docs/observability.md](../observability.md).

@@ -39,7 +39,7 @@ The last consequence named three bonuses. Where they stand:
 
 - **Documentation:** TP-38.
 - **End-to-end tests:** cut. The Playwright smoke test (#34) is closed as not planned.
-- **Observability:** reduced to request tracing with Tempo and Grafana (#32, in progress). Logs in Loki, metrics in Prometheus and dashboards (#33) are cut. ADR-023 (coming with #32).
+- **Observability:** reduced to request tracing with Tempo and Grafana (#32, merged in #95). Logs in Loki, metrics in Prometheus and dashboards (#33) are cut. Decision: [ADR-023](023-observability.md); how to follow a request: [docs/observability.md](../observability.md).
 
 Two points of the decision were built differently:
 

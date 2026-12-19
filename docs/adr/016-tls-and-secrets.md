@@ -1,6 +1,6 @@
 # ADR-016: TLS and secrets
 
-- **Status:** Accepted (amended 2026-12-08 in TP-24: Vault setup; amended 2026-12-10 in TP-25: how services get their login; deploy user has no Vault access; amended 2026-12-18 in TP-38: what is stored, see the end)
+- **Status:** Accepted (amended 2026-12-08 in TP-24: Vault setup; amended 2026-12-10 in TP-25: how services get their login; deploy user has no Vault access; amended 2026-12-18 in TP-38: what is stored, see the end; amended 2026-12-19 in TP-38: Grafana password)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -71,8 +71,18 @@ The line "What is stored" above is replaced by this list. Sources: `scripts/vaul
 | `secret/<service>/rabbitmq` | RabbitMQ login, for `user`, `travel`, `booking` | that service |
 | `secret/user/admin` | Seeded ADMIN login (ADR-013) | `user` |
 | `secret/user/jwt` | Key pair that signs the JWTs (ADR-013) | `user` |
-| `secret/infra/postgres`, `neo4j`, `rabbitmq` | Data store admin logins (server only, TP-25) | no service; root-token runs only |
+| `secret/infra/postgres`, `neo4j`, `rabbitmq`, `grafana` | Data store admin logins (server only, TP-25) and the Grafana admin login (TP-32) | no service; root-token runs only |
 
 - **No Stripe or PayPal keys.** The app calls no provider API (ADR-022).
-- **Grafana:** whether its password goes to Vault is decided in #32. ADR-023 (coming with #32).
+- **Grafana:** see the 2026-12-19 amendment below.
 - **Losing key parts:** the consequence "losing 3 of the 5 key parts" is replaced by the TP-24 setup: 3 parts, any 2 open Vault, so losing 2 of the 3 means losing every secret (`docs/ops/vault-server.md`).
+
+## Amendment (TP-38, 2026-12-19): Grafana password
+
+- **The Grafana admin password is in Vault at `secret/infra/grafana`** (server). The vault role
+  creates it (`vault_infra_secrets` in `infra/ansible/roles/vault/defaults/main.yml`). Like the other
+  `secret/infra/*` passwords, no service policy can read it, and only a root-token run writes it to a
+  root-only file on the server. In dev it comes from `.env`.
+- **Still no Stripe or PayPal keys** (2026-12-18 amendment, ADR-022).
+
+Decision: [ADR-023](023-observability.md). Access: [docs/observability.md](../observability.md).

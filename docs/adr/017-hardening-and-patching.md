@@ -1,6 +1,6 @@
 # ADR-017: Hardening and patching
 
-- **Status:** Accepted (amended 2026-12-06 in TP-27: RabbitMQ on `data`, `obs` members, dev-only `devhost`; amended 2026-12-07 in TP-23: server access, `deploy` user, port 22 closed, tunnel checked; amended 2026-12-18 in TP-38: networks as built, see the end)
+- **Status:** Accepted (amended 2026-12-06 in TP-27: RabbitMQ on `data`, `obs` members, dev-only `devhost`; amended 2026-12-07 in TP-23: server access, `deploy` user, port 22 closed, tunnel checked; amended 2026-12-18 in TP-38: networks as built, see the end; amended 2026-12-19 in TP-38: Tempo and Grafana on `obs`)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -110,8 +110,23 @@ The network table above is replaced by this one. Sources: `compose.yaml` and `in
 | `edge` | Caddy, gateway, `web` (the admin dashboard, ADR-019) |
 | `app` | gateway, services, Eureka |
 | `data` (internal, no internet) | services, PostgreSQL, Neo4j, RabbitMQ, Vault |
-| `obs` | services, gateway, Eureka. No observability tool on `main` yet: Tempo and Grafana come with #32, ADR-023 (coming with #32). |
+| `obs` | Tempo, Grafana, services, gateway, Eureka (2026-12-19 amendment below) |
 
-Alloy, Loki and Prometheus were cut (#33). "Third-party containers (… monitoring)" above now means only what #32 adds.
+Alloy, Loki and Prometheus were cut (#33). "Third-party containers (… monitoring)" above now means Tempo and Grafana (2026-12-19 amendment below).
 
 The `nmap` check of open ports (TP-37, #37) is still open. The claim "only ports 80 and 443 answer" rests on the 2026-12-07 check of port 22 and on "only Caddy publishes ports".
+
+## Amendment (TP-38, 2026-12-19): Tempo and Grafana on `obs`
+
+#32 (merged in #95) added Tempo and Grafana. Decision: [ADR-023](023-observability.md).
+
+- **Grafana is on `obs` only, not on `edge`.** The first network table put it on `edge` for a public
+  subdomain, which was cut. It publishes no port and is reached by an SSH tunnel
+  ([docs/observability.md](../observability.md)).
+- **`obs` is now:** Tempo, Grafana, services, gateway, Eureka.
+- **Hardening:** Tempo and Grafana run with a read-only root filesystem, `cap_drop: ALL`,
+  `no-new-privileges` and a memory limit. Grafana runs as uid 472.
+- **Known limit: `obs` is not `internal`.** Tempo and Grafana could reach the internet (Grafana's
+  usage reporting and update checks are off). The TP-23 check above proved a tunnel to a test
+  container on an internal network, but a tunnel to Grafana on an internal `obs` is not verified, so
+  `obs` stays a normal network for now.

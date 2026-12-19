@@ -60,7 +60,7 @@ On 2026-12-11 some planned work was cut. Each cut is written in the ADR it chang
 | Image tag = tree hash | #31 | ADR-009 amendment |
 | Playwright smoke test in Chromium and Firefox | #34 | ADR-009 and ADR-019 amendments |
 | Nightly `pg_dump` | #30 | ADR-007 amendment |
-| Loki, Alloy, Prometheus, dashboards | #33 | ADR-023 (coming with #32) |
+| Loki, Alloy, Prometheus, dashboards | #33 | [ADR-023](023-observability.md) (replaces ADR-012) |
 
 Two lines above change:
 
