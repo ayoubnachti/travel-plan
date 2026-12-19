@@ -39,12 +39,15 @@ Compose on one OCI server, deployed by Ansible. The decisions behind it are in t
 7. **Is there an API gateway?** Yes, Spring Cloud Gateway, two replicas behind Caddy. It routes
    `/api/<resource>/**` to the service, checks the JWT and the `ADMIN` role, retries reads, and
    adds `X-Instance-Id` to every answer (ADR-003, ADR-013, ADR-020).
-8. **Can you trace a request across services?** Partly, today. `X-Instance-Id` shows which
-   replica answered. The `traceparent` of a delete request is saved with its outbox event and sent
-   with the RabbitMQ message. But nothing exports traces yet: `user` and `travel` have Micrometer
-   Tracing with no exporter, and `gateway` and `booking` have no tracing library. Following one
-   request in a UI comes with #32 (OpenTelemetry → Tempo, Grafana through an SSH tunnel).
-   ADR-023 (coming with #32).
+8. **Can you trace a request across services?** Yes. Every service sends its spans to Tempo
+   (OpenTelemetry, every request kept). The gateway starts the trace and passes the W3C
+   `traceparent` to the service it calls. A delete keeps its trace through RabbitMQ: `travel` or
+   `user` saves the `traceparent` in the outbox row, the relay puts it on the message, and
+   `booking`'s consumer span is a child of the producer's HTTP span, in the same trace. Proven in
+   dev on 2026-12-18 for gateway → `user`, and for a `travel` and a `user` delete through RabbitMQ
+   to `booking`. Grafana shows the traces; on the server it is reached by an SSH tunnel. Not traced:
+   direct HTTP calls between services (the called service starts a new trace) and database calls
+   ([observability.md](observability.md), [ADR-023](adr/023-observability.md)).
 
 ## Diagram
 
@@ -68,10 +71,18 @@ flowchart LR
     U & T & BK & P --> PG[(PostgreSQL<br/>one database per service)]
     N[(Neo4j<br/>no data in phase 1)]
     V[Vault] -. secrets at start .-> U & T & BK & P
+    subgraph obs ["obs network, no published port"]
+        TE[(Tempo<br/>traces, 7 days)]
+        GF[Grafana<br/>SSH tunnel only]
+    end
+    G & U & T & BK & P -. spans .-> TE
+    GF --> TE
 ```
 
-Every Spring service also registers in Eureka (not drawn). Networks: which container can reach
-which is in the ADR-017 amendment. Neo4j runs with its schema but no service uses it yet
+Every Spring service also registers in Eureka (not drawn). One trace follows a delete from the
+gateway to `travel` (or `user`), through RabbitMQ (the outbox row carries the `traceparent`), to
+`booking` ([observability.md](observability.md)). Networks: which container can reach
+which is in the ADR-017 amendments. Neo4j runs with its schema but no service uses it yet
 ([schema.md](schema.md), ADR-008).
 
 ## Services
@@ -141,4 +152,4 @@ capacity test, so we claim no requests-per-second figure.
 - Decisions: [ADR index](adr/README.md). Service boundaries: ADR-002. Replicas and failover:
   ADR-003. Events: ADR-005. Networks and hardening: ADR-017. Images and Compose: ADR-021.
 - Security: [security.md](security.md). CI/CD: [ci-cd.md](ci-cd.md). Ansible:
-  [ops/ansible.md](ops/ansible.md).
+  [ops/ansible.md](ops/ansible.md). Traces: [observability.md](observability.md), ADR-023.

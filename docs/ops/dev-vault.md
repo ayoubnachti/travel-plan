@@ -74,7 +74,7 @@ The script also writes `.env.vault` (git-ignored) with `<SERVICE>_VAULT_ROLE_ID`
 | `secret_id_ttl` | none (0) |
 | `secret_id_num_uses` | unlimited (0) |
 
-These are dev values. Server values are set in TP-24.
+The server uses the same values (TP-24, [vault-server.md](vault-server.md)).
 
 Gateway and discovery have no Vault role: they need no secrets.
 
@@ -179,8 +179,8 @@ The server Vault is described in ADR-016. It reuses the same `vault/policies/` f
 | | Dev | Server |
 |---|---|---|
 | Mode | dev (`server -dev`) | server |
-| Storage | in-memory, wiped on restart | Decided in TP-24 |
-| TLS | no (plain HTTP, loopback only) | TLS listener |
-| Unseal | automatic | Shamir 5/3, manual |
-| Root token | fixed, from `.env` | Decided in TP-24 |
+| Storage | in-memory, wiped on restart | `file` storage on a Docker volume ([vault-server.md](vault-server.md)) |
+| TLS | no (plain HTTP, loopback only) | self-signed certificate made by Ansible ([vault-server.md](vault-server.md)) |
+| Unseal | automatic | manual, 3 key parts, any 2 (ADR-016 TP-24 amendment) |
+| Root token | fixed, from `.env` | kept offline in the password manager, not revoked ([vault-server.md](vault-server.md)) |
 | Deployed by | `scripts/dev-up.sh` (Compose) | Ansible `vault` role (TP-24) |

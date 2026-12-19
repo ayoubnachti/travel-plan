@@ -205,7 +205,7 @@ step-by-step guides; some have one too.
 | APIs | [users](docs/users-api.md), [bookings](docs/booking-api.md), [payment methods](docs/payment-api.md) (no travel API page yet) |
 | Events | [travel.deleted](docs/travel-events.md), [user.deleted](docs/user-events.md) |
 | Runbooks | [caddy](docs/ops/caddy.md), [data stores](docs/ops/data-stores.md), [dev Vault](docs/ops/dev-vault.md), [server Vault](docs/ops/vault-server.md), [server baseline](docs/ops/server-baseline.md), [known warnings](docs/ops/known-warnings.md) |
-| Observability | ADR-023 (coming with #32) |
+| Observability (traces) | [docs/observability.md](docs/observability.md), [ADR-023](docs/adr/023-observability.md) |
 
 ### Audit questions
 
@@ -220,7 +220,7 @@ C1–C13 are the 13 "Comprehension" questions of the audit sheet, in order.
 | C5 | Independent scalability? | [architecture.md](docs/architecture.md), answer 5 |
 | C6 | Still working when services fail? | [architecture.md](docs/architecture.md), answer 6; [ops/failover.md](docs/ops/failover.md) |
 | C7 | An API gateway? | [architecture.md](docs/architecture.md), answer 7 |
-| C8 | Trace a request across services? | [architecture.md](docs/architecture.md), answer 8 (partial until #32, ADR-023 coming with #32) |
+| C8 | Trace a request across services? | [observability.md](docs/observability.md) (proofs A–C); summary: [architecture.md](docs/architecture.md), answer 8 |
 | C9 | Explain an Ansible playbook | [ops/ansible.md](docs/ops/ansible.md); `deploy.yml` step by step: [ops/deploy.md](docs/ops/deploy.md) |
 | C10 | Unit tests for each feature, run on every PR? | [ci-cd.md](docs/ci-cd.md), answer 2 |
 | C11 | SonarQube free of errors or warnings that break CI? | [ci-cd.md](docs/ci-cd.md), answers 3 and 4 |

@@ -49,6 +49,7 @@ explained. The decisions are in [ADR-016](adr/016-tls-and-secrets.md) (TLS and s
 | Server access | Tailscale SSH for people, sshd for `deploy` only, pinned host key | [ops/ansible.md](ops/ansible.md), ADR-017 |
 | CI access | Jenkins matrix (Ayoub admin, Youssef run and read), SonarQube permission template, `jenkins-ci` token | [ops/ci-server.md](ops/ci-server.md), ADR-010 |
 | Git | Ruleset on `main`: PR, 1 approval, required Jenkins check | ADR-018 amendment |
+| Traces (Tempo, Grafana) | On `obs` only, no published port. Grafana reached by SSH tunnel, anonymous access and sign-up off, admin password in Vault (`secret/infra/grafana`). Tempo has no port, even in dev | [observability.md](observability.md), ADR-023, ADR-017 and ADR-016 amendments |
 
 ## Dependency updates
 
@@ -112,3 +113,4 @@ Each one is explained in the linked doc.
 | Neo4j Community has no roles: one password for everything | [ops/data-stores.md](ops/data-stores.md) |
 | The admin role can bypass the `main` ruleset in a PR | ADR-018 amendment |
 | External port scan with `nmap` and the OCI security list check not done yet (#37) | ADR-017 |
+| The `obs` network is not `internal`: Tempo and Grafana could reach the internet | [observability.md](observability.md), ADR-017 amendment |

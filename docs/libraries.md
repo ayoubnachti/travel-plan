@@ -2,7 +2,7 @@
 
 One line per direct dependency: what it does, where it is used, and why we chose it. Versions are
 pinned and listed in ADR-006 (amended in TP-38). Sources: `backend/<service>/pom.xml` and
-`frontend/package.json`, read on 2026-12-18. Libraries that only come in through another one
+`frontend/package.json`, read on 2026-12-18 (tracing row updated on 2026-12-19, after #32). Libraries that only come in through another one
 (for example Spring Cloud LoadBalancer or Popper) are not listed.
 
 When the "Why" column says "standard starter", no alternative was compared: it is the usual Spring
@@ -51,7 +51,7 @@ Boot way to do that job.
 | `postgresql` (runtime) | user, travel, booking, payment | JDBC driver | Our database | ADR-007 |
 | `spring-cloud-starter-vault-config` | user, travel, booking, payment | Reads the service's secrets from Vault at start, with its AppRole | No secret in the repo or the image | ADR-016 |
 | `spring-boot-starter-rabbitmq` | user, travel, booking | Publishes and consumes the delete events | Outbox relay and idempotent consumer; not two-phase commit | ADR-005 |
-| `spring-boot-micrometer-tracing-opentelemetry`, `micrometer-tracing-bridge-otel` | user, travel | Creates the W3C `traceparent` saved with each outbox row | No exporter yet; #32 replaces them when Tempo exists | `backend/user/pom.xml` comment, ADR-023 (coming with #32) |
+| `spring-boot-starter-opentelemetry` | all | Micrometer Tracing with the OpenTelemetry SDK and OTLP exporter: spans to Tempo, the W3C `traceparent` (also saved with each outbox row), `trace.id` in the logs | Standard starter; replaced the tracing bridge without exporter in `user` and `travel` (TP-32) | [ADR-023](adr/023-observability.md), [observability.md](observability.md) |
 | `spring-boot-starter-actuator` | all | `/actuator/health/readiness` | Docker health check and the gateway's replica health check | ADR-021, ADR-003 |
 | Lombok (version from the Boot BOM) | user, booking | Generates getters and constructors at compile time | Less boilerplate; not in the jar | ADR-006 |
 
