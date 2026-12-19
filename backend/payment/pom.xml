@@ -45,6 +45,11 @@
 			<groupId>org.springframework.cloud</groupId>
 			<artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
 		</dependency>
+		<!-- TP-32: Micrometer tracing with the OpenTelemetry SDK and OTLP exporter -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-opentelemetry</artifactId>
+		</dependency>
 
 		<!-- JWT resource server (ADR-013): checks the user service's RS256 tokens via its JWKS endpoint -->
 		<dependency>

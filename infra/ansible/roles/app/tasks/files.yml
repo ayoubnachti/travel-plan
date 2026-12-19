@@ -22,7 +22,7 @@
 - name: Check the password files
   ansible.builtin.stat:
     path: "{{ app_dir }}/secrets/{{ item }}"
-  loop: [postgres_password, neo4j_auth]
+  loop: [postgres_password, neo4j_auth, grafana_admin_password]
   register: app_password_files
 
 - name: Remember what is missing
@@ -138,6 +138,7 @@
   loop:
     - {file: postgres_password, name: postgres, prefix: "", uid: "{{ app_postgres_uid }}"}
     - {file: neo4j_auth, name: neo4j, prefix: "neo4j/", uid: "{{ app_neo4j_uid }}"}
+    - {file: grafana_admin_password, name: grafana, prefix: "", uid: "{{ app_grafana_uid }}"}
   loop_control:
     label: "{{ item.file }}"
   when: item.file in app_missing_passwords

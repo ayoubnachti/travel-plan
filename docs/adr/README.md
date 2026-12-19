@@ -17,7 +17,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [009](009-ci-cd.md) | CI/CD | Accepted (amended in TP-38: pipeline as built) |
 | [010](010-ci-home-and-tool-access.md) | CI home and tool access | Accepted (amended in TP-29) |
 | [011](011-ansible.md) | Ansible | Accepted (amended in TP-23, TP-26, TP-38) |
-| [012](012-observability.md) | Observability | Out of date: Loki, Alloy, Prometheus cut (#33). To be replaced by ADR-023 (coming with #32) |
+| [012](012-observability.md) | Observability | Replaced by ADR-023 |
 | [013](013-authentication-and-authorization.md) | Authentication and authorization | Accepted (amended 2026-12-11: Dec 11 scope cut) |
 | [014](014-payments.md) | Payments | Replaced by ADR-022 |
 | [015](015-deleting-managers.md) | Deleting managers | Accepted |
@@ -28,6 +28,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [020](020-api-conventions.md) | API conventions | Accepted |
 | [021](021-container-images-and-compose-layout.md) | Container images and Compose layout | Accepted (amended in TP-25) |
 | [022](022-payments.md) | Payments | Accepted (replaces ADR-014) |
+| [023](023-observability.md) | Observability | Accepted |
 
 ## Adding or changing an ADR
 

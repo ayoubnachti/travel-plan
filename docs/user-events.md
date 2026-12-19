@@ -95,8 +95,9 @@ booking-2 … UserDeletedListener : user.deleted 1ac6ba2e-…: user db5a14a8-…
   is a few milliseconds; same limit as for `travel.deleted`.
 - **Up to ~1 s delay** between the delete and booking's clean-up (relay interval); up to ~60 s
   after a RabbitMQ outage (claim expiry).
-- **Booking doesn't continue the trace yet:** the message carries the `traceparent`, but booking
-  has no tracing library (TP-32), so its log lines show no trace id.
+- **Booking's "Retries exhausted" log line has no trace id:** booking continues the trace (its
+  consumer span is a child of user's HTTP server span, TP-32, [observability.md](observability.md)),
+  but that line is written after the consumer span's scope is closed. The error spans show every attempt.
 - **Sent rows stay** in `outbox_events`; no clean-up job yet (one small row per deleted user).
 - **New RabbitMQ rights need a root-token Ansible run** on the server: until then the new booking
   can't declare `user.events` and stays unhealthy ([deploy.md](ops/deploy.md)).

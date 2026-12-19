@@ -44,6 +44,11 @@ app_postgres_uid: 999
 app_neo4j_image: neo4j:2026.10.2-community
 app_neo4j_uid: 7474
 app_rabbitmq_image: rabbitmq:4.4.1-management
+app_tempo_image: grafana/tempo:3.1.1
+app_tempo_memory: 512M
+app_grafana_image: grafana/grafana:13.3.2
+app_grafana_memory: 512M
+app_grafana_uid: 472
 app_rabbitmq_vhost: travel-plan
 # RabbitMQ rights per service user on the vhost: configure, write, read.
 # Keep this in step with scripts/rabbitmq-provision-dev.sh (service_rights).

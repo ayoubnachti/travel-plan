@@ -38,13 +38,15 @@ public class UserDeletedListener {
     private final ProcessedEventRepository processedEvents;
     private final TravelSeatsRepository seats;
     private final BookingRepository bookings;
+    private final TraceContextHandler traceContext;
 
     UserDeletedListener(JsonMapper json, ProcessedEventRepository processedEvents, TravelSeatsRepository seats,
-            BookingRepository bookings) {
+            BookingRepository bookings, TraceContextHandler traceContext) {
         this.json = json;
         this.processedEvents = processedEvents;
         this.seats = seats;
         this.bookings = bookings;
+        this.traceContext = traceContext;
     }
 
     /** Body sent by user's outbox relay. {@code occurredAt} is not needed here. */
@@ -55,6 +57,11 @@ public class UserDeletedListener {
     @RabbitListener(queues = RabbitConfig.USER_DELETED_QUEUE)
     @Transactional
     public void onUserDeleted(Message message) {
+        io.micrometer.tracing.Span span = traceContext.continueTrace(message);
+        traceContext.startAndCleanup(span, () -> process(message));
+    }
+
+    private void process(Message message) {
         UserDeleted event = json.readValue(message.getBody(), UserDeleted.class);
         if (event.eventId() == null || event.userId() == null) {
             throw new IllegalArgumentException("user.deleted without eventId or userId");

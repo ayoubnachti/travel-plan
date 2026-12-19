@@ -8,7 +8,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 ## Explain it in the audit
 
 1. Ansible checks out one commit on the server and builds the images there, tagged with that commit. There is no registry.
-2. Compose runs 2 gateways, 2 replicas of each service, Eureka, PostgreSQL, Neo4j, RabbitMQ and the admin dashboard (`web`), all hardened (ADR-017). Nothing publishes a port: only Caddy is reachable from the internet. Caddy sends `/api/*` to the gateways and everything else to `web`.
+2. Compose runs 2 gateways, 2 replicas of each service, Eureka, PostgreSQL, Neo4j, RabbitMQ, the admin dashboard (`web`), and Tempo and Grafana for traces (TP-32, [observability.md](../observability.md)), all hardened (ADR-017). Nothing publishes a port: only Caddy is reachable from the internet. Caddy sends `/api/*` to the gateways and everything else to `web`.
 3. Passwords live in Vault. Each service gets only its own Vault login (AppRole) and reads only its own secrets.
 4. The databases are provisioned from Vault: one database and one user per service, and a user can't open another service's database.
 5. A second run changes nothing (`changed=0`). The last task calls the public URL, so a run only passes if the app really answers.
@@ -22,11 +22,12 @@ ADR-011 (Ansible), ADR-003 (replicas).
 | Code on the server | `/opt/travel-plan/src`: git checkout of `app_version` (default `main`) |
 | Images | `travel-plan/<service>:<commit, 12 chars>` (6 Spring services + `web`), built with `docker compose build`, only when missing |
 | Compose file | `/opt/travel-plan/app/compose.yaml`, from `roles/app/templates/compose.yaml.j2`. Project `travel-plan` |
-| Containers | `travel-plan-discovery-1`, `travel-plan-discovery-2` (two Eureka peers, TP-28), `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment}-1/2`, `travel-plan-{postgres,neo4j,rabbitmq}-1`, `travel-plan-web-1` |
+| Containers | `travel-plan-discovery-1`, `travel-plan-discovery-2` (two Eureka peers, TP-28), `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment}-1/2`, `travel-plan-{postgres,neo4j,rabbitmq}-1`, `travel-plan-web-1`, `travel-plan-{tempo,grafana}-1` (TP-32, on `obs` only, no published port) |
 | Networks | `travel-plan-edge` (Caddy + gateways + web, made by the caddy role), `travel-plan_app` (fixed subnet `10.250.25.0/24`), `travel-plan-data` (internal, made by the vault role), `travel-plan_obs` |
 | Vault logins | `/opt/travel-plan/app/vault/<service>.env` (root only, `0600`): role_id + secret_id of that service only |
-| Data store passwords | `/opt/travel-plan/app/secrets/{postgres_password,neo4j_auth}` (`0400`, owned by the container user), from Vault `secret/infra/*` |
-| Volumes | `travel-plan_postgres-data`, `travel-plan_neo4j-data`, `travel-plan_neo4j-logs`, `travel-plan_rabbitmq-data` |
+| Data store passwords | `/opt/travel-plan/app/secrets/{postgres_password,neo4j_auth,grafana_admin_password}` (`0400`, owned by the container user; Grafana uid 472), from Vault `secret/infra/*` |
+| Volumes | `travel-plan_postgres-data`, `travel-plan_neo4j-data`, `travel-plan_neo4j-logs`, `travel-plan_rabbitmq-data`, `travel-plan_tempo-data` (7 days of traces), `travel-plan_grafana-data` |
+| Mounted config | `tempo/tempo.yaml` and `grafana/provisioning/` from the checkout (read-only): a change needs a restart, see Known limits |
 
 The gateway replica count is one variable, `gateway_replicas` in `inventories/prod/group_vars/oci.yml`.
 The caddy role uses it for its upstreams and the app role for the replicas, so they can't disagree.
@@ -86,6 +87,25 @@ unset VAULT_TOKEN
 On a first deploy the dry run says *"Compose can't be checked now"*: the checkout, images and secret
 files don't exist yet, so there is nothing to compare. Use `site.yml` (not `deploy.yml`) the first time:
 the vault role must create `secret/infra/*` before the app role reads them.
+
+## First deploy after the TP-32 merge (Tempo and Grafana, once)
+
+Jenkins can't create the Grafana admin password: the vault role must create `secret/infra/grafana`,
+then the app role writes `secrets/grafana_admin_password` from it, and both need the root token. Run
+this from the laptop right after the merge, before the first Jenkins deploy of the merge commit:
+
+```bash
+ssh ubuntu@oci-demo true
+read -rsp 'Vault root token: ' VAULT_TOKEN && export VAULT_TOKEN && echo
+scripts/ansible.sh ansible-playbook site.yml --tags vault,app --diff                      # vault role, then app role
+scripts/ansible.sh ansible-playbook site.yml --tags vault,app --diff 2>&1 | tail -n 45    # second run: changed=0
+unset VAULT_TOKEN
+```
+
+If Jenkins' Deploy stage gets there first, it stops at *"Missing on the server: [grafana_admin_password]"*
+before changing anything: run the commands above, then re-run the Jenkins build. Don't run them while a
+`main` build is deploying (Known limits). Afterwards, check the two traces as in
+[observability.md](../observability.md) (Tempo query over SSH, Grafana through the tunnel).
 
 ## Deploy another commit by hand
 
@@ -148,6 +168,9 @@ MSYS_NO_PATHCONV=1 ssh -L 15672:<address>:15672 ubuntu@oci-demo     # then http:
 ```
 
 The `admin` password is in Vault at `secret/infra/rabbitmq` (read it inside the Vault container with the root token).
+
+Grafana (traces, TP-32) works the same way: container `travel-plan-grafana-1`, port `3000`, user `admin`,
+password in Vault at `secret/infra/grafana`. Commands: [observability.md](../observability.md#grafana-ssh-tunnel).
 
 ## Proof
 
@@ -275,6 +298,7 @@ No `Server` header, also not from the `web` container's own Caddy (removed by th
 - **A collaborator could read the deploy key** by changing the `Jenkinsfile` in a PR (PR builds of origin branches run the PR's `Jenkinsfile`). The key is root on the server, so only people with write access are trusted.
 - **Jenkins can't add a new service.** A new service needs a root-token run from the laptop first (login file, database, RabbitMQ user).
 - **Jenkins can't change RabbitMQ rights either.** When a commit changes `app_rabbitmq_permissions` (TP-17 `travel_svc`, TP-16 `user_svc` and `booking_svc` on `user.events`), the services start with the new code but the old rights: booking can't declare `user.events` and stays unhealthy. Run `site.yml --tags app` with the root token right after the merge (it provisions RabbitMQ before starting the services), then once more to see `changed=0`.
+- **A change to `tempo/tempo.yaml` or `grafana/provisioning/` needs a container restart.** They are bind-mounted from the checkout, so Compose sees no change and the containers keep the old config. After the deploy: `ssh ubuntu@oci-demo "docker restart travel-plan-tempo-1"` (or `travel-plan-grafana-1`). A change to their `command:` or environment in the template is picked up by the run itself.
 - **Jenkins and laptop deploys can overlap.** `disableConcurrentBuilds()` only stops two Jenkins builds. Don't deploy by hand while a `main` build is running.
 
 ## Troubleshooting

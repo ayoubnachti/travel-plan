@@ -29,13 +29,15 @@ public class TravelDeletedListener {
     private final ProcessedEventRepository processedEvents;
     private final TravelSeatsRepository seats;
     private final BookingRepository bookings;
+    private final TraceContextHandler traceContext;
 
     TravelDeletedListener(JsonMapper json, ProcessedEventRepository processedEvents, TravelSeatsRepository seats,
-            BookingRepository bookings) {
+            BookingRepository bookings, TraceContextHandler traceContext) {
         this.json = json;
         this.processedEvents = processedEvents;
         this.seats = seats;
         this.bookings = bookings;
+        this.traceContext = traceContext;
     }
 
     /**
@@ -48,6 +50,11 @@ public class TravelDeletedListener {
     @RabbitListener(queues = RabbitConfig.QUEUE)
     @Transactional
     public void onTravelDeleted(Message message) {
+        io.micrometer.tracing.Span span = traceContext.continueTrace(message);
+        traceContext.startAndCleanup(span, () -> process(message));
+    }
+
+    private void process(Message message) {
         TravelDeleted event = json.readValue(message.getBody(), TravelDeleted.class);
         if (event.eventId() == null || event.travelId() == null) {
             throw new IllegalArgumentException("travel.deleted without eventId or travelId");
