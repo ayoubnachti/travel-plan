@@ -3,6 +3,25 @@
 PostgreSQL, Neo4j and RabbitMQ, as set up in TP-27. Schemas: [../schema.md](../schema.md).
 Vault: [dev-vault.md](dev-vault.md).
 
+## Explain it in the audit
+
+1. **Three stores:** PostgreSQL 18.7 (one database per service), Neo4j 2026.10.2 Community and
+   RabbitMQ 4.4.1. Each has a memory limit and its own Docker volume.
+2. **Not reachable from outside.** All three are only on the internal `data` network: no internet,
+   and the gateway is not on it. On the server no store publishes a port; admin UIs go through an
+   SSH tunnel.
+3. **One user per service.** In PostgreSQL each `<service>_svc` owns only its database, and `CONNECT`
+   is removed from `PUBLIC`. In RabbitMQ each service user has rights only on the `travel-plan`
+   vhost, and `guest` is deleted. Neo4j Community has no roles: one password.
+4. **Passwords:** service passwords are in Vault (`secret/<service>/db`, `secret/<service>/rabbitmq`).
+   On the server the admin passwords come from Vault too. The values in the dev `.env` are fake.
+5. **Provisioning checks itself.** The scripts (dev) and Ansible (server) create only what is missing.
+   At the end, each user must open its own database and be refused on the next one.
+6. **Hardening:** non-root user, `cap_drop: ALL`, `no-new-privileges` and a memory limit for all three.
+   PostgreSQL and RabbitMQ also have a read-only root filesystem. Neo4j can't (Exceptions below).
+7. **No backups.** The nightly `pg_dump` (#30) was cut (ADR-007 amendment). Losing a volume loses its
+   data.
+
 ## What runs
 
 | Store | Image | Network | Memory limit | Data |

@@ -2,6 +2,16 @@
 
 Measured 2026-12-02 (TP-3), before Travel-Plan was deployed. Raw output: `free -h`, `df -h /`, `nproc`, `docker stats --no-stream`.
 
+## Explain it in the audit
+
+1. **The host:** one OCI instance, 4 vCPU, 23 GiB RAM (+ 4 GiB swap), 193 GB disk (2026-12-02).
+2. **It is shared.** The buy-01 application, the CI stack and Caddy run on it too. The buy-01
+   containers have no memory limit.
+3. **Room was made first (TP-3).** Nexus and buy-01's test MongoDB were stopped, not deleted. That
+   freed about 2.5 GiB, and buy-01's CI is frozen as a result.
+4. **CPU is the tighter limit** during builds: CI builds at most 2 modules in parallel (TP-7).
+5. **If memory runs short,** the next lever is stopping the buy-01 application. Not decided yet.
+
 ## Host
 
 | Resource | Value |
