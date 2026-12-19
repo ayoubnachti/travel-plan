@@ -220,7 +220,7 @@ C1–C13 are the 13 "Comprehension" questions of the audit sheet, in order.
 | C5 | Independent scalability? | [architecture.md](docs/architecture.md), answer 5 |
 | C6 | Still working when services fail? | [architecture.md](docs/architecture.md), answer 6; [ops/failover.md](docs/ops/failover.md) |
 | C7 | An API gateway? | [architecture.md](docs/architecture.md), answer 7 |
-| C8 | Trace a request across services? | [observability.md](docs/observability.md) (proofs A–C); summary: [architecture.md](docs/architecture.md), answer 8 |
+| C8 | Trace a request across services? | [observability.md](docs/observability.md): proofs A–C in dev, [server proof](docs/observability.md#server-proof-2026-12-19) of A and B (2026-12-19); summary: [architecture.md](docs/architecture.md), answer 8 |
 | C9 | Explain an Ansible playbook | [ops/ansible.md](docs/ops/ansible.md); `deploy.yml` step by step: [ops/deploy.md](docs/ops/deploy.md) |
 | C10 | Unit tests for each feature, run on every PR? | [ci-cd.md](docs/ci-cd.md), answer 2 |
 | C11 | SonarQube free of errors or warnings that break CI? | [ci-cd.md](docs/ci-cd.md), answers 3 and 4 |
