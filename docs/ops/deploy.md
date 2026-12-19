@@ -23,6 +23,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 | Images | `travel-plan/<service>:<commit, 12 chars>` (6 Spring services + `web`), built with `docker compose build`, only when missing |
 | Compose file | `/opt/travel-plan/app/compose.yaml`, from `roles/app/templates/compose.yaml.j2`. Project `travel-plan` |
 | Containers | `travel-plan-discovery-1`, `travel-plan-discovery-2` (two Eureka peers, TP-28), `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment}-1/2`, `travel-plan-{postgres,neo4j,rabbitmq}-1`, `travel-plan-web-1`, `travel-plan-{tempo,grafana}-1` (TP-32, on `obs` only, no published port) |
+| Memory limits | Spring services 384M each (`app_spring_memory`), data stores: [data-stores.md](data-stores.md#memory-measured-in-dev-2026-12-06-idle). Tempo 512M (`app_tempo_memory`). Grafana 768M (`app_grafana_memory`): raised from 512M on 2026-12-19, because it used 477 MiB of 512 MiB (93%) at idle, 22 min after start (no restart, not OOM-killed). Measurements: [server-baseline.md](server-baseline.md) |
 | Networks | `travel-plan-edge` (Caddy + gateways + web, made by the caddy role), `travel-plan_app` (fixed subnet `10.250.25.0/24`), `travel-plan-data` (internal, made by the vault role), `travel-plan_obs` |
 | Vault logins | `/opt/travel-plan/app/vault/<service>.env` (root only, `0600`): role_id + secret_id of that service only |
 | Data store passwords | `/opt/travel-plan/app/secrets/{postgres_password,neo4j_auth,grafana_admin_password}` (`0400`, owned by the container user; Grafana uid 472), from Vault `secret/infra/*` |
