@@ -2,7 +2,9 @@ package com.travelplan.payment.observability;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationPredicate;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import org.springframework.http.client.ClientHttpRequest;
 import org.springframework.http.client.observation.ClientRequestObservationContext;
 import org.springframework.http.server.observation.ServerRequestObservationContext;
 import org.springframework.stereotype.Component;
@@ -27,15 +29,18 @@ class InfrastructureTrafficPredicate implements ObservationPredicate {
     }
 
     /**
-     * Path of an HTTP request this service answers or sends, null for anything
-     * else.
+     * Path of an HTTP request this service answers or sends. Null (so the
+     * observation is kept) for anything else, or when the context has no request to
+     * read.
      */
     private static String pathOf(Observation.Context context) {
         if (context instanceof ServerRequestObservationContext server) {
-            return server.getCarrier().getRequestURI();
+            HttpServletRequest request = server.getCarrier();
+            return request == null ? null : request.getRequestURI();
         }
-        if (context instanceof ClientRequestObservationContext client && client.getCarrier() != null) {
-            return client.getCarrier().getURI().getPath();
+        if (context instanceof ClientRequestObservationContext client) {
+            ClientHttpRequest request = client.getCarrier();
+            return request == null ? null : request.getURI().getPath();
         }
         return null;
     }

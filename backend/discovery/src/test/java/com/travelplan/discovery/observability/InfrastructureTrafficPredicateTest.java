@@ -47,6 +47,17 @@ class InfrastructureTrafficPredicateTest {
         assertThat(predicate.test("rabbitmq.consume", new Observation.Context())).isTrue();
     }
 
+    @Test
+    void keepsHttpObservationsWithoutACarrier() {
+        ServerRequestObservationContext server = server("/actuator/health");
+        server.setCarrier(null);
+        ClientRequestObservationContext client = client("http://discovery:8761/eureka/apps/USER/user:1");
+        client.setCarrier(null);
+
+        assertThat(predicate.test("http.server.requests", server)).isTrue();
+        assertThat(predicate.test("http.client.requests", client)).isTrue();
+    }
+
     private static ServerRequestObservationContext server(String path) {
         return new ServerRequestObservationContext(new MockHttpServletRequest("GET", path),
                 new MockHttpServletResponse());

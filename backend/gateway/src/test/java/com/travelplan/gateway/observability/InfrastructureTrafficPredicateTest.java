@@ -49,6 +49,17 @@ class InfrastructureTrafficPredicateTest {
         assertThat(predicate.test("spring.security.filterchains", new Observation.Context())).isTrue();
     }
 
+    @Test
+    void keepsHttpObservationsWithoutACarrier() {
+        ServerRequestObservationContext server = server("/actuator/health");
+        server.setCarrier(null);
+        ClientRequestObservationContext client = client("http://discovery:8761/eureka/apps/GATEWAY/gateway:1");
+        client.setCarrier(null);
+
+        assertThat(predicate.test("http.server.requests", server)).isTrue();
+        assertThat(predicate.test("http.client.requests", client)).isTrue();
+    }
+
     private static ServerRequestObservationContext server(String path) {
         return new ServerRequestObservationContext(MockServerHttpRequest.get(path).build(),
                 new MockServerHttpResponse(), Map.of());
