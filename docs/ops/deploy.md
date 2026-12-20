@@ -12,7 +12,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 3. Passwords live in Vault. Each service gets only its own Vault login (AppRole) and reads only its own secrets.
 4. The databases are provisioned from Vault: one database and one user per service, and a user can't open another service's database.
 5. A second run changes nothing (`changed=0`). The last task calls the public URL, so a run only passes if the app really answers.
-6. Jenkins deploys every green build of `main` with the same playbook. It holds only the deploy SSH key, no Vault token: creating a Vault login is the same as using it, so only the root token does that.
+6. Jenkins deploys every green build of `main` with the same playbook (**paused since 2026-12-20**, see [Deploy pause](#deploy-pause-tp-99)). It holds only the deploy SSH key, no Vault token: creating a Vault login is the same as using it, so only the root token does that.
 
 ## What runs
 
@@ -115,6 +115,25 @@ Trace check on the server, same day: both traces checked, proof A (gateway → `
 (a travel delete through RabbitMQ to booking), see
 [observability.md](../observability.md#server-proof-2026-12-19).
 
+## Deploy pause (TP-99)
+
+Since 2026-12-20 Jenkins does not deploy `main`. Phase 2 is merged there, and the server must keep
+showing phase 1 until its audits end. Builds, tests and SonarQube still run on `main`. Only the
+`Deploy` stage is skipped.
+
+**While it is paused, every run by hand needs the phase 1 tag.** `app_version` is `main` by default,
+so a run without it would put phase 2 on the server. This also applies to the commands in the other
+sections of this page:
+
+```bash
+scripts/ansible.sh ansible-playbook deploy.yml --check --diff -e app_version=travel-plan-v1.0
+scripts/ansible.sh ansible-playbook deploy.yml --diff -e app_version=travel-plan-v1.0
+```
+
+**To turn it back on**, after the audits: set `AUTO_DEPLOY = 'true'` at the top of the `Jenkinsfile`
+in a PR, and remove this section. Before merging, do the root-token run that phase 2 needs (new
+service, new secrets): Jenkins can't do it (Known limits).
+
 ## Deploy another commit by hand
 
 ```bash
@@ -129,7 +148,8 @@ cache is kept) and recreates the Spring containers.
 
 ## Jenkins
 
-The `Deploy` stage in the `Jenkinsfile` runs only on `main`, after every other stage is green.
+The `Deploy` stage in the `Jenkinsfile` runs only on `main`, after every other stage is green, and only
+when `AUTO_DEPLOY` is `'true'` ([paused](#deploy-pause-tp-99) since 2026-12-20).
 It calls `scripts/ci-deploy.sh`, which runs `deploy.yml` in the same pinned Ansible image as `scripts/ansible.sh`:
 
 | | Laptop (`scripts/ansible.sh`) | Jenkins (`scripts/ci-deploy.sh`) |

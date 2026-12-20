@@ -1,6 +1,7 @@
 package com.travelplan.user.account;
 
 import com.travelplan.user.account.UserDtos.CreateUserRequest;
+import com.travelplan.user.account.UserDtos.SignUpRequest;
 import com.travelplan.user.account.UserDtos.UpdateUserRequest;
 import com.travelplan.user.auth.RefreshTokenRepository;
 import com.travelplan.user.client.TravelApi;
@@ -17,12 +18,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Admin CRUD on accounts (TP-16, ADR-015). Duplicates are checked first for a
+ * Admin CRUD on accounts (TP-16, ADR-015), and the account part of public
+ * sign-up, called by AuthService (TP-99). Duplicates are checked first for a
  * clear message; the unique constraints still catch a race between the two
  * replicas (DataIntegrityViolationException → 409 in ApiExceptionHandler).
  */
 @Service
-class UserService {
+public class UserService {
 
     private final UserRepository users;
     private final RefreshTokenRepository refreshTokens;
@@ -53,6 +55,19 @@ class UserService {
         }
         User user = new User(username, email, request.fullName().strip(), hash(request.password()), request.role());
         return users.saveAndFlush(user);
+    }
+
+    /** Public sign-up (TP-99): same rules as create, and always a TRAVELER. */
+    @Transactional
+    public User signUp(SignUpRequest request) {
+        return create(new CreateUserRequest(request.username(), request.email(), request.fullName(), request.password(),
+                Role.TRAVELER));
+    }
+
+    /** Unknown ids are simply missing from the result. */
+    @Transactional(readOnly = true)
+    public List<User> findAll(List<UUID> ids) {
+        return users.findAllById(ids);
     }
 
     @Transactional(readOnly = true)

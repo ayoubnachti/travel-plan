@@ -6,8 +6,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Who is logged in, read from the access token. ADMIN only, like every API in
- * phase 1.
+ * Who is logged in, read from the access token. Open to the three roles
+ * (TP-99).
  */
 @RestController
 public class MeController {

@@ -1,6 +1,6 @@
 # ADR-013: Authentication and authorization
 
-- **Status:** Accepted (implemented in TP-13 for the `user` service: [docs/auth.md](../auth.md). Refresh token lifetime set to 7 days; reuse of a revoked refresh token revokes every session of that user. Gateway and every service check tokens since TP-15. Amended 2026-12-11, see below)
+- **Status:** Accepted (implemented in TP-13 for the `user` service: [docs/auth.md](../auth.md). Refresh token lifetime set to 7 days; reuse of a revoked refresh token revokes every session of that user. Gateway and every service check tokens since TP-15. Amended 2026-12-11, see below. Amended 2026-12-20 in TP-99: routes open per role)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -48,6 +48,19 @@ Phase 2 opens some routes to travel managers and travelers (ADR-001). The design
 - **Open routes:** only login, refresh and logout. There are no payment webhooks any more (payments are methods CRUD only).
 - **No `/docs` route:** OpenAPI aggregation (#35) was cut.
 - **No login rate limit or lockout:** #14 was cut. It is a known limit in docs/auth.md.
+
+## Amendment (TP-99, 2026-12-20): routes open per role
+
+Phase 2 opens the API to travel managers and travelers.
+
+- **Roles include each other.** `ADMIN` includes `TRAVEL_MANAGER`, which includes `TRAVELER`. The token still holds one role. Each service knows the order (a `RoleHierarchy` bean).
+- **The gateway checks the token only.** It no longer checks the role. The rule "who can do what" often depends on who owns the data, and only the service knows that. Two copies of the same list would also drift apart.
+- **Each service checks the role, then the owner.** A route that nobody opened needs `ADMIN`. So a forgotten rule closes a route, it does not open it.
+- **Sign-up is open.** A new account is always a `TRAVELER`. The request has no role field.
+
+**What it costs.** A request with the wrong role now reaches the service before it is refused. A missing check in a service is no longer caught by the gateway. The tests of each service check the 403.
+
+The list of routes and roles is in [contracts.md](../contracts.md#9-who-can-call-what).
 
 ## Not adopted
 

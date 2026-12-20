@@ -24,9 +24,11 @@ explained. The decisions are in [ADR-016](adr/016-tls-and-secrets.md) (TLS and s
 4. **Who can reach the server?** People: only through Tailscale SSH, from Ayoub's devices. sshd
    accepts only the `deploy` user, with a key. Port 22 does not answer from the internet (checked
    2026-12-07). `deploy` is as powerful as root, and we say so ([ops/ansible.md](ops/ansible.md)).
-5. **Is every API admin-only?** Yes, except login, refresh and logout. The gateway and every
-   service check the JWT (RS256) and the `ADMIN` role. No token gives 401, another role gives 403,
-   both as ProblemDetail ([auth.md](auth.md)).
+5. **Who can call which API?** Only sign-up, login, refresh and logout are open. The gateway and
+   every service check the JWT (RS256), and the service checks the role. A route is `ADMIN` only
+   unless it was opened on purpose. No token gives 401, a role that is not allowed gives 403, both
+   as ProblemDetail ([auth.md](auth.md)). The full list: [contracts.md](contracts.md#9-who-can-call-what).
+   In phase 1 (tag `travel-plan-v1.0`) every API is admin-only.
 6. **How are vulnerabilities handled?** Dependabot opens update PRs every week. Every PR runs the
    SonarQube analysis and fails if the quality gate is not OK (ADR-009). The gate's conditions are
    set in SonarQube, not in the repo: not verified here. Ubuntu security updates install every day.
@@ -42,7 +44,7 @@ explained. The decisions are in [ADR-016](adr/016-tls-and-secrets.md) (TLS and s
 | TLS, Vault | Self-signed certificate made by Ansible, trusted by the services | [ops/vault-server.md](ops/vault-server.md) |
 | Secrets | Vault KV v2, one AppRole and one policy per service (`vault/policies/`), what is stored | [ops/vault-server.md](ops/vault-server.md), [ops/dev-vault.md](ops/dev-vault.md), ADR-016 amendment |
 | Secrets, deploy | Each service's Vault login in a root-only file on the server; Jenkins holds no Vault token | [ops/deploy.md](ops/deploy.md) |
-| Login and roles | JWT RS256, 15 min access token, rotating refresh cookie, `ADMIN` checked at the gateway and in every service | [auth.md](auth.md), ADR-013 |
+| Login and roles | JWT RS256, 15 min access token, rotating refresh cookie. Token checked at the gateway and in every service, role checked in every service | [auth.md](auth.md), ADR-013 |
 | Networks | `edge`, `app`, `data` (internal), `obs`; only Caddy publishes ports | ADR-017 amendment |
 | Containers | Non-root, `cap_drop: ALL`, `no-new-privileges`, read-only file system, memory limit | ADR-017, ADR-021 |
 | Data stores | One database user per service, `CONNECT` removed from `PUBLIC`, admin passwords in Vault, exceptions listed | [ops/data-stores.md](ops/data-stores.md), ADR-007 |

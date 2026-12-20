@@ -10,7 +10,10 @@ import static org.mockito.Mockito.verify;
 
 import com.travelplan.user.account.Role;
 import com.travelplan.user.account.User;
+import com.travelplan.user.account.UserConflictException;
+import com.travelplan.user.account.UserDtos.SignUpRequest;
 import com.travelplan.user.account.UserRepository;
+import com.travelplan.user.account.UserService;
 import com.travelplan.user.token.AccessToken;
 import com.travelplan.user.token.AccessTokenIssuer;
 import java.time.Clock;
@@ -30,6 +33,7 @@ class AuthServiceTest {
     private static final String ADMIN_HASH = ENCODER.encode("correct-password");
 
     private final Instant now = Instant.parse("2026-12-10T12:00:00Z");
+    private final UserService userService = mock(UserService.class);
     private final UserRepository users = mock(UserRepository.class);
     private final RefreshTokenRepository refreshTokens = mock(RefreshTokenRepository.class);
     private final AccessTokenIssuer issuer = mock(AccessTokenIssuer.class);
@@ -39,8 +43,33 @@ class AuthServiceTest {
     @BeforeEach
     void setUp() {
         AuthProperties properties = new AuthProperties(Duration.ofDays(7), true);
-        service = new AuthService(users, refreshTokens, ENCODER, issuer, properties, Clock.fixed(now, ZoneOffset.UTC));
+        service = new AuthService(userService, users, refreshTokens, ENCODER, issuer, properties,
+                Clock.fixed(now, ZoneOffset.UTC));
         given(issuer.issue(any())).willReturn(new AccessToken("access.jwt", now.plusSeconds(900)));
+    }
+
+    @Test
+    void registerCreatesTheAccountAndStartsItsSession() {
+        SignUpRequest request = new SignUpRequest("salma", "salma@example.com", "Salma Idrissi", "long-enough-pass");
+        User salma = new User("salma", "salma@example.com", "Salma Idrissi", "{bcrypt}s", Role.TRAVELER);
+        given(userService.signUp(request)).willReturn(salma);
+
+        Session session = service.register(request);
+
+        verify(issuer).issue(salma);
+        assertThat(session.accessToken().value()).isEqualTo("access.jwt");
+        RefreshToken saved = savedToken();
+        assertThat(saved.getUser()).isSameAs(salma);
+        assertThat(saved.getTokenHash()).isEqualTo(AuthService.hash(session.refreshToken()));
+    }
+
+    @Test
+    void refusedSignUpStartsNoSession() {
+        SignUpRequest request = new SignUpRequest("admin", "a@example.com", "Someone", "long-enough-pass");
+        given(userService.signUp(request)).willThrow(new UserConflictException("Username 'admin' is already taken."));
+
+        assertThatThrownBy(() -> service.register(request)).isInstanceOf(UserConflictException.class);
+        verify(refreshTokens, never()).save(any());
     }
 
     @Test

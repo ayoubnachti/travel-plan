@@ -90,7 +90,7 @@ Traces: every service sends its spans to Tempo, which has no port (query it from
 
 ### Smoke test
 Wait about 60–90 s after the services report healthy (Eureka refresh cycles), then log in as the
-seeded ADMIN ("Log in" below) and call a ping route with the token (every API needs ADMIN):
+seeded ADMIN ("Log in" below) and call a ping route with the token (the ping routes need ADMIN):
 ```bash
 curl -s http://127.0.0.1:8080/api/users/ping -H 'Authorization: Bearer <accessToken>'
 # {"instance":"user:<uuid>","service":"user"}
@@ -123,6 +123,13 @@ curl -s http://127.0.0.1:8080/api/auth/login -H 'Content-Type: application/json'
 # {"accessToken":"eyJ...","tokenType":"Bearer","expiresIn":900}   + refresh cookie
 curl -s http://127.0.0.1:8080/api/users/me -H 'Authorization: Bearer <accessToken>'
 # {"id":"...","username":"admin","role":"ADMIN"}
+```
+
+Anyone can also sign up. The new account is a `TRAVELER`, and the answer is the same as for login:
+
+```bash
+curl -s http://127.0.0.1:8080/api/auth/register -H 'Content-Type: application/json' \
+  -d '{"username":"salma","email":"salma@example.com","fullName":"Salma Idrissi","password":"<12 characters or more>"}'
 ```
 
 Endpoints, tokens, cookie and known limits: [docs/auth.md](docs/auth.md). Users CRUD:
@@ -198,6 +205,7 @@ step-by-step guides; some have one too.
 | Data schemas (PostgreSQL, Neo4j) | [docs/schema.md](docs/schema.md) |
 | Security | [docs/security.md](docs/security.md) |
 | CI/CD | [docs/ci-cd.md](docs/ci-cd.md), server: [docs/ops/ci-server.md](docs/ops/ci-server.md) |
+| Phase 2 (Let's Travel) | [contracts](docs/contracts.md) (endpoints, events, access and pages per role) |
 | Libraries | [docs/libraries.md](docs/libraries.md) |
 | Ansible and deploy | [docs/ops/ansible.md](docs/ops/ansible.md), [docs/ops/deploy.md](docs/ops/deploy.md) |
 | Failover and load test | [docs/ops/failover.md](docs/ops/failover.md) |

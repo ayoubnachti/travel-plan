@@ -27,6 +27,6 @@ class ProblemDetailSecurityHandlers implements ServerAuthenticationEntryPoint, S
     @Override
     public Mono<Void> handle(ServerWebExchange exchange, AccessDeniedException denied) {
         return ProblemDetailResponses.write(exchange.getResponse(), HttpStatus.FORBIDDEN,
-                "This API needs the ADMIN role.");
+                "You don't have access to this API.");
     }
 }

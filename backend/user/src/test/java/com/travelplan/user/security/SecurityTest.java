@@ -21,7 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * The audit checks (ADR-013): no token 401, wrong role 403, ADMIN 200, bad
+ * The audit checks (ADR-013): no token 401, wrong role 403, right role 200, bad
  * tokens 401.
  */
 @WebMvcTest(controllers = {MeController.class, PingController.class}, properties = {"spring.cloud.vault.enabled=false",
@@ -42,20 +42,16 @@ class SecurityTest {
     }
 
     @Test
-    void travelerTokenGives403ProblemDetail() throws Exception {
-        expectProblem(me(TestSecurity.token("TRAVELER")), 403)
-                .andExpect(jsonPath("$.detail").value("This API needs the ADMIN role."));
+    void everyRoleCanAskWhoAmI() throws Exception {
+        for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER", "ADMIN"}) {
+            me(TestSecurity.token(role)).andExpect(status().isOk()).andExpect(jsonPath("$.role").value(role))
+                    .andExpect(jsonPath("$.username").value(role.toLowerCase()));
+        }
     }
 
     @Test
-    void travelManagerTokenGives403() throws Exception {
-        expectProblem(me(TestSecurity.token("TRAVEL_MANAGER")), 403);
-    }
-
-    @Test
-    void adminTokenGives200() throws Exception {
-        me(TestSecurity.token("ADMIN")).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("ADMIN"))
-                .andExpect(jsonPath("$.username").value("admin"));
+    void unknownRoleGives403() throws Exception {
+        expectProblem(me(TestSecurity.token("SOMETHING_ELSE")), 403);
     }
 
     @Test
@@ -88,9 +84,11 @@ class SecurityTest {
     void pingNeedsAnAdminToken() throws Exception {
         given(registration.getInstanceId()).willReturn("user:test");
         expectProblem(mvc.perform(get("/api/users/ping")), 401);
-        expectProblem(
-                mvc.perform(get("/api/users/ping").header("Authorization", "Bearer " + TestSecurity.token("TRAVELER"))),
-                403);
+        for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER"}) {
+            expectProblem(
+                    mvc.perform(get("/api/users/ping").header("Authorization", "Bearer " + TestSecurity.token(role))),
+                    403).andExpect(jsonPath("$.detail").value("You don't have access to this API."));
+        }
         mvc.perform(get("/api/users/ping").header("Authorization", "Bearer " + TestSecurity.token("ADMIN")))
                 .andExpect(status().isOk());
     }

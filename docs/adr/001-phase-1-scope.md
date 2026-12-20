@@ -1,6 +1,6 @@
 # ADR-001: Phase 1 scope
 
-- **Status:** Accepted (amended 2026-12-18 in TP-38: Dec 11 scope cut, see the end)
+- **Status:** Accepted (amended 2026-12-18 in TP-38: Dec 11 scope cut; amended 2026-12-20 in TP-99: one repository for both phases, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -66,3 +66,21 @@ Two lines above change:
 
 - **"Payment methods with a sandbox test payment"** is now payment method records only (ADR-022).
 - **"We build every item in the brief"** no longer fully holds. The brief asks to integrate payment providers such as Stripe and PayPal. We only store method records: no money moves and no provider API is called (ADR-022).
+
+## Amendment (TP-99, 2026-12-20): one repository for both phases
+
+The Context says that phase 2 lives in its own repository. This changes: **phase 2 continues in this repository.**
+
+**Why.** Phase 2 is due on December 31. A second repository needs its own Jenkins job, SonarQube projects, Vault setup and deploy. That work adds nothing the audit checks. Every phase 1 fix would also have to be made twice.
+
+**How we keep phase 1 safe.**
+
+- Phase 1 is the tag `travel-plan-v1.0`. Its code can always be read and deployed from there.
+- The server stays on that tag until the phase 1 audits end. The automatic deploy is paused ([deploy.md](../ops/deploy.md#deploy-pause-tp-99)).
+- A phase 1 fix starts from the tag, not from `main`.
+
+**Not adopted: a second repository.** It separates the two phases clearly, but it costs days we do not have.
+
+**What it costs.** `main` no longer shows phase 1 alone. For the phase 1 audit, use the tag.
+
+The rest of this ADR does not change. The phase 2 endpoints, events and pages are in [contracts.md](../contracts.md).

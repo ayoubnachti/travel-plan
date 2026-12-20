@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 // Temporary skeleton endpoint: proves gateway -> Eureka -> payment routing and load balancing.
-// ADMIN only, like every API (security/SecurityConfig, ADR-013).
+// ADMIN only (security/SecurityConfig, ADR-013).
 @RestController
 @RequestMapping("/api/payment-methods")
 public class PingController {

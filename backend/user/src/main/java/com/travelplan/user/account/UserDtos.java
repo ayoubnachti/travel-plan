@@ -11,7 +11,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 
 /** Request and response bodies of the users API (docs/users-api.md). */
-final class UserDtos {
+public final class UserDtos {
 
     private UserDtos() {
     }
@@ -23,8 +23,21 @@ final class UserDtos {
     static final int PASSWORD_MIN = 12;
     static final int PASSWORD_MAX = 72;
 
-    record CreateUserRequest(
-            @NotBlank @Pattern(regexp = "[A-Za-z0-9._-]{3,50}", message = "3 to 50 letters, digits, '.', '_' or '-'") String username,
+    /** Username rule shared by create and sign-up. */
+    static final String USERNAME_PATTERN = "[A-Za-z0-9._-]{3,50}";
+    static final String USERNAME_MESSAGE = "3 to 50 letters, digits, '.', '_' or '-'";
+
+    /**
+     * Public sign-up (TP-99). No role here on purpose: a {@code role} in the body
+     * is ignored, a new account is always a TRAVELER.
+     */
+    public record SignUpRequest(
+            @NotBlank @Pattern(regexp = USERNAME_PATTERN, message = USERNAME_MESSAGE) String username,
+            @NotBlank @Email @Size(max = 254) String email, @NotBlank @Size(max = 100) String fullName,
+            @NotNull @Size(min = PASSWORD_MIN, max = PASSWORD_MAX) String password) {
+    }
+
+    record CreateUserRequest(@NotBlank @Pattern(regexp = USERNAME_PATTERN, message = USERNAME_MESSAGE) String username,
             @NotBlank @Email @Size(max = 254) String email, @NotBlank @Size(max = 100) String fullName,
             @NotNull @Size(min = PASSWORD_MIN, max = PASSWORD_MAX) String password, @NotNull Role role) {
     }
@@ -44,6 +57,14 @@ final class UserDtos {
         static UserResponse of(User user) {
             return new UserResponse(user.getId(), user.getUsername(), user.getEmail(), user.getFullName(),
                     user.getRole(), user.getCreatedAt(), user.getUpdatedAt());
+        }
+    }
+
+    /** What any role can see of another user: no email, no username. */
+    record UserName(UUID id, String fullName, Role role) {
+
+        static UserName of(User user) {
+            return new UserName(user.getId(), user.getFullName(), user.getRole());
         }
     }
 

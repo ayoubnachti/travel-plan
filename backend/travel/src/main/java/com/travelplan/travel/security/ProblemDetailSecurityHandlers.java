@@ -29,7 +29,7 @@ class ProblemDetailSecurityHandlers implements AuthenticationEntryPoint, AccessD
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
             AccessDeniedException accessDeniedException) throws IOException {
-        write(response, HttpStatus.FORBIDDEN, "This API needs the ADMIN role.");
+        write(response, HttpStatus.FORBIDDEN, "You don't have access to this API.");
     }
 
     private static void write(HttpServletResponse response, HttpStatus status, String detail) throws IOException {

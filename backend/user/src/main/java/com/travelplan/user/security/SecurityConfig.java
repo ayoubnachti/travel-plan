@@ -5,6 +5,8 @@ import java.security.interfaces.RSAPublicKey;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -17,9 +19,10 @@ import org.springframework.security.oauth2.server.resource.web.DefaultBearerToke
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * Access rules of the user service (ADR-013). Every API needs the ADMIN role,
- * except the routes a client needs to get a token. No session: each request
- * carries its JWT.
+ * Access rules of the user service (ADR-013). Open: the routes a client needs
+ * to get a token, sign-up included. "Who am I" and the names lookup: the three
+ * roles (TP-99). Everything else: ADMIN. No session: each request carries its
+ * JWT.
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
@@ -32,11 +35,13 @@ public class SecurityConfig {
                 // /api/auth.
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh", "/api/auth/logout")
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh",
+                                "/api/auth/logout")
                         .permitAll().requestMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll()
                         // Container health check. Actuator is not routed by Caddy or the gateway.
                         .requestMatchers("/actuator/health/**", "/actuator/health").permitAll()
-                        // Phase 1: everything else needs ADMIN (ping included since #15).
+                        .requestMatchers(HttpMethod.GET, "/api/users/me", "/api/users/names").hasRole("TRAVELER")
+                        // Everything else needs ADMIN, ping included.
                         .anyRequest().hasRole("ADMIN"))
                 .oauth2ResourceServer(oauth -> oauth.bearerTokenResolver(bearerTokenResolver())
                         .jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))
@@ -72,6 +77,16 @@ public class SecurityConfig {
             }
             return header.resolve(request);
         };
+    }
+
+    /**
+     * ADMIN includes TRAVEL_MANAGER, which includes TRAVELER (docs/contracts.md):
+     * {@code hasRole("TRAVELER")} also lets the other two in. Spring Security reads
+     * this bean for the rules above. Same bean in every service.
+     */
+    @Bean
+    static RoleHierarchy roleHierarchy() {
+        return RoleHierarchyImpl.fromHierarchy("ROLE_ADMIN > ROLE_TRAVEL_MANAGER\nROLE_TRAVEL_MANAGER > ROLE_TRAVELER");
     }
 
     /** Claim {@code role: ADMIN} becomes authority {@code ROLE_ADMIN}. */

@@ -6,8 +6,9 @@ Login and tokens: [auth.md](auth.md). Rules for deletes: ADR-015. Error format: 
 
 ## Explain it in the audit
 
-1. Every route needs an `ADMIN` access token, like every API in phase 1: no token is 401, another
-   role is 403 (checked at the gateway and again in `user`).
+1. Every route needs an `ADMIN` access token, except the two below: no token is 401, another role is
+   403 (the role is checked in `user`). `GET /api/users/me` and `GET /api/users/names` are open to
+   the three roles (TP-99), and neither gives an email.
 2. Bad input is a 400 ProblemDetail, never a 500: Bean Validation on the body, typed path and query
    parameters, and one shared error handler (`web/ApiExceptionHandler`).
 3. Username and email are unique and stored in lower case. The service checks duplicates first
@@ -28,18 +29,22 @@ Login and tokens: [auth.md](auth.md). Rules for deletes: ADR-015. Error format: 
 
 ## Endpoints
 
-All need `Authorization: Bearer <ADMIN access token>`. Every error body is
+All need `Authorization: Bearer <access token>`, of an `ADMIN` unless the table says otherwise. Every error body is
 `application/problem+json`.
 
 | Method and path | Request | Success | Errors |
 |---|---|---|---|
 | `POST /api/users` | `{"username","email","fullName","password","role"}` | 201, `Location: /api/users/{id}`, user | 400 invalid field or password over 72 bytes, 409 username or email taken |
 | `GET /api/users?role=&page=&size=` | `role` optional; `page` ≥ 0 (default 0); `size` 1–100 (default 20) | 200 page, sorted by username | 400 unknown role or bad page/size |
+| `GET /api/users/names?ids=` (any role) | 1 to 50 ids, comma-separated | 200 `[{"id","fullName","role"}]`, no fixed order; an unknown or deleted id is left out | 400 no id, more than 50, or not a UUID |
 | `GET /api/users/{id}` | | 200 user | 400 id not a UUID, 404 |
 | `PUT /api/users/{id}` | `{"email","fullName","role","password"?}` | 200 user | 400, 404, 409 email taken / last ADMIN demoted / TRAVEL_MANAGER with travels moved to another role / edited by another request at the same time, 503 `travel` down |
 | `DELETE /api/users/{id}` | | 204 | 400, 404, 409 own account / last ADMIN / TRAVEL_MANAGER with travels, 503 `travel` down |
 
-`GET /api/users/me` and `GET /api/users/ping` (auth.md) are literal paths and are not taken as an id.
+`names`, `me` and `ping` ([auth.md](auth.md)) are literal paths and are not taken as an id.
+
+Public sign-up is `POST /api/auth/register` ([auth.md](auth.md#endpoints)). It uses the same field rules
+and the same duplicate checks as `POST /api/users`, and always creates a `TRAVELER`.
 
 ### Fields
 
@@ -93,6 +98,8 @@ How it's checked:
   ProblemDetail, nothing saved.
 
 ## Proof (dev stack, 2026-12-13)
+
+Before TP-99, when every API was ADMIN only. The ping routes still are.
 
 Logged in as the seeded ADMIN, then as the new TRAVELER:
 

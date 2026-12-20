@@ -2,6 +2,7 @@
 
 How login and access control work (ADR-013). Errors follow ADR-020 (ProblemDetail).
 Built in TP-13 (`user` service) and TP-15 (the gateway and every other service check tokens too).
+Opened to the three roles in TP-99. Who can call each route: [contracts.md](contracts.md#9-who-can-call-what).
 
 ## Explain it in the audit
 
@@ -10,12 +11,16 @@ Built in TP-13 (`user` service) and TP-15 (the gateway and every other service c
 2. Login gives a 15-minute **access token** (a JWT with the user id and role) and a 7-day
    **refresh token** in an `HttpOnly` cookie. The browser's JavaScript never sees the refresh token.
 3. Every request carries the access token. The service checks the signature, the expiry and the
-   issuer twice: at the gateway, then again in the service (gateway, user, travel, booking, payment).
-   Every API needs the `ADMIN` role in phase 1: no token is 401, another role is 403.
+   issuer twice: at the gateway, then again in the service (user, travel, booking, payment). The
+   gateway stops there. The service also checks the **role**: no token is 401, a role that is not
+   allowed is 403. `ADMIN` includes `TRAVEL_MANAGER`, which includes `TRAVELER`. A route that nobody
+   opened needs `ADMIN`.
 4. When the access token expires, the client calls `/api/auth/refresh`: the used refresh token is
    revoked and a new one is issued (rotation). If an already-used refresh token comes back, it was
    stolen: every session of that user is revoked.
 5. The database stores only BCrypt password hashes and SHA-256 hashes of refresh tokens.
+6. Anyone can sign up, and always becomes a `TRAVELER`. The request has no role field, so a `role`
+   sent in the body does nothing. Only an admin creates managers and admins.
 
 ## Endpoints
 
@@ -23,10 +28,11 @@ All behind the gateway at `https://travel.ayoubnachti.dev` (dev: `http://127.0.0
 
 | Method and path | Access | Request | Success | Errors |
 |---|---|---|---|---|
+| `POST /api/auth/register` | open | JSON `{"username","email","fullName","password"}`, same rules as [users-api.md](users-api.md#fields) | 201, the user is logged in: same body and cookie as login | 400 invalid field, 409 username or email taken |
 | `POST /api/auth/login` | open | JSON `{"username","password"}` | 200 `{"accessToken","tokenType":"Bearer","expiresIn":900}` + refresh cookie | 400 blank/invalid body, 401 bad credentials |
 | `POST /api/auth/refresh` | open (cookie) | refresh cookie | 200 same body + new cookie | 401 missing/unknown/expired/revoked/reused token (cookie cleared) |
 | `POST /api/auth/logout` | open (cookie) | refresh cookie | 204, cookie cleared | never fails |
-| `GET /api/users/me` | ADMIN | `Authorization: Bearer <token>` | 200 `{"id","username","role"}` | 401 no/invalid/expired token, 403 other role |
+| `GET /api/users/me` | any role | `Authorization: Bearer <token>` | 200 `{"id","username","role"}` | 401 no/invalid/expired token |
 | `GET /api/{users,travels,bookings,payment-methods}/ping` | ADMIN | `Authorization: Bearer <token>` | 200 service + instance id | 401, 403 (load-balancing check, README) |
 | `GET /.well-known/jwks.json` | internal only | | 200 public key (JWK Set) | not routed by Caddy or the gateway |
 
@@ -55,12 +61,12 @@ other, and the `kid` is the same on both. Two refreshes of the same token at the
 both succeed: the row is locked (`SELECT ... FOR UPDATE`), and the second one is treated as reuse
 (see Known limits).
 
-## Checks in every service (TP-15)
+## Checks in every service (TP-15, TP-99)
 
 | Where | What it checks | Open without a token |
 |---|---|---|
-| Gateway (WebFlux) | signature, expiry, issuer, role `ADMIN` on every `/api/**` route; anything else refused | `POST /api/auth/{login,refresh,logout}`, its own `/actuator/health` |
-| `user`, `travel`, `booking`, `payment` | the same again (a request that skips the gateway is refused) | `user`: the auth routes + JWKS; all: `/actuator/health` (container check, not routed) |
+| Gateway (WebFlux) | signature, expiry, issuer on every `/api/**` route, not the role; anything else refused, `/internal/**` included | `POST /api/auth/{register,login,refresh,logout}`, its own `/actuator/health` |
+| `user`, `travel`, `booking`, `payment` | the same again (a request that skips the gateway is refused), then the role | `user`: the auth routes + JWKS; all: `/actuator/health` (container check, not routed) |
 
 - **Public key:** the gateway and the services read `user`'s JWKS at
   `http://user:8080/.well-known/jwks.json` (env `USER_JWKS_URI`), inside the Docker network. Caddy
@@ -71,17 +77,19 @@ both succeed: the row is locked (`SELECT ... FOR UPDATE`), and the second one is
   minutes and needs a load-balanced client in every service.
 - **Same rules everywhere:** claim `role` → authority `ROLE_<role>`, issuer `travel-plan-user`, same
   401/403 ProblemDetail bodies (the gateway has a reactive copy of the handlers).
-- **Phase 2** opens routes per role in each `SecurityConfig` (gateway + service). Tokens and roles
-  stay the same.
+- **Roles:** each service has one `RoleHierarchy` bean in its `SecurityConfig`, so
+  `hasRole("TRAVELER")` also lets managers and admins in. Opening a route is one line there; the
+  gateway does not change. Open to the three roles since TP-99: `GET /api/users/me`,
+  `GET /api/users/names`, `GET /api/travels` and `GET /api/travels/{id}`.
 - **Not reachable from outside:** only Caddy publishes ports (80/443); it sends `/api/*` to the
   gateways and everything else to the Angular app. The services, `user`'s JWKS and every actuator
   are only on the internal Docker networks (`compose.yaml` publishes no ports, docs/ops/deploy.md).
 - **Deploy check:** `POST /api/auth/refresh` without a cookie must answer 401 ProblemDetail. Only
   `user` gives that answer (the gateway lets the route through), so it proves Caddy → gateway →
   `user` without needing a token.
-- **Tests:** each service has a `SecurityTest` (gateway: `GatewaySecurityTest`): no token 401,
-  `TRAVELER` / `TRAVEL_MANAGER` 403, `ADMIN` 200 (gateway: routed), changed / expired / other-key
-  token 401. A new controller is ADMIN-only without extra code; its tests send
+- **Tests:** each service has a `SecurityTest` (gateway: `GatewaySecurityTest`): no token 401, a role
+  that is not allowed 403, an allowed one 200 (gateway: every role is routed), changed / expired /
+  other-key token 401. A new controller is ADMIN-only without extra code; its tests send
   `TestSecurity.token("ADMIN")`.
 
 ### Proof (dev stack, 2026-12-11)
@@ -105,7 +113,7 @@ $ for i in 1 2 3 4; do curl ... -H "Authorization: Bearer $TOKEN" .../api/travel
 200 200 200 200
 ```
 
-The live 403 came with users CRUD (TP-16, 2026-12-13): a real `TRAVELER` token gets 403 from
+At that time every API was ADMIN only. The live 403 came with users CRUD (TP-16, 2026-12-13): a real `TRAVELER` token gets 403 from
 `users`, `travels`, `bookings` and `payment-methods` ([users-api.md](users-api.md#proof-dev-stack-2026-12-13)).
 
 ## Seeded ADMIN
@@ -119,6 +127,9 @@ the password. Changing the password in Vault later doesn't change the existing a
 
 - **Logout doesn't end the access token.** It stays valid until its `exp` (at most 15 minutes):
   services check tokens without calling `user` (ADR-013 consequence).
+- **No limit on sign-ups.** Anyone can create accounts as fast as the API answers, and there is no
+  email check: the address can be wrong or someone else's. A 409 also tells that a username or an
+  email is already used.
 - **No login rate limit or lockout.** Cut on 2026-12-11 (#14 closed, not planned). Passwords are
   BCrypt hashes and the seeded ADMIN password is 48 random characters, but nothing slows down
   repeated guesses. ADR-013 planned it.

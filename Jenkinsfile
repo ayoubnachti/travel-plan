@@ -12,6 +12,12 @@ pipeline {
         timeout(time: 45, unit: 'MINUTES')
     }
 
+    environment {
+        // TP-99: the Deploy stage is paused while the phase 1 audits are open. The server stays on
+        // the phase 1 tag. To turn it back on: 'true', in a PR (docs/ops/deploy.md, "Deploy pause").
+        AUTO_DEPLOY = 'false'
+    }
+
     stages {
         stage('Checkout') {
             steps {
@@ -297,6 +303,7 @@ pipeline {
             }
         }
 
+        // Paused by AUTO_DEPLOY, at the top of this file (TP-99).
         // TP-25: deploy every green build of main to the server (docs/ops/deploy.md, "Jenkins").
         // PR builds never deploy. disableConcurrentBuilds() stops two Jenkins builds overlapping
         // (not a deploy run by hand from a laptop at the same time: known limit in deploy.md).
@@ -304,6 +311,7 @@ pipeline {
         stage('Deploy') {
             when {
                 branch 'main'
+                environment name: 'AUTO_DEPLOY', value: 'true'
             }
             steps {
                 withCredentials([

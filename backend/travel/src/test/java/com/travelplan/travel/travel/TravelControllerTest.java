@@ -225,15 +225,33 @@ class TravelControllerTest {
     }
 
     @Test
-    void otherRolesGive403() throws Exception {
+    void everyRoleCanReadTravels() throws Exception {
+        given(travelService.findAll(null)).willReturn(List.of(travel));
+        given(travelService.findById(TRAVEL_ID)).willReturn(travel);
+
+        for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER", "ADMIN"}) {
+            String token = TestSecurity.token(role);
+
+            mvc.perform(get("/api/travels").header("Authorization", "Bearer " + token)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].id").value(TRAVEL_ID.toString()));
+            mvc.perform(get("/api/travels/" + TRAVEL_ID).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Morocco Discovery"));
+        }
+    }
+
+    @Test
+    void onlyAnAdminCanChangeTravels() throws Exception {
         for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER"}) {
             String token = TestSecurity.token(role);
 
-            expectProblem(mvc.perform(get("/api/travels").header("Authorization", "Bearer " + token)), 403);
-
             expectProblem(mvc.perform(post("/api/travels").header("Authorization", "Bearer " + token)
                     .contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE)), 403);
+            expectProblem(mvc.perform(put("/api/travels/" + TRAVEL_ID).header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON).content(VALID_UPDATE)), 403);
+            expectProblem(mvc.perform(delete("/api/travels/" + TRAVEL_ID).header("Authorization", "Bearer " + token)),
+                    403);
         }
+        verifyNoInteractions(travelService);
     }
 
     private ResultActions admin(MockHttpServletRequestBuilder request) throws Exception {

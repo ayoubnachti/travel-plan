@@ -10,7 +10,7 @@ no webhooks, no transactions. Stripe is a record marked unavailable (not offered
 
 ## Explain it in the audit
 
-1. Every route needs an `ADMIN` access token, like every API in phase 1 (401 without, 403 with
+1. Every route needs an `ADMIN` access token (401 without, 403 with
    another role). Both come back as ProblemDetail.
 2. **One record per provider** (`STRIPE`, `PAYPAL`): a second one gives 409. The service checks
    first; the `UNIQUE (provider)` constraint catches the case where both replicas create the same

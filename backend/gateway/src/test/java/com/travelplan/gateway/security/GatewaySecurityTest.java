@@ -14,10 +14,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 /**
- * The audit checks (ADR-013) at the gateway: no token 401, other roles 403,
- * ADMIN passes, bad tokens 401, token routes open. No service runs in this
- * test, so a request the gateway lets through ends in 503 (no instance):
- * "passed" means "not 401 and not 403".
+ * The audit checks (ADR-013) at the gateway: no token 401, bad tokens 401, a
+ * valid token of any role passes, token routes open, nothing outside /api. The
+ * services check the role. No service runs in this test, so a request the
+ * gateway lets through ends in 503 (no instance): "passed" means "not 401 and
+ * not 403".
  */
 @SpringBootTest(properties = "eureka.client.enabled=false")
 @Import(TestSecurity.class)
@@ -44,21 +45,12 @@ class GatewaySecurityTest {
     }
 
     @Test
-    void travelerTokenGives403ProblemDetail() {
-        call(TestSecurity.token("TRAVELER")).expectStatus().isForbidden().expectBody().jsonPath("$.detail")
-                .isEqualTo("This API needs the ADMIN role.");
-    }
-
-    @Test
-    void travelManagerTokenGives403() {
-        call(TestSecurity.token("TRAVEL_MANAGER")).expectStatus().isForbidden();
-    }
-
-    @Test
-    void adminTokenIsRoutedToEveryService() {
-        for (String path : new String[]{"/api/users/me", "/api/travels/ping", "/api/bookings/ping",
-                "/api/payment-methods/ping"}) {
-            passed(client.get().uri(path).header("Authorization", "Bearer " + TestSecurity.token("ADMIN")).exchange());
+    void everyRoleIsRoutedToEveryService() {
+        for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER", "ADMIN"}) {
+            for (String path : new String[]{"/api/users/me", "/api/travels/ping", "/api/bookings/ping",
+                    "/api/payment-methods/ping"}) {
+                passed(client.get().uri(path).header("Authorization", "Bearer " + TestSecurity.token(role)).exchange());
+            }
         }
     }
 
@@ -84,18 +76,22 @@ class GatewaySecurityTest {
     }
 
     @Test
-    void refreshIsOpenEvenWithAnExpiredToken() {
+    void tokenRoutesAreOpenEvenWithAnExpiredToken() {
         Instant longAgo = Instant.now().minus(Duration.ofMinutes(30));
         String expired = TestSecurity.token("ADMIN", TestSecurity.ISSUER, longAgo, TestSecurity.keys());
         passed(client.post().uri("/api/auth/refresh").header("Authorization", "Bearer " + expired).exchange());
         passed(client.post().uri("/api/auth/login").exchange());
+        passed(client.post().uri("/api/auth/register").exchange());
     }
 
     @Test
     void pathsOutsideTheApiAreRefused() {
         client.get().uri("/actuator/env").exchange().expectStatus().isUnauthorized();
-        client.get().uri("/actuator/env").header("Authorization", "Bearer " + TestSecurity.token("ADMIN")).exchange()
-                .expectStatus().isForbidden();
+        for (String path : new String[]{"/actuator/env", "/internal/bookings/active"}) {
+            client.get().uri(path).header("Authorization", "Bearer " + TestSecurity.token("ADMIN")).exchange()
+                    .expectStatus().isForbidden().expectBody().jsonPath("$.detail")
+                    .isEqualTo("You don't have access to this API.");
+        }
     }
 
     private WebTestClient.ResponseSpec call(String token) {

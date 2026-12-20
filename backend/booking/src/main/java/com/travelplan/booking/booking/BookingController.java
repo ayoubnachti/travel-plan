@@ -19,8 +19,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Travelers per travel (docs/booking-api.md). ADMIN only, like every API
- * (SecurityConfig). Errors: ApiExceptionHandler.
+ * Travelers per travel (docs/booking-api.md). ADMIN only (SecurityConfig).
+ * Errors: ApiExceptionHandler.
  */
 @RestController
 @RequestMapping("/api/bookings")

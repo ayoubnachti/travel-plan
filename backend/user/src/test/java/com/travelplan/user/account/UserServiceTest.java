@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.travelplan.user.account.UserDtos.CreateUserRequest;
+import com.travelplan.user.account.UserDtos.SignUpRequest;
 import com.travelplan.user.account.UserDtos.UpdateUserRequest;
 import com.travelplan.user.auth.RefreshTokenRepository;
 import com.travelplan.user.client.DependencyUnavailableException;
@@ -69,6 +70,19 @@ class UserServiceTest {
     }
 
     @Test
+    void signUpAlwaysCreatesATravelerWithTheSameRulesAsCreate() {
+        User created = service
+                .signUp(new SignUpRequest("Salma", " Salma@Example.com ", " Salma Idrissi ", "long-enough-pass"));
+
+        assertThat(created.getRole()).isEqualTo(Role.TRAVELER);
+        assertThat(created.getUsername()).isEqualTo("salma");
+        assertThat(created.getEmail()).isEqualTo("salma@example.com");
+        assertThat(created.getFullName()).isEqualTo("Salma Idrissi");
+        assertThat(ENCODER.matches("long-enough-pass", created.getPasswordHash())).isTrue();
+        verify(users).saveAndFlush(created);
+    }
+
+    @Test
     void duplicateUsernameIs409() {
         given(users.existsByUsername("traveler1")).willReturn(true);
 
@@ -108,6 +122,14 @@ class UserServiceTest {
         given(users.findById(id)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.get(id)).isInstanceOf(UserNotFoundException.class);
+    }
+
+    @Test
+    void findAllReturnsTheUsersThatExist() {
+        List<UUID> ids = List.of(traveler.getId(), UUID.randomUUID());
+        given(users.findAllById(ids)).willReturn(List.of(traveler));
+
+        assertThat(service.findAll(ids)).containsExactly(traveler);
     }
 
     // --- update

@@ -2,6 +2,8 @@ package com.travelplan.booking.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -13,7 +15,8 @@ import org.springframework.security.web.SecurityFilterChain;
  * Access rules of the booking service (ADR-013). A resource server: it checks
  * the access token signed by the user service on every request, even when the
  * gateway already did, so a request that skips the gateway is still refused.
- * Phase 1: every API needs the ADMIN role. Phase 2 opens routes per role here.
+ * Every API still needs the ADMIN role. Subscribing and My trips open to the
+ * other roles here with their own ticket (docs/contracts.md, section 9).
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
@@ -35,6 +38,16 @@ public class SecurityConfig {
                 .httpBasic(basic -> basic.disable()).formLogin(form -> form.disable())
                 .logout(logout -> logout.disable());
         return http.build();
+    }
+
+    /**
+     * ADMIN includes TRAVEL_MANAGER, which includes TRAVELER (docs/contracts.md):
+     * {@code hasRole("TRAVELER")} also lets the other two in. Spring Security reads
+     * this bean for the rules above. Same bean in every service.
+     */
+    @Bean
+    static RoleHierarchy roleHierarchy() {
+        return RoleHierarchyImpl.fromHierarchy("ROLE_ADMIN > ROLE_TRAVEL_MANAGER\nROLE_TRAVEL_MANAGER > ROLE_TRAVELER");
     }
 
     /**
