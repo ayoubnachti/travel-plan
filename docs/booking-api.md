@@ -8,7 +8,7 @@ ADR-020. Cross-service consistency: ADR-005.
 
 ## Explain it in the audit
 
-1. Every route needs an `ADMIN` access token, like every API in phase 1 (401 without, 403 with
+1. Every route needs an `ADMIN` access token (401 without, 403 with
    another role).
 2. Adding a traveler asks two other services first, through Eureka and with the caller's token:
    `user` (does the user exist, is it a `TRAVELER`?) and `travel` (does the travel exist, has it

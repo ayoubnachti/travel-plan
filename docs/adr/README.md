@@ -18,7 +18,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [010](010-ci-home-and-tool-access.md) | CI home and tool access | Accepted (amended in TP-29) |
 | [011](011-ansible.md) | Ansible | Accepted (amended in TP-23, TP-26, TP-38) |
 | [012](012-observability.md) | Observability | Replaced by ADR-023 |
-| [013](013-authentication-and-authorization.md) | Authentication and authorization | Accepted (amended 2026-12-11: Dec 11 scope cut) |
+| [013](013-authentication-and-authorization.md) | Authentication and authorization | Accepted (amended 2026-12-11: Dec 11 scope cut; in TP-99: routes open per role) |
 | [014](014-payments.md) | Payments | Replaced by ADR-022 |
 | [015](015-deleting-managers.md) | Deleting managers | Accepted |
 | [016](016-tls-and-secrets.md) | TLS and secrets | Accepted (amended in TP-24, TP-25, TP-38) |

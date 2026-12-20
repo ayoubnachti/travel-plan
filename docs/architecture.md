@@ -37,7 +37,7 @@ Compose on one OCI server, deployed by Ansible. The decisions behind it are in t
    and the events wait in the outbox. PostgreSQL, Neo4j, RabbitMQ, Caddy and the server itself
    have one instance each ([ops/failover.md](ops/failover.md), ADR-003).
 7. **Is there an API gateway?** Yes, Spring Cloud Gateway, two replicas behind Caddy. It routes
-   `/api/<resource>/**` to the service, checks the JWT and the `ADMIN` role, retries reads, and
+   `/api/<resource>/**` to the service, checks the JWT (each service checks the role), retries reads, and
    adds `X-Instance-Id` to every answer (ADR-003, ADR-013, ADR-020).
 8. **Can you trace a request across services?** Yes. Every service sends its spans to Tempo
    (OpenTelemetry, every request kept). The gateway starts the trace and passes the W3C
@@ -120,11 +120,11 @@ API details: [auth.md](auth.md), [users-api.md](users-api.md), [booking-api.md](
    memory ([auth.md](auth.md)).
 2. Caddy ends TLS and sends `/api/*` to one of the two gateways, skipping one that fails
    ([ops/caddy.md](ops/caddy.md)).
-3. The gateway checks the token's signature with `user`'s public key (JWKS, cached) and the
-   `ADMIN` role. No token: 401. Another role: 403.
+3. The gateway checks the token's signature with `user`'s public key (JWKS, cached). No valid
+   token: 401.
 4. The gateway's load balancer picks a `travel` replica that Eureka lists and that passed its last
    health check. The path is not changed (ADR-020).
-5. `travel` checks the token again, reads `travel_db`, and answers.
+5. `travel` checks the token again and the role (403 if not allowed), reads `travel_db`, and answers.
 6. The gateway adds `X-Instance-Id` (the replica that answered) and sends the answer back. If the
    connection to the replica failed, it retries the `GET` on another one first.
 
