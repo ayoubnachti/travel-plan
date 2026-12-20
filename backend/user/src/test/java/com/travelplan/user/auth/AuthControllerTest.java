@@ -2,12 +2,16 @@ package com.travelplan.user.auth;
 
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.travelplan.user.account.UserConflictException;
+import com.travelplan.user.account.UserDtos.SignUpRequest;
 import com.travelplan.user.security.TestSecurity;
 import com.travelplan.user.token.AccessToken;
 import jakarta.servlet.http.Cookie;
@@ -26,6 +30,10 @@ import org.springframework.test.web.servlet.MockMvc;
 class AuthControllerTest {
 
     static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
+
+    private static final String SIGN_UP = """
+            {"username":"salma","email":"salma@example.com","fullName":"Salma Idrissi",
+             "password":"long-enough-pass"}""";
 
     @Autowired
     private MockMvc mvc;
@@ -49,6 +57,55 @@ class AuthControllerTest {
                         allOf(containsString("refresh_token=raw-refresh"), containsString("Path=/api/auth"),
                                 containsString("Max-Age=604800"), containsString("Secure"), containsString("HttpOnly"),
                                 containsString("SameSite=Strict"))));
+    }
+
+    @Test
+    void registerNeedsNoTokenAndLogsTheUserIn() throws Exception {
+        given(authService
+                .register(new SignUpRequest("salma", "salma@example.com", "Salma Idrissi", "long-enough-pass")))
+                .willReturn(session);
+
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(SIGN_UP))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.accessToken").value("access.jwt"))
+                .andExpect(jsonPath("$.tokenType").value("Bearer")).andExpect(jsonPath("$.expiresIn").value(900))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Set-Cookie", containsString("refresh_token=raw-refresh")));
+    }
+
+    @Test
+    void registerIgnoresARoleInTheBody() throws Exception {
+        // Same request object as without a role: nothing carries ADMIN to the service.
+        given(authService
+                .register(new SignUpRequest("salma", "salma@example.com", "Salma Idrissi", "long-enough-pass")))
+                .willReturn(session);
+
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(SIGN_UP.replace("}", ",\"role\":\"ADMIN\"}"))).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.accessToken").value("access.jwt"));
+    }
+
+    @Test
+    void registerWithInvalidFieldsGives400() throws Exception {
+        String[] bodies = {SIGN_UP.replace("\"salma\"", "\"ab\""), SIGN_UP.replace("\"salma\"", "\"bad name!\""),
+                SIGN_UP.replace("salma@example.com", "not-an-email"), SIGN_UP.replace("Salma Idrissi", "  "),
+                SIGN_UP.replace("long-enough-pass", "short"), SIGN_UP.replace("long-enough-pass", "x".repeat(73)), "{}",
+                "{not json"};
+        for (String body : bodies) {
+            mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(header().string("Content-Type", containsString("application/problem+json")));
+        }
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void registerWithATakenUsernameGives409() throws Exception {
+        given(authService.register(any())).willThrow(new UserConflictException("Username 'salma' is already taken."));
+
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(SIGN_UP))
+                .andExpect(status().isConflict())
+                .andExpect(header().string("Content-Type", containsString("application/problem+json")))
+                .andExpect(jsonPath("$.detail").value("Username 'salma' is already taken."));
     }
 
     @Test

@@ -2,12 +2,17 @@ package com.travelplan.user.account;
 
 import com.travelplan.user.account.UserDtos.CreateUserRequest;
 import com.travelplan.user.account.UserDtos.UpdateUserRequest;
+import com.travelplan.user.account.UserDtos.UserName;
 import com.travelplan.user.account.UserDtos.UserPage;
 import com.travelplan.user.account.UserDtos.UserResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -25,10 +30,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Users CRUD for the admin dashboard (TP-16). ADMIN only, like every API in
- * phase 1 (SecurityConfig). Errors: ApiExceptionHandler (ADR-020).
- * {@code /api/users/me} and {@code /api/users/ping} are literal paths, so they
- * win over {@code /{id}}.
+ * Users CRUD for the admin dashboard (TP-16), ADMIN only, and the names lookup,
+ * open to the three roles (SecurityConfig). Errors: ApiExceptionHandler
+ * (ADR-020). {@code /names}, {@code /me} and {@code /ping} are literal paths,
+ * so they win over {@code /{id}}.
  */
 @RestController
 @RequestMapping("/api/users")
@@ -53,6 +58,15 @@ class UserController {
     UserPage list(@RequestParam(required = false) Role role, @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return UserPage.of(userService.list(role, PageRequest.of(page, size, Sort.by("username"))));
+    }
+
+    /**
+     * Names to show next to ids (TP-99). 50 ids at most: more would not fit in a
+     * URL safely. An unknown or deleted id is left out.
+     */
+    @GetMapping("/names")
+    List<UserName> names(@RequestParam @NotEmpty @Size(max = 50) List<@NotNull UUID> ids) {
+        return userService.findAll(ids).stream().map(UserName::of).toList();
     }
 
     @GetMapping("/{id}")

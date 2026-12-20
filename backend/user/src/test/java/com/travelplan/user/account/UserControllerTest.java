@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.travelplan.user.client.DependencyUnavailableException;
 import com.travelplan.user.security.TestSecurity;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -183,6 +184,43 @@ class UserControllerTest {
         expectProblem(admin(get("/api/users/not-a-uuid")), 400);
     }
 
+    // --- names
+
+    @Test
+    void everyRoleCanLookUpNamesAndSeesNoPrivateField() throws Exception {
+        UUID unknown = UUID.randomUUID();
+        given(userService.findAll(List.of(traveler.getId(), unknown))).willReturn(List.of(traveler));
+
+        for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER", "ADMIN"}) {
+            mvc.perform(get("/api/users/names").param("ids", traveler.getId() + "," + unknown).header("Authorization",
+                    "Bearer " + TestSecurity.token(role))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].id").value(traveler.getId().toString()))
+                    .andExpect(jsonPath("$[0].fullName").value("Traveler One"))
+                    .andExpect(jsonPath("$[0].role").value("TRAVELER")).andExpect(jsonPath("$[0].email").doesNotExist())
+                    .andExpect(jsonPath("$[0].username").doesNotExist());
+        }
+    }
+
+    @Test
+    void namesAcceptFiftyIdsAtMost() throws Exception {
+        given(userService.findAll(any())).willReturn(List.of());
+        String id = UUID.randomUUID().toString();
+
+        admin(get("/api/users/names").param("ids", String.join(",", Collections.nCopies(50, id))))
+                .andExpect(status().isOk());
+        expectProblem(admin(get("/api/users/names").param("ids", String.join(",", Collections.nCopies(51, id)))), 400);
+    }
+
+    @Test
+    void badIdsGive400() throws Exception {
+        String id = UUID.randomUUID().toString();
+        expectProblem(admin(get("/api/users/names")), 400);
+        expectProblem(admin(get("/api/users/names").param("ids", "")), 400);
+        expectProblem(admin(get("/api/users/names").param("ids", id + ",not-a-uuid")), 400);
+        expectProblem(admin(get("/api/users/names").param("ids", id + ",," + id)), 400);
+    }
+
     // --- update
 
     @Test
@@ -260,11 +298,12 @@ class UserControllerTest {
                 .value("The travel service is not available right now. Try again in a few seconds."));
     }
 
-    // --- security (ADR-013): every route ADMIN only
+    // --- security (ADR-013): ADMIN only, except the names lookup
 
     @Test
     void noTokenGives401() throws Exception {
         expectProblem(mvc.perform(get("/api/users")), 401);
+        expectProblem(mvc.perform(get("/api/users/names").param("ids", traveler.getId().toString())), 401);
         expectProblem(mvc.perform(post("/api/users").contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE)),
                 401);
     }
@@ -274,6 +313,8 @@ class UserControllerTest {
         for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER"}) {
             String token = TestSecurity.token(role);
             expectProblem(mvc.perform(get("/api/users").header("Authorization", "Bearer " + token)), 403);
+            expectProblem(mvc.perform(get("/api/users/" + traveler.getId()).header("Authorization", "Bearer " + token)),
+                    403);
             expectProblem(
                     mvc.perform(delete("/api/users/" + traveler.getId()).header("Authorization", "Bearer " + token)),
                     403);

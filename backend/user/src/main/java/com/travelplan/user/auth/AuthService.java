@@ -1,7 +1,9 @@
 package com.travelplan.user.auth;
 
 import com.travelplan.user.account.User;
+import com.travelplan.user.account.UserDtos.SignUpRequest;
 import com.travelplan.user.account.UserRepository;
+import com.travelplan.user.account.UserService;
 import com.travelplan.user.token.AccessTokenIssuer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -19,15 +21,16 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 /**
- * Login, refresh and logout (ADR-013). The refresh token is 32 random bytes;
- * only its SHA-256 hash is stored. Every refresh revokes the used token and
- * issues a new one (rotation).
+ * Sign-up, login, refresh and logout (ADR-013). The refresh token is 32 random
+ * bytes; only its SHA-256 hash is stored. Every refresh revokes the used token
+ * and issues a new one (rotation).
  */
 @Service
 public class AuthService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    private final UserService userService;
     private final UserRepository users;
     private final RefreshTokenRepository refreshTokens;
     private final PasswordEncoder passwordEncoder;
@@ -40,8 +43,10 @@ public class AuthService {
      */
     private final String dummyHash;
 
-    AuthService(UserRepository users, RefreshTokenRepository refreshTokens, PasswordEncoder passwordEncoder,
-            AccessTokenIssuer accessTokenIssuer, AuthProperties properties, Clock clock) {
+    AuthService(UserService userService, UserRepository users, RefreshTokenRepository refreshTokens,
+            PasswordEncoder passwordEncoder, AccessTokenIssuer accessTokenIssuer, AuthProperties properties,
+            Clock clock) {
+        this.userService = userService;
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.passwordEncoder = passwordEncoder;
@@ -49,6 +54,15 @@ public class AuthService {
         this.properties = properties;
         this.clock = clock;
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
+    }
+
+    /**
+     * Creates the TRAVELER account and logs it in (TP-99). One transaction: no
+     * account without its session, and no session without its account.
+     */
+    @Transactional
+    public Session register(SignUpRequest request) {
+        return startSession(userService.signUp(request));
     }
 
     @Transactional

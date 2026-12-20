@@ -1,5 +1,6 @@
 package com.travelplan.user.auth;
 
+import com.travelplan.user.account.UserDtos.SignUpRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -17,9 +18,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Login, refresh, logout (ADR-013). Open routes: they are how a client gets a
- * token. The access token goes in the body (kept in memory by the SPA), the
- * refresh token only in the HttpOnly cookie.
+ * Sign-up, login, refresh, logout (ADR-013). Open routes: they are how a client
+ * gets a token. The access token goes in the body (kept in memory by the SPA),
+ * the refresh token only in the HttpOnly cookie.
  */
 @RestController
 @RequestMapping(RefreshCookies.PATH)
@@ -39,15 +40,21 @@ class AuthController {
     record TokenResponse(String accessToken, String tokenType, long expiresIn) {
     }
 
+    /** Public sign-up (TP-99): always a TRAVELER, logged in at once. */
+    @PostMapping("/register")
+    ResponseEntity<TokenResponse> register(@Valid @RequestBody SignUpRequest request) {
+        return respond(HttpStatus.CREATED, authService.register(request));
+    }
+
     @PostMapping("/login")
     ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
-        return respond(authService.login(request.username(), request.password()));
+        return respond(HttpStatus.OK, authService.login(request.username(), request.password()));
     }
 
     @PostMapping("/refresh")
     ResponseEntity<TokenResponse> refresh(
             @CookieValue(name = RefreshCookies.NAME, required = false) String refreshToken) {
-        return respond(authService.refresh(refreshToken));
+        return respond(HttpStatus.OK, authService.refresh(refreshToken));
     }
 
     @PostMapping("/logout")
@@ -64,11 +71,11 @@ class AuthController {
                 .body(problem);
     }
 
-    private ResponseEntity<TokenResponse> respond(Session session) {
+    private ResponseEntity<TokenResponse> respond(HttpStatus status, Session session) {
         // Measured from the session's own "now": no second clock read, so no 899 /
         // 604799.
         long expiresIn = Duration.between(session.issuedAt(), session.accessToken().expiresAt()).toSeconds();
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE,
                         cookies.create(session.refreshToken(), session.refreshTokenExpiresAt(), session.issuedAt())
                                 .toString())
