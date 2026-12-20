@@ -198,6 +198,7 @@ step-by-step guides; some have one too.
 | Data schemas (PostgreSQL, Neo4j) | [docs/schema.md](docs/schema.md) |
 | Security | [docs/security.md](docs/security.md) |
 | CI/CD | [docs/ci-cd.md](docs/ci-cd.md), server: [docs/ops/ci-server.md](docs/ops/ci-server.md) |
+| Phase 2 (Let's Travel) | [contracts](docs/contracts.md) (endpoints, events, access and pages per role) |
 | Libraries | [docs/libraries.md](docs/libraries.md) |
 | Ansible and deploy | [docs/ops/ansible.md](docs/ops/ansible.md), [docs/ops/deploy.md](docs/ops/deploy.md) |
 | Failover and load test | [docs/ops/failover.md](docs/ops/failover.md) |
