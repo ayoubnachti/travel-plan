@@ -35,7 +35,9 @@ model and how to change them: [ops/ci-server.md](ops/ci-server.md).
    not `<type>/TP-<n>-<words>` or the title is not `<type>(<scope>): TP-<n> <text>`. Allowed types:
    `feat`, `fix`, `docs`, `chore`, `test`, `build`, `ci`, `refactor`, `perf`. Dependabot PRs skip
    this check. Code style: Spotless in `mvn verify` (Java), ESLint and Prettier (frontend).
-7. **How does a deploy happen?** Only on `main`, and only after every other stage is green. The
+7. **How does a deploy happen?** The automatic deploy is paused since 2026-12-20, until the phase 1
+   audits end ([ops/deploy.md](ops/deploy.md#deploy-pause-tp-99)). When it is on: only on `main`,
+   and only after every other stage is green. The
    `Deploy` stage runs `scripts/ci-deploy.sh`, which runs `deploy.yml` over SSH with the deploy
    key. Ansible builds the images on the server, starts them, and checks the public URL and the
    dashboard ([ops/deploy.md](ops/deploy.md)). There is no automatic rollback.
@@ -63,7 +65,7 @@ timeout, timestamps.
 | Backend Build and Test | `agent-backend`, JDK 25 | a backend module changed | `./mvnw clean verify` per module, two modules at a time | a test fails, Spotless fails, or an unlisted `[WARNING]` line |
 | SonarQube Analysis and Quality Gate | `agent-backend` | a backend module changed | one analysis per module (`travel-plan-<module>`), PR analysis on PRs, JaCoCo coverage; then the gate | the gate is not `OK` |
 | Frontend CI | `agent-frontend`, Node | `frontend/` changed | `npm ci`, `ng lint`, `prettier --check`, Vitest with coverage, `ng build`, then SonarQube (`travel-plan-web`) and its gate | any step fails, or the gate is not `OK` |
-| Deploy | `agent-backend` | `main` only | `scripts/ci-deploy.sh` → `deploy.yml` (`-e app_provision=false`) | Ansible fails, a login or password file is missing on the server, or the public URL or the dashboard does not answer |
+| Deploy (paused, TP-99) | `agent-backend` | `main` only, and `AUTO_DEPLOY` is `'true'` | `scripts/ci-deploy.sh` → `deploy.yml` (`-e app_provision=false`) | Ansible fails, a login or password file is missing on the server, or the public URL or the dashboard does not answer |
 
 After every build: JUnit results are published, and the JaCoCo reports are kept as build
 artifacts.
