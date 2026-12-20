@@ -41,8 +41,8 @@ class RemoteClientsConfig {
      * Runs before the load balancer's interceptor (registered first), so the URL
      * host is still the service name.
      * <ul>
-     * <li>Sends the caller's token on: user is ADMIN-only too (ADR-013). Known
-     * limit (docs/auth.md): travel has no service identity of its own.</li>
+     * <li>Sends the caller's token on: user checks it too (ADR-013). Known limit
+     * (docs/auth.md): travel has no service identity of its own.</li>
      * <li>No answer at all (connection refused, timeout, no live replica in Eureka)
      * becomes {@link DependencyUnavailableException} → 503.</li>
      * </ul>

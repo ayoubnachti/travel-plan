@@ -51,7 +51,7 @@ class SecurityTest {
     @Test
     void travelerTokenGives403ProblemDetail() throws Exception {
         expectProblem(call(TestSecurity.token("TRAVELER")), 403)
-                .andExpect(jsonPath("$.detail").value("This API needs the ADMIN role."));
+                .andExpect(jsonPath("$.detail").value("You don't have access to this API."));
     }
 
     @Test
