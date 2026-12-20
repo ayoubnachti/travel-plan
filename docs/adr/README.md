@@ -6,7 +6,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 
 | ADR | Title | Status |
 |---|---|---|
-| [001](001-phase-1-scope.md) | Phase 1 scope | Accepted (amended in TP-38: Dec 11 scope cut) |
+| [001](001-phase-1-scope.md) | Phase 1 scope | Accepted (amended in TP-38: Dec 11 scope cut; in TP-99: one repository for both phases) |
 | [002](002-service-boundaries.md) | Service boundaries | Accepted (amended in TP-38) |
 | [003](003-load-balancing-and-failover.md) | Load balancing and failover | Accepted (amended in TP-28; Caddy to two gateways tested 2026-12-14) |
 | [004](004-no-kubernetes.md) | No Kubernetes | Accepted (amended in TP-38) |
