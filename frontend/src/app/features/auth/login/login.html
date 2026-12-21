@@ -1,67 +1,42 @@
-<div class="login-page d-flex align-items-center justify-content-center">
-  <section class="login-card card border-0 shadow-sm">
-    <div class="card-body p-4 p-md-5">
-      <div class="text-center mb-4">
-        <h1 class="h3 fw-bold mb-2">TravelPlan</h1>
-        <p class="text-secondary mb-0">Travel planning for everyone</p>
-      </div>
-
-      <h2 class="h5 fw-semibold mb-4">Sign in to your account</h2>
-
-      @if (errorMessage(); as message) {
-        <div class="alert alert-danger" role="alert">
-          {{ message }}
-        </div>
-      }
-
-      <form [formGroup]="loginForm" (ngSubmit)="submit()" novalidate>
-        <div class="mb-3">
-          <label for="username" class="form-label">Username</label>
-          <input
-            id="username"
-            type="text"
-            class="form-control"
-            formControlName="username"
-            autocomplete="username"
-            [class.is-invalid]="
-              loginForm.controls.username.invalid && loginForm.controls.username.touched
-            "
-          />
-          @if (loginForm.controls.username.invalid && loginForm.controls.username.touched) {
-            <div class="invalid-feedback">Username is required.</div>
-          }
-        </div>
-
-        <div class="mb-4">
-          <label for="password" class="form-label">Password</label>
-          <input
-            id="password"
-            type="password"
-            class="form-control"
-            formControlName="password"
-            autocomplete="current-password"
-            [class.is-invalid]="
-              loginForm.controls.password.invalid && loginForm.controls.password.touched
-            "
-          />
-          @if (loginForm.controls.password.invalid && loginForm.controls.password.touched) {
-            <div class="invalid-feedback">Password is required.</div>
-          }
-        </div>
-
-        <button type="submit" class="btn btn-dark w-100" [disabled]="loading()">
-          @if (loading()) {
-            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-            Signing in...
-          } @else {
-            Sign in
-          }
-        </button>
-      </form>
-
-      <p class="text-center mt-4 mb-0">
-        New to TravelPlan? <a routerLink="/register">Create an account</a>
-      </p>
+<app-auth-card
+  subtitle="Travel planning for everyone"
+  title="Sign in to your account"
+  footerPrompt="New to TravelPlan?"
+  linkText="Create an account"
+  linkPath="/register"
+  [compact]="true"
+>
+  @if (errorMessage(); as message) {
+    <div class="alert alert-danger" role="alert">
+      {{ message }}
     </div>
-  </section>
-</div>
+  }
+
+  <form [formGroup]="loginForm" (ngSubmit)="submit()" novalidate>
+    <app-auth-field
+      id="username"
+      label="Username"
+      autocomplete="username"
+      errorMessage="Username is required."
+      [control]="loginForm.controls.username"
+    />
+    <app-auth-field
+      id="password"
+      label="Password"
+      type="password"
+      autocomplete="current-password"
+      errorMessage="Password is required."
+      [control]="loginForm.controls.password"
+      [last]="true"
+    />
+
+    <button type="submit" class="btn btn-dark w-100" [disabled]="loading()">
+      @if (loading()) {
+        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+        Signing in...
+      } @else {
+        Sign in
+      }
+    </button>
+  </form>
+</app-auth-card>

@@ -1,19 +1,20 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 
+import { submitAuthRequest } from '../../../core/auth/auth-form';
 import { AuthService } from '../../../core/auth/auth.service';
-import { homePathForRole } from '../../../core/auth/roles';
 import { notBlank } from '../../../core/forms/validators';
 import { problemMessage } from '../../../core/http/problem-message';
+import { AuthCard } from '../auth-card';
+import { AuthField } from '../auth-field';
 import { passwordValidators } from '../../users/password.validators';
 
 @Component({
   selector: 'app-register',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, AuthCard, AuthField],
   templateUrl: './register.html',
-  styleUrl: './register.scss',
 })
 export class Register {
   private readonly formBuilder = inject(FormBuilder);
@@ -44,19 +45,13 @@ export class Register {
       return;
     }
 
-    this.loading.set(true);
-    this.errorMessage.set(null);
-
-    this.authService.register(this.registerForm.getRawValue()).subscribe({
-      next: (user) => {
-        this.loading.set(false);
-        void this.router.navigate([homePathForRole(user.role)]);
-      },
-      error: (error: unknown) => {
-        this.errorMessage.set(this.getErrorMessage(error));
-        this.loading.set(false);
-      },
-    });
+    submitAuthRequest(
+      this.authService.register(this.registerForm.getRawValue()),
+      this.router,
+      this.loading,
+      this.errorMessage,
+      (error) => this.getErrorMessage(error),
+    );
   }
 
   private getErrorMessage(error: unknown): string {
