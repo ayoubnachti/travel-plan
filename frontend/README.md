@@ -1,6 +1,6 @@
-# TravelPlan Admin
+# TravelPlan Web
 
-Angular admin dashboard for the Travel-Plan project.
+Angular web application for the Travel-Plan project.
 
 ## Requirements
 
@@ -27,11 +27,37 @@ npm ci
 
 The development server is available at `http://localhost:4200/`.
 
+## Authentication and authorization
+
+The existing authentication service keeps the access token in memory and uses the refresh-cookie
+flow described in [docs/auth.md](../docs/auth.md). Login uses the returned role to send each user to
+their homepage:
+
+- `TRAVELER` → `/browse`
+- `TRAVEL_MANAGER` → `/travels`
+- `ADMIN` → `/users`
+
+The route guard refreshes an expired session, requires authentication for application pages, and
+redirects an authenticated user who lacks permission to their own role homepage. The root route
+uses the same centralized role-to-homepage mapping. Backend authorization remains authoritative.
+
+## Travel pages
+
+- `/browse` shows upcoming travels with destinations, dates, capacity and price; `/browse/:id`
+  displays travel details.
+- `/travels` is available to `TRAVEL_MANAGER` and `ADMIN`. Managers see and can edit only their own
+  travels; the backend derives ownership from the signed-in identity. Admins retain the existing
+  travel-management page.
+- `/users`, `/travelers`, and `/payment-methods` remain `ADMIN` only.
+
+The shell's admin-oriented navigation is unchanged; role-specific menus are part of the separate
+L2 navigation work.
+
 ## Admin features
 
 - `/users` provides user search, role filtering, pagination, account CRUD, and travel-manager reassignment when deletion conflicts with assigned travels.
 - `/travelers` provides travel selection, traveler listing and capacity, adding TRAVELER accounts to a travel, and confirmed traveler removal.
-- `/travels` provides travel list/details, CRUD, optimistic-locking updates, and management of destinations, activities, accommodations, and transports.
+- `/travels` provides travel list/details, CRUD, price editing, optimistic-locking updates, and management of destinations, activities, accommodations, and transports.
 - `/payment-methods` provides payment-method CRUD and HTTP 409 handling for in-use provider records.
 - Search on `/users` is performed in the browser against the currently loaded page because the users API exposes no search parameter.
 

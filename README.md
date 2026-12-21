@@ -133,7 +133,8 @@ curl -s http://127.0.0.1:8080/api/auth/register -H 'Content-Type: application/js
 ```
 
 Endpoints, tokens, cookie and known limits: [docs/auth.md](docs/auth.md). Users CRUD:
-[docs/users-api.md](docs/users-api.md). Travelers per travel (bookings, capacity, `travel.deleted`):
+[docs/users-api.md](docs/users-api.md). Travel offers, ownership, browse and detail:
+[docs/travel-api.md](docs/travel-api.md). Travelers per travel (bookings, capacity, `travel.deleted`):
 [docs/booking-api.md](docs/booking-api.md). How `travel` publishes `travel.deleted` (outbox, relay, contract):
 [docs/travel-events.md](docs/travel-events.md). How `user` publishes `user.deleted` and booking frees the
 places: [docs/user-events.md](docs/user-events.md). Payment methods CRUD (Stripe marked unavailable, 409 on
