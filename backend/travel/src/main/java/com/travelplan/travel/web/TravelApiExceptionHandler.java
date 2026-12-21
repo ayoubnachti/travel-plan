@@ -2,8 +2,10 @@ package com.travelplan.travel.web;
 
 import com.travelplan.travel.client.DependencyUnavailableException;
 import com.travelplan.travel.client.RemoteNotFoundException;
+import com.travelplan.travel.service.TravelAccessDeniedException;
 import com.travelplan.travel.service.TravelConflictException;
 import com.travelplan.travel.service.TravelNotFoundException;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -28,9 +30,19 @@ class TravelApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 
+    @ExceptionHandler(TravelAccessDeniedException.class)
+    ProblemDetail forbidden(TravelAccessDeniedException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     ProblemDetail invalidInput(IllegalArgumentException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    ProblemDetail invalidParameters(ConstraintViolationException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid request parameters.");
     }
 
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
