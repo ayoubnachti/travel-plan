@@ -100,6 +100,16 @@ bookings gone, the other's kept, each travel one place back, once). End to end:
 `booking_svc` rights on the vhost: configure and read `travel.events` + `user.events` + `booking.*`,
 write `booking.*` ([data-stores.md](ops/data-stores.md)).
 
+## The `travel.saved` queue (L4)
+
+| RabbitMQ object | Declared by | What it is |
+|---|---|---|
+| queue `booking.travel-saved` (durable) | `booking` | bound to `travel.events` with key `travel.saved`; reserved for the L5 consumer |
+
+The queue has no listener yet. Messages are retained until the L5 consumer is implemented. Its
+snapshot schema and transactional outbox behavior are documented in
+[travel-events.md](travel-events.md#travelsaved-l4).
+
 ## Proof (dev stack, 2026-12-15)
 
 **API** — Postman collection "Travel-Plan API" (Runner, environment "Travel-Plan dev"): 64 tests,

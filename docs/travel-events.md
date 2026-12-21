@@ -1,15 +1,17 @@
 # Travel events (outbox → RabbitMQ)
 
-How `travel` tells other services that a travel was deleted (TP-17, ADR-005). The consumer side is
-in [booking-api.md](booking-api.md#the-traveldeleted-consumer). Table: [schema.md](schema.md#travel_db-tp-20).
-RabbitMQ rights: [data-stores.md](ops/data-stores.md).
+How `travel` publishes saved and deleted travel changes (TP-17, TP-102, ADR-005). The delete
+consumer is in [booking-api.md](booking-api.md#the-traveldeleted-consumer); the saved-event queue is
+declared ahead of its L5 reader. Table: [schema.md](schema.md#travel_db-tp-20). RabbitMQ rights:
+[data-stores.md](ops/data-stores.md).
 
 ## Explain it in the audit
 
-1. **The delete and the event are saved together.** `DELETE /api/travels/{id}` runs one
-   transaction: it writes a `travel.deleted` row in `outbox_events`, then deletes the travel. Both
-   are committed, or neither. No RabbitMQ call happens inside the request, so RabbitMQ being down
-   never makes a delete fail.
+1. **The change and event are saved together.** Create, update, reassign, and republish write a
+   `travel.saved` snapshot to `outbox_events` in the same transaction as the travel change.
+   `DELETE /api/travels/{id}` similarly records `travel.deleted` with the delete. The database
+   change and its outbox row commit together or both roll back. No RabbitMQ call happens in the
+   request transaction.
 2. **A relay sends the rows.** Every second, each `travel` replica claims up to 20 unsent rows for
    60 s (`FOR UPDATE SKIP LOCKED`): two replicas never take the same row at the same time. It
    publishes each one to the `travel.events` exchange and waits for RabbitMQ's confirm.
@@ -17,23 +19,23 @@ RabbitMQ rights: [data-stores.md](ops/data-stores.md).
    returned because no queue is bound → the row stays unsent and is tried again when the claim
    expires. So an event can be sent twice, never lost. Booking handles each `eventId` once.
 4. **The trace goes along.** The row keeps the request's W3C `traceparent`; the relay puts it on
-   the message (ADR-023). Booking continues it: its consumer span is a child of travel's HTTP server
+   the message (ADR-023). Booking continues delete-event traces: its consumer span is a child of travel's HTTP server
    span, in the same trace, and its log line carries the same `trace.id` (TP-32,
    [observability.md](observability.md)).
 5. **RabbitMQ down doesn't stop travel.** RabbitMQ is left out of travel's (and booking's) health
    check on purpose: otherwise Eureka and the gateway would drop both replicas and every travel route
-   would answer 503 (seen in dev before the fix). Deletes keep working; events wait in the outbox.
+   would answer 503 (seen in dev before the fix). Travel changes keep working; events wait in the outbox.
 6. **Least privilege:** `travel_svc` can declare and publish to `travel.events`, nothing else, and
    reads no queue.
 
-## The contract
+## `travel.deleted` contract
 
 | | Value |
 |---|---|
 | Exchange | `travel.events`: topic, durable, not auto-delete, no arguments. Declared by `travel` and `booking` with the same arguments, so either can start first (different arguments → `PRECONDITION_FAILED`). |
 | Routing key | `travel.deleted` |
 | Body (JSON) | `{"eventId":"<uuid>","travelId":"<uuid>","occurredAt":"<ISO-8601>"}` |
-| Properties | `message_id` = `eventId`, `content_type` = `application/json`, persistent; header `traceparent` (W3C) when the delete came from a request |
+| Properties | `message_id` = `eventId`, `content_type` = `application/json`, persistent; header `traceparent` (W3C) when emitted by a request |
 
 Fields can be added later; never rename or remove one (booking ignores unknown fields).
 
@@ -42,12 +44,56 @@ Fields can be added later; never rename or remove one (booking ignores unknown f
 | Piece | Where | What it does |
 |---|---|---|
 | `outbox_events` | Flyway V2 + V3 | one row per event; `published_at` null = not sent yet; `claimed_by` + `locked_until` = the claim |
-| `OutboxEventService` | `messaging/outbox` | builds the body (Jackson 3 `JsonMapper`) and the `traceparent` (tracer's own propagator), saves the row; called by `TravelService.delete` inside its transaction |
+| `OutboxEventService` | `messaging/outbox` | builds event bodies (Jackson 3 `JsonMapper`) and the `traceparent` (tracer's own propagator), saves the row; called by travel create/update/reassign/republish/delete inside their transactions |
 | `OutboxEventClaimRepositoryImpl` | `messaging/outbox` | the claim: one `UPDATE … FROM (SELECT … FOR UPDATE SKIP LOCKED LIMIT 20) RETURNING id` |
 | `OutboxEventRelay` | `messaging/outbox` | `@Scheduled` every 1 s (`travelplan.outbox.relay.fixed-delay`); publishes, waits up to 5 s for the confirm, then marks the row (only if this replica still holds the claim) |
 | `RabbitConfig` | `messaging` | declares `travel.events` |
 | `application.yml` | `spring.rabbitmq.*` | host `rabbitmq`, vhost `travel-plan`, correlated publisher confirms, returns, `template.mandatory` |
 | `application.yml` | `management.health.rabbit.enabled: false` | RabbitMQ not in `/actuator/health` (travel and booking), so a broker outage doesn't remove the replicas from Eureka / the gateway |
+
+## `travel.saved` (L4)
+
+The event is a complete travel snapshot. It is recorded after each create, update, manager
+reassignment, and admin republish. It contains no database IDs for child entries, so readers replace
+their stored lists from the snapshot.
+
+```json
+{
+  "eventId": "<uuid>",
+  "occurredAt": "<ISO-8601>",
+  "travelId": "<uuid>",
+  "version": 3,
+  "title": "Desert week",
+  "description": "Seven days around Merzouga.",
+  "startDate": "2027-01-10",
+  "endDate": "2027-01-16",
+  "durationDays": 7,
+  "capacity": 12,
+  "price": 499.00,
+  "managerId": "<uuid>",
+  "destinations": [{ "name": "Merzouga" }],
+  "activities": [{ "type": "Hiking", "name": "Dune walk" }],
+  "accommodations": [{ "type": "Camp", "name": "Erg Chebbi camp" }],
+  "transports": [{ "type": "Bus", "name": "Coach from Fes" }]
+}
+```
+
+`description` can be `null`; all four child lists are present, including when empty. The routing
+key and body follow [contracts.md](contracts.md#travel-saved-from-travel-l4). The durable
+`booking.travel-saved` queue is declared and bound by booking, but has no consumer until L5.
+Messages wait there. `booking_svc` already has the configure, read, and write permissions needed
+to declare and bind this queue.
+
+`OutboxEventService.recordTravelSaved` serializes the snapshot, event ID, event type and request
+trace context into the same outbox table used for deletes. The existing relay publishes it to
+`travel.events` with persistent delivery, `message_id = eventId`, JSON content type, and the saved
+event's routing key. A broker outage leaves the row pending; a failed DB transaction cannot publish
+an event. Repeated republish creates new event IDs with the same travel version, allowing a reader
+to repair its copy.
+
+The `travel.saved` body and outbox rollback behavior are covered by
+`OutboxEventServiceTest` and `TravelServiceIntegrationTest`; queue declaration and binding are
+covered by `RabbitConfigTest`.
 
 Tracing: Micrometer Tracing on OpenTelemetry, sampling 1.0, spans exported to Tempo over OTLP
 (TP-32, [observability.md](observability.md)). The relay's scheduled runs are not traced. Tests turn
