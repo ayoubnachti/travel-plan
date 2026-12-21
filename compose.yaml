@@ -27,7 +27,8 @@ x-spring-service: &spring-service
     interval: 10s
     timeout: 3s
     retries: 3
-    start_period: 60s
+    # Cold start of the full stack plus Elasticsearch: 51–70 s per service on a 4-CPU / 5.8 GiB Docker Desktop (TP-101).
+    start_period: 120s
 
 # Every Spring service registers its "app" address in Eureka. A container on app + data + obs has three
 # addresses and Spring takes the first one, which can be the internal "data" one the gateway can't reach
