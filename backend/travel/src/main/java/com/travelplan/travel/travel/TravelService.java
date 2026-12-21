@@ -7,13 +7,19 @@ import com.travelplan.travel.domain.Destination;
 import com.travelplan.travel.domain.Travel;
 import com.travelplan.travel.domain.Transport;
 import com.travelplan.travel.repository.TravelRepository;
+import com.travelplan.travel.service.TravelAccessDeniedException;
 import com.travelplan.travel.service.TravelConflictException;
 import com.travelplan.travel.service.TravelNotFoundException;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,13 +44,14 @@ public class TravelService {
         this.userApi = userApi;
     }
 
-    public TravelDtos.TravelResponse create(TravelDtos.CreateTravelRequest request) {
+    public TravelDtos.TravelResponse create(TravelDtos.CreateTravelRequest request, UUID authenticatedUserId,
+            String role) {
 
         validateDates(request.startDate(), request.endDate());
-        requireTravelManager(request.managerId());
+        UUID managerId = managerForCreate(request.managerId(), authenticatedUserId, role);
 
         Travel travel = new Travel(request.title(), request.description(), request.startDate(), request.endDate(),
-                request.capacity(), request.managerId());
+                request.capacity(), request.price(), managerId);
 
         request.destinations().forEach(destination -> travel.addDestination(destination.name()));
 
@@ -63,15 +70,24 @@ public class TravelService {
 
         Travel saved = travelRepository.saveAndFlush(travel);
         entityManager.refresh(saved);
+        outboxEventService.recordTravelSaved(saved);
 
         return TravelDtos.TravelResponse.of(saved);
     }
 
     @Transactional(readOnly = true)
-    public List<TravelDtos.TravelResponse> findAll(UUID managerId) {
-        List<Travel> travels = managerId == null
+    public List<TravelDtos.TravelResponse> findAll(UUID managerId, UUID authenticatedUserId, String role) {
+        UUID effectiveManagerId = managerId;
+        if ("TRAVEL_MANAGER".equals(role)) {
+            if (managerId != null && !managerId.equals(authenticatedUserId)) {
+                throw new TravelAccessDeniedException("You don't have access to this travel.");
+            }
+            effectiveManagerId = authenticatedUserId;
+        }
+
+        List<Travel> travels = effectiveManagerId == null
                 ? travelRepository.findAll()
-                : travelRepository.findAllByManagerId(managerId);
+                : travelRepository.findAllByManagerId(effectiveManagerId);
 
         return travels.stream().map(TravelDtos.TravelResponse::of).toList();
     }
@@ -82,40 +98,51 @@ public class TravelService {
         return TravelDtos.TravelResponse.of(travel);
     }
 
-    public void delete(UUID id) {
+    @Transactional(readOnly = true)
+    public TravelDtos.TravelPageResponse findUpcoming(int page, int size) {
+        var pageable = PageRequest.of(page, size, Sort.by(Sort.Order.asc("startDate"), Sort.Order.asc("id")));
+        return TravelDtos.TravelPageResponse
+                .of(travelRepository.findAllByStartDateGreaterThanEqual(LocalDate.now(ZoneOffset.UTC), pageable));
+    }
+
+    public void delete(UUID id, UUID authenticatedUserId, String role) {
         Travel travel = getTravel(id);
+        requireCanManage(travel, authenticatedUserId, role);
 
         outboxEventService.recordTravelDeleted(travel);
 
         travelRepository.delete(travel);
     }
 
-    public TravelDtos.TravelResponse update(UUID id, TravelDtos.UpdateTravelRequest request) {
+    public TravelDtos.TravelResponse update(UUID id, TravelDtos.UpdateTravelRequest request, UUID authenticatedUserId,
+            String role) {
 
         validateDates(request.startDate(), request.endDate());
 
         Travel travel = getTravel(id);
+        requireCanManage(travel, authenticatedUserId, role);
 
         if (request.version() != travel.getVersion()) {
             throw new TravelConflictException(
                     "Travel was modified by another request. Please reload it and try again.");
         }
 
-        // Only a new manager is checked: user already refuses to demote or delete a
-        // manager who still has travels, so the current one stays valid.
-        if (!request.managerId().equals(travel.getManagerId())) {
-            requireTravelManager(request.managerId());
-        }
+        UUID managerId = managerForUpdate(request.managerId(), travel, authenticatedUserId, role);
+        boolean scalarFieldsChanged = scalarFieldsChanged(travel, request, managerId);
 
         travel.update(request.title(), request.description(), request.startDate(), request.endDate(),
-                request.capacity(), request.managerId());
+                request.capacity(), request.price(), managerId);
 
         replaceDestinations(travel, request.destinations());
         replaceActivities(travel, request.activities());
         replaceAccommodations(travel, request.accommodations());
         replaceTransports(travel, request.transports());
 
+        long responseVersion = travel.getVersion() + (scalarFieldsChanged ? 0 : 1);
         try {
+            if (!scalarFieldsChanged) {
+                entityManager.lock(travel, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
+            }
             travelRepository.saveAndFlush(travel);
             entityManager.refresh(travel);
         } catch (ObjectOptimisticLockingFailureException _) {
@@ -123,7 +150,12 @@ public class TravelService {
                     "Travel was modified by another request. Please reload it and try again.");
         }
 
-        return TravelDtos.TravelResponse.of(travel);
+        if (scalarFieldsChanged) {
+            responseVersion = travel.getVersion();
+        }
+        outboxEventService.recordTravelSaved(travel, responseVersion);
+
+        return TravelDtos.TravelResponse.of(travel, responseVersion);
     }
 
     /**
@@ -136,8 +168,77 @@ public class TravelService {
             throw new IllegalArgumentException("fromManagerId and toManagerId must be different.");
         }
         requireTravelManager(request.toManagerId());
-        return new TravelDtos.ReassignResponse(
-                travelRepository.reassignManager(request.fromManagerId(), request.toManagerId()));
+        List<UUID> travelIds = travelRepository.findAllByManagerId(request.fromManagerId()).stream().map(Travel::getId)
+                .toList();
+        int reassigned = travelRepository.reassignManager(request.fromManagerId(), request.toManagerId());
+        if (reassigned != travelIds.size()) {
+            throw new IllegalStateException("Travel ownership changed while reassigning travels.");
+        }
+        for (UUID travelId : travelIds) {
+            outboxEventService.recordTravelSaved(getTravel(travelId));
+        }
+        return new TravelDtos.ReassignResponse(reassigned);
+    }
+
+    public TravelDtos.RepublishResponse republish() {
+        List<Travel> travels = travelRepository.findAll();
+        travels.forEach(outboxEventService::recordTravelSaved);
+        return new TravelDtos.RepublishResponse(travels.size());
+    }
+
+    private UUID managerForCreate(UUID requestedManagerId, UUID authenticatedUserId, String role) {
+        if ("TRAVEL_MANAGER".equals(role)) {
+            if (requestedManagerId != null && !requestedManagerId.equals(authenticatedUserId)) {
+                throw new TravelAccessDeniedException("A travel manager can only assign travels to themselves.");
+            }
+            return authenticatedUserId;
+        }
+        if (!"ADMIN".equals(role)) {
+            throw new TravelAccessDeniedException("You don't have access to manage travels.");
+        }
+        if (requestedManagerId == null) {
+            throw new IllegalArgumentException("managerId is required for ADMIN.");
+        }
+        requireTravelManager(requestedManagerId);
+        return requestedManagerId;
+    }
+
+    private UUID managerForUpdate(UUID requestedManagerId, Travel travel, UUID authenticatedUserId, String role) {
+        if ("TRAVEL_MANAGER".equals(role)) {
+            if (requestedManagerId != null && !requestedManagerId.equals(authenticatedUserId)) {
+                throw new TravelAccessDeniedException("A travel manager can only assign travels to themselves.");
+            }
+            return authenticatedUserId;
+        }
+        if (!"ADMIN".equals(role)) {
+            throw new TravelAccessDeniedException("You don't have access to manage travels.");
+        }
+        if (requestedManagerId == null) {
+            throw new IllegalArgumentException("managerId is required for ADMIN.");
+        }
+        if (!requestedManagerId.equals(travel.getManagerId())) {
+            requireTravelManager(requestedManagerId);
+        }
+        return requestedManagerId;
+    }
+
+    private void requireCanManage(Travel travel, UUID authenticatedUserId, String role) {
+        if ("ADMIN".equals(role)) {
+            return;
+        }
+        if ("TRAVEL_MANAGER".equals(role) && travel.getManagerId().equals(authenticatedUserId)) {
+            return;
+        }
+        throw new TravelAccessDeniedException("You don't have access to this travel.");
+    }
+
+    private boolean scalarFieldsChanged(Travel travel, TravelDtos.UpdateTravelRequest request, UUID managerId) {
+        return !Objects.equals(travel.getTitle(), request.title())
+                || !Objects.equals(travel.getDescription(), request.description())
+                || !Objects.equals(travel.getStartDate(), request.startDate())
+                || !Objects.equals(travel.getEndDate(), request.endDate()) || travel.getCapacity() != request.capacity()
+                || travel.getPrice().compareTo(request.price()) != 0
+                || !Objects.equals(travel.getManagerId(), managerId);
     }
 
     /**
