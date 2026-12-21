@@ -49,45 +49,47 @@
                 <div class="invalid-feedback">Title is required (maximum 255 characters).</div>
               }
             </div>
-            <div class="col-12 col-md-6">
-              <label [for]="kind + '-manager'" class="form-label">Travel manager</label>
-              <select
-                [id]="kind + '-manager'"
-                class="form-select"
-                formControlName="managerId"
-                [class.is-invalid]="showError(form.controls.managerId)"
-              >
-                <option value="">Select a travel manager</option>
-                @if (missingManagerId(form.controls.managerId.value); as missingId) {
-                  <option [value]="missingId">Current manager ({{ missingId }})</option>
-                }
-                @for (manager of managers(); track manager.id) {
-                  <option [value]="manager.id">
-                    {{ manager.fullName }} ({{ manager.username }})
-                  </option>
-                }
-              </select>
-              @if (showError(form.controls.managerId)) {
-                <div class="invalid-feedback">Select a travel manager.</div>
-              }
-              @if (managersLoading()) {
-                <output class="d-block form-text">Loading travel managers...</output>
-              } @else if (managersErrorMessage()) {
-                <div
-                  class="alert alert-danger d-flex flex-wrap align-items-center gap-2 mt-2 mb-0"
-                  role="alert"
+            @if (isAdmin()) {
+              <div class="col-12 col-md-6">
+                <label [for]="kind + '-manager'" class="form-label">Travel manager</label>
+                <select
+                  [id]="kind + '-manager'"
+                  class="form-select"
+                  formControlName="managerId"
+                  [class.is-invalid]="showError(form.controls.managerId)"
                 >
-                  {{ managersErrorMessage() }}
-                  <button
-                    class="btn btn-sm btn-outline-danger"
-                    type="button"
-                    (click)="loadManagers()"
+                  <option value="">Select a travel manager</option>
+                  @if (missingManagerId(form.controls.managerId.value); as missingId) {
+                    <option [value]="missingId">Current manager ({{ missingId }})</option>
+                  }
+                  @for (manager of managers(); track manager.id) {
+                    <option [value]="manager.id">
+                      {{ manager.fullName }} ({{ manager.username }})
+                    </option>
+                  }
+                </select>
+                @if (showError(form.controls.managerId)) {
+                  <div class="invalid-feedback">Select a travel manager.</div>
+                }
+                @if (managersLoading()) {
+                  <output class="d-block form-text">Loading travel managers...</output>
+                } @else if (managersErrorMessage()) {
+                  <div
+                    class="alert alert-danger d-flex flex-wrap align-items-center gap-2 mt-2 mb-0"
+                    role="alert"
                   >
-                    Retry
-                  </button>
-                </div>
-              }
-            </div>
+                    {{ managersErrorMessage() }}
+                    <button
+                      class="btn btn-sm btn-outline-danger"
+                      type="button"
+                      (click)="loadManagers()"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                }
+              </div>
+            }
             <div class="col-12">
               <label [for]="kind + '-description'" class="form-label">Description</label>
               <textarea
@@ -139,6 +141,24 @@
               />
               @if (showError(form.controls.capacity)) {
                 <div class="invalid-feedback">Capacity must be at least 1.</div>
+              }
+            </div>
+            <div class="col-12 col-md-4">
+              <label [for]="kind + '-price'" class="form-label">Price (EUR)</label>
+              <input
+                [id]="kind + '-price'"
+                class="form-control"
+                type="number"
+                min="0"
+                max="100000"
+                step="0.01"
+                formControlName="price"
+                [class.is-invalid]="showError(form.controls.price)"
+              />
+              @if (showError(form.controls.price)) {
+                <div class="invalid-feedback">
+                  Price must be from 0 to 100000 EUR with at most 2 decimals.
+                </div>
               }
             </div>
           </div>
@@ -352,6 +372,7 @@
                     <th scope="col">Travel</th>
                     <th scope="col">Dates</th>
                     <th scope="col">Capacity</th>
+                    <th scope="col">Price</th>
                     <th scope="col" class="text-end">Actions</th>
                   </tr>
                 </thead>
@@ -369,6 +390,7 @@
                       </td>
                       <td>{{ travel.startDate }} – {{ travel.endDate }}</td>
                       <td>{{ travel.capacity }}</td>
+                      <td>{{ travel.price | currency: 'EUR' : 'symbol' : '1.2-2' }}</td>
                       <td class="text-end">
                         <button
                           class="btn btn-sm btn-outline-secondary me-1"
@@ -389,7 +411,7 @@
                     </tr>
                   } @empty {
                     <tr>
-                      <td colspan="4" class="text-center text-secondary py-5">No travels found.</td>
+                      <td colspan="5" class="text-center text-secondary py-5">No travels found.</td>
                     </tr>
                   }
                 </tbody>
@@ -417,6 +439,8 @@
               }
               <dt class="col-5">Capacity</dt>
               <dd class="col-7">{{ travel.capacity }}</dd>
+              <dt class="col-5">Price</dt>
+              <dd class="col-7">{{ travel.price | currency: 'EUR' : 'symbol' : '1.2-2' }}</dd>
               <dt class="col-5">Manager</dt>
               <dd class="col-7">{{ managerLabel(travel.managerId) }}</dd>
             </dl>
