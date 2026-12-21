@@ -1,0 +1,105 @@
+<div class="register-page d-flex align-items-center justify-content-center">
+  <section class="register-card card border-0 shadow-sm">
+    <div class="card-body p-4 p-md-5">
+      <div class="text-center mb-4">
+        <h1 class="h3 fw-bold mb-2">TravelPlan</h1>
+        <p class="text-secondary mb-0">Create your traveler account</p>
+      </div>
+
+      <h2 class="h5 fw-semibold mb-4">Sign up</h2>
+
+      @if (errorMessage(); as message) {
+        <div class="alert alert-danger" role="alert">{{ message }}</div>
+      }
+
+      <form [formGroup]="registerForm" (ngSubmit)="submit()" novalidate>
+        <div class="mb-3">
+          <label for="username" class="form-label">Username</label>
+          <input
+            id="username"
+            type="text"
+            class="form-control"
+            formControlName="username"
+            autocomplete="username"
+            [class.is-invalid]="
+              registerForm.controls.username.invalid && registerForm.controls.username.touched
+            "
+          />
+          @if (registerForm.controls.username.invalid && registerForm.controls.username.touched) {
+            <div class="invalid-feedback">
+              Username must be 3–50 characters using letters, numbers, ".", "_" or "-".
+            </div>
+          }
+        </div>
+
+        <div class="mb-3">
+          <label for="email" class="form-label">Email</label>
+          <input
+            id="email"
+            type="email"
+            class="form-control"
+            formControlName="email"
+            autocomplete="email"
+            [class.is-invalid]="
+              registerForm.controls.email.invalid && registerForm.controls.email.touched
+            "
+          />
+          @if (registerForm.controls.email.invalid && registerForm.controls.email.touched) {
+            <div class="invalid-feedback">
+              Enter a valid email address (maximum 254 characters).
+            </div>
+          }
+        </div>
+
+        <div class="mb-3">
+          <label for="fullName" class="form-label">Full name</label>
+          <input
+            id="fullName"
+            type="text"
+            class="form-control"
+            formControlName="fullName"
+            autocomplete="name"
+            [class.is-invalid]="
+              registerForm.controls.fullName.invalid && registerForm.controls.fullName.touched
+            "
+          />
+          @if (registerForm.controls.fullName.invalid && registerForm.controls.fullName.touched) {
+            <div class="invalid-feedback">Full name is required (maximum 100 characters).</div>
+          }
+        </div>
+
+        <div class="mb-4">
+          <label for="password" class="form-label">Password</label>
+          <input
+            id="password"
+            type="password"
+            class="form-control"
+            formControlName="password"
+            autocomplete="new-password"
+            [class.is-invalid]="
+              registerForm.controls.password.invalid && registerForm.controls.password.touched
+            "
+          />
+          @if (registerForm.controls.password.invalid && registerForm.controls.password.touched) {
+            <div class="invalid-feedback">
+              Password must be 12–72 characters and no more than 72 UTF-8 bytes.
+            </div>
+          }
+        </div>
+
+        <button type="submit" class="btn btn-dark w-100" [disabled]="loading()">
+          @if (loading()) {
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+            Creating account...
+          } @else {
+            Create account
+          }
+        </button>
+      </form>
+
+      <p class="text-center mt-4 mb-0">
+        Already have an account? <a routerLink="/login">Sign in</a>
+      </p>
+    </div>
+  </section>
+</div>
