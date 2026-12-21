@@ -16,3 +16,9 @@ cf800271965e65dcc41417d0afef249969a052e1:infra/ci/plugins.txt:generic-api-key:27
 
 # TP-29 docs/ops/ci-server.md: "$SONAR_TRAVEL_PLAN_TOKEN:" is a shell variable name, not a token value.
 0f86968d7392010339caed285c9c92076b64250d:docs/ops/ci-server.md:curl-auth-user:345
+
+# TP-101 compose.yaml: Elasticsearch health check, "$$ELASTIC_PASSWORD" is the container's env variable, not a value.
+31a07dc584d5b0a62e91bcf1a7636b4f9dc00da0:compose.yaml:curl-auth-user:303
+
+# TP-101 server compose template: Elasticsearch health check reads the password from its secret file, no value.
+f7d17f0224814d0983b2be9524a1802ee84fb267:infra/ansible/roles/app/templates/compose.yaml.j2:curl-auth-user:283
