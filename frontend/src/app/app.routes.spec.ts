@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
 
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
 
-import { Route, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of, throwError } from 'rxjs';
-
+import { Route, provideRouter, Router, RouterOutlet } from '@angular/router';
 import { routes } from './app.routes';
 import { AuthService } from './core/auth/auth.service';
 import { CurrentUser } from './core/auth/auth.models';
@@ -22,7 +20,7 @@ import { TravelsPage } from './features/travels/travels-page';
 @Component({
   standalone: true,
   template: '<router-outlet />',
-  imports: [],
+  imports: [RouterOutlet],
 })
 class TestShell {}
 
@@ -32,9 +30,6 @@ class TestShell {}
 })
 class TestPage {}
 
-beforeAll(() => {
-  TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
-});
 
 describe('app routes', () => {
   const shell = routes.find((route) => route.path === '' && route.children) as Route;
