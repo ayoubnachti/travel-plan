@@ -25,11 +25,46 @@ the payment keys. Decision: ADR-016 (amended in TP-24). The Ansible `vault` role
 | Jenkins | No Vault access. Creating a secret_id is the same as logging in as that service, so only root-token runs create service logins (ADR-016, amended in TP-25; [deploy.md](deploy.md), "Jenkins") |
 | Login for services | One AppRole per service, policy `vault/policies/<service>.hcl` (read its own `secret/<service>/*` only). Token 1 h, max 24 h, secret_id without expiry (same as dev) |
 
-KV v2 layout (same as dev): `secret/<service>/db` for user, travel, booking, payment;
-`secret/<service>/rabbitmq` for user, travel, booking; `secret/user/jwt` (RS256 keypair);
-`secret/user/admin` (login of the seeded ADMIN, username `admin`, TP-13).
+KV v2 layout (same as dev): `secret/<service>/db` for user, travel, booking, payment (`vault_db_services`:
+`catalog` has no database); `secret/<service>/rabbitmq` for user, travel, booking, catalog;
+`secret/user/jwt` (RS256 keypair); `secret/user/admin` (login of the seeded ADMIN, username `admin`, TP-13);
+`secret/infra/{postgres,neo4j,rabbitmq,grafana,elasticsearch}` (data store admins, no service policy reads
+them); since TP-101 `secret/catalog/{elasticsearch,neo4j}` (copies, below) and `secret/payment/paypal`
+(by hand, below). AppRoles (`vault_services`): user, travel, booking, payment, catalog.
 Passwords and the JWT key are generated on the server by `openssl` and piped into Vault; they never
 reach the laptop or the Ansible output. Existing secrets are never overwritten.
+
+### Copied logins (TP-101)
+
+`catalog` connects to Elasticsearch as `elastic` and to Neo4j as `neo4j`, the stores' own admin users,
+but its policy only reads `secret/catalog/*`. So the seed copies them with the root token:
+
+| Copy (read by catalog) | Source (generated once) |
+|---|---|
+| `secret/catalog/elasticsearch` | `secret/infra/elasticsearch` (username `elastic`) |
+| `secret/catalog/neo4j` | `secret/infra/neo4j` (username `neo4j`) |
+
+Each run compares username and password of copy and source on the server (it prints only `same`,
+`missing` or `different`) and writes the copy only when it is missing or different, so a re-run
+reports `changed=0`. **A rotation must update both paths:** change the source, run
+`site.yml --tags vault` (it rewrites the copy), then restart `catalog`. The store itself keeps its old
+password until it is changed inside it: the password file is read only on a first start with an empty volume.
+
+### PayPal (TP-101)
+
+`payment` imports `secret/payment/paypal` fail-fast, so without it every replica crash-loops. A
+generator can't create PayPal keys, so the seed only checks that `client-id` and `client-secret` are
+there and **stops the run** if not. Write the **sandbox** app (developer.paypal.com) by hand, once:
+
+```bash
+ssh ubuntu@oci-demo
+docker exec -it travel-plan-vault sh
+read -rs VAULT_TOKEN && export VAULT_TOKEN     # paste the root token (hidden), inside the container
+vault kv put secret/payment/paypal client-id=... client-secret=...
+exit
+```
+
+Then run `site.yml` again.
 
 The container follows ADR-017's five rules: user `100:1000` (not root), `cap_drop: ALL`,
 `no-new-privileges`, read-only file system with an in-memory `/tmp`, 256 MB memory limit.
@@ -111,7 +146,10 @@ Unseal tested the same day: `docker restart travel-plan-vault` → `Sealed true`
 (buy-01, Jenkins, SonarQube and Caddy uptimes unchanged).
 
 The role ends with a least-privilege check: each service logs in with a one-use secret_id, reads its
-own `secret/<service>/db`, and gets "permission denied" on the next service's path.
+own `secret/<service>/db`, and gets "permission denied" on the next service's path. Since TP-101 the
+ring has 5 services; `catalog` has no database, so its path is `secret/catalog/elasticsearch`
+(`vault_proof_paths`, same as `proof_path` in the dev seed): `payment` must be denied on it, and
+`catalog` must be denied on `secret/user/db`. Not yet run on the server.
 
 ## Exceptions to ADR-017
 

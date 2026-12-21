@@ -151,7 +151,7 @@
         argv: [vault, kv, metadata, get, "{{ item }}"]
         env: {VAULT_TOKEN: "{{ vault_admin_token }}"}
       loop: >-
-        {{ (vault_services | map('regex_replace', '^(.*)$', 'secret/\1/db') | list)
+        {{ (vault_db_services | map('regex_replace', '^(.*)$', 'secret/\1/db') | list)
            + (vault_rabbitmq_services | map('regex_replace', '^(.*)$', 'secret/\1/rabbitmq') | list)
            + ['secret/user/jwt', 'secret/user/admin']
            + (vault_infra_secrets | dict2items | map(attribute='key') | map('regex_replace', '^(.*)$', 'secret/infra/\1') | list) }}
@@ -217,9 +217,105 @@
       no_log: "{{ vault_no_log }}"
       when: "'secret/user/jwt' in vault_missing_secrets"
 
+    # --- copies of secret/infra/* logins (TP-101) --------------------------------------------
+    # Compares each copy with its source on the server and prints only a state word per copy
+    # (same / missing / different / no-source), never a value. Reads only, so it also runs in a
+    # dry run. A rotation must update both paths (see vault_copied_secrets in defaults/main.yml).
+    - name: Compare the copied logins with their source
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          get() { docker exec -e VAULT_TOKEN {{ vault_container }} vault kv get -field="$2" "$1" 2>/dev/null; }
+          if ! src_user=$(get {{ item.value }} username) || ! src_pw=$(get {{ item.value }} password); then
+            echo no-source; exit 0
+          fi
+          if ! dst_user=$(get {{ item.key }} username) || ! dst_pw=$(get {{ item.key }} password); then
+            echo missing; exit 0
+          fi
+          if [ "$src_user" = "$dst_user" ] && [ "$src_pw" = "$dst_pw" ]; then echo same; else echo different; fi
+        executable: /bin/bash
+      environment:
+        VAULT_TOKEN: "{{ vault_admin_token }}"
+      loop: "{{ vault_copied_secrets | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      register: vault_copy_state
+      changed_when: false
+      failed_when: vault_copy_state.rc != 0
+      check_mode: false
+      no_log: "{{ vault_no_log }}"
+
+    # The password goes in on stdin (password=-), never on a command line. On a fresh server the
+    # source was created a few tasks above, in the same run.
+    - name: Write the copied logins that are missing or different
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          c={{ vault_container }}
+          user=$(docker exec -e VAULT_TOKEN "$c" vault kv get -field=username {{ item.item.value }})
+          docker exec -e VAULT_TOKEN "$c" vault kv get -field=password {{ item.item.value }} \
+            | docker exec -i -e VAULT_TOKEN "$c" vault kv put {{ item.item.key }} username="$user" password=- >/dev/null
+        executable: /bin/bash
+      environment:
+        VAULT_TOKEN: "{{ vault_admin_token }}"
+      loop: "{{ vault_copy_state.results }}"
+      loop_control:
+        label: "{{ item.item.key }} <- {{ item.item.value }}"
+      changed_when: true
+      no_log: "{{ vault_no_log }}"
+      when: item.stdout != 'same'
+
+    # --- what a dry run would write (names only) --------------------------------------------
+    # The shell tasks above are skipped in a dry run ("Command would have run"), so list here
+    # what the real run would create.
+    - name: Show what the real run would write in Vault
+      ansible.builtin.debug:
+        msg:
+          missing_secrets: "{{ vault_missing_secrets }}"
+          copies_to_write: >-
+            {{ vault_copy_state.results | rejectattr('stdout', 'equalto', 'same')
+               | map(attribute='item.key') | list }}
+      when: ansible_check_mode
+
+    # --- PayPal sandbox app (TP-101): written by hand, checked here --------------------------
+    # payment imports secret/payment/paypal fail-fast (backend/payment application.yml), so without
+    # it every payment replica would crash-loop. Prints only ok/missing per key.
+    - name: Check the PayPal secret of payment
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          for k in {{ vault_paypal_keys | join(' ') }}; do
+            if v=$(docker exec -e VAULT_TOKEN {{ vault_container }} vault kv get -field="$k" {{ vault_paypal_path }} 2>/dev/null) \
+               && [ -n "$v" ]; then
+              echo "$k ok"
+            else
+              echo "$k missing"
+            fi
+          done
+        executable: /bin/bash
+      environment:
+        VAULT_TOKEN: "{{ vault_admin_token }}"
+      register: vault_paypal
+      changed_when: false
+      failed_when: vault_paypal.rc != 0
+      check_mode: false
+      no_log: "{{ vault_no_log }}"
+
+    - name: Stop if the PayPal secret is missing
+      ansible.builtin.assert:
+        that: "'missing' not in vault_paypal.stdout"
+        fail_msg: >-
+          {{ vault_paypal_path }} is missing or incomplete ({{ vault_paypal.stdout_lines | join(', ') }}).
+          A generator can't create it: write the PayPal SANDBOX app by hand (docs/ops/vault-server.md, "PayPal"):
+          ssh ubuntu@oci-demo, then docker exec -it {{ vault_container }} sh, read -rs VAULT_TOKEN && export VAULT_TOKEN,
+          then: vault kv put {{ vault_paypal_path }} client-id=... client-secret=...
+          Then run site.yml again.
+        quiet: true
+
     # --- proof of least privilege (same check as dev) -----------------------------------------
     # Each service logs in with a throw-away secret_id (1 use, 2 minutes, destroyed after use),
     # reads its own secret, and must get "permission denied" on the next service's.
+    # The secret is secret/<s>/db, or vault_proof_paths[s] for a service without a database.
     # Leaves nothing behind, so it is not counted as a change.
     - name: Check least privilege (each AppRole reads only its own path)
       ansible.builtin.shell:
@@ -227,10 +323,14 @@
           set -euo pipefail
           c={{ vault_container }}
           services=({{ vault_services | join(' ') }})
+          proofs=({% for s in vault_services %}{{ vault_proof_paths[s] | default('secret/' ~ s ~ '/db') }} {% endfor %})
           n={{ vault_services | length }}
           for i in "${!services[@]}"; do
             s=${services[$i]}
-            other=${services[$(( (i + 1) % n ))]}
+            j=$(( (i + 1) % n ))
+            other=${services[$j]}
+            own_path=${proofs[$i]}
+            other_path=${proofs[$j]}
             role_id=$(docker exec -e VAULT_TOKEN "$c" vault read -field=role_id "auth/approle/role/$s/role-id")
             secret_id=$(docker exec -e VAULT_TOKEN "$c" vault write -f -field=secret_id \
                           "auth/approle/role/$s/secret-id" ttl=120 num_uses=1)
@@ -238,14 +338,14 @@
                       auth/approle/login role_id="$role_id" secret_id=-)
             printf '%s' "$secret_id" | docker exec -i -e VAULT_TOKEN "$c" vault write \
               "auth/approle/role/$s/secret-id/destroy" secret_id=- >/dev/null 2>&1 || true
-            VAULT_TOKEN=$token docker exec -e VAULT_TOKEN "$c" vault kv get -field=username "secret/$s/db" >/dev/null \
-              || { echo "FAIL $s: cannot read its own secret/$s/db"; exit 1; }
-            if out=$(VAULT_TOKEN=$token docker exec -e VAULT_TOKEN "$c" vault kv get "secret/$other/db" 2>&1); then
-              echo "FAIL $s: CAN read secret/$other/db (policy too wide)"; exit 1
+            VAULT_TOKEN=$token docker exec -e VAULT_TOKEN "$c" vault kv get -field=username "$own_path" >/dev/null \
+              || { echo "FAIL $s: cannot read its own $own_path"; exit 1; }
+            if out=$(VAULT_TOKEN=$token docker exec -e VAULT_TOKEN "$c" vault kv get "$other_path" 2>&1); then
+              echo "FAIL $s: CAN read $other_path of $other (policy too wide)"; exit 1
             fi
             case "$out" in
-              *"permission denied"*) echo "$s: own secret/$s/db read ok | secret/$other/db denied" ;;
-              *) echo "FAIL $s: unexpected error on secret/$other/db"; exit 1 ;;
+              *"permission denied"*) echo "$s: own $own_path read ok | $other_path denied" ;;
+              *) echo "FAIL $s: unexpected error on $other_path"; exit 1 ;;
             esac
             VAULT_TOKEN=$token docker exec -e VAULT_TOKEN "$c" vault token revoke -self >/dev/null
           done

@@ -26,7 +26,8 @@
             [ -n "$out" ] || fail "Vault value $2 $3 is empty"
             printf -v "$1" '%s' "$out"
           }
-          services=({{ app_services | join(' ') }})
+          # Only the services with a database (app_db_services: catalog has none, TP-101).
+          services=({{ app_db_services | join(' ') }})
 
           # Every Vault value first: a bad token stops here, before anything is written to PostgreSQL.
           declare -A pw
@@ -70,7 +71,7 @@
           fi
 
           # Proof: own database ok, the next service's database refused.
-          n={{ app_services | length }}   # Jinja value: the bash array-length syntax would open a Jinja comment
+          n={{ app_db_services | length }}   # Jinja value: the bash array-length syntax would open a Jinja comment
           for i in "${!services[@]}"; do
             s=${services[$i]}; other=${services[$(( (i + 1) % n ))]}
             PGPASSWORD=${pw[$s]}; export PGPASSWORD
