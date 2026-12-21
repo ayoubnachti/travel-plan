@@ -54,6 +54,11 @@ export const routes: Routes = [
     canActivate: [guestGuard],
   },
   {
+    path: 'privacy',
+    component: ComingSoonPage,
+    data: { title: 'Privacy notice' },
+  },
+  {
     path: '',
     component: AppShell,
     canActivateChild: [roleGuard],
@@ -79,7 +84,6 @@ export const routes: Routes = [
       comingSoonRoute('dashboard', 'Dashboard', ['TRAVEL_MANAGER']),
       comingSoonRoute('feedback', 'Feedback', ['TRAVEL_MANAGER']),
       comingSoonRoute('reports', 'Reports', ['ADMIN']),
-      comingSoonRoute('privacy', 'Privacy notice', ['TRAVELER']),
     ],
   },
   {
