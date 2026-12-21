@@ -2,6 +2,7 @@ package com.travelplan.travel.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -10,7 +11,7 @@ class TravelChildrenTest {
 
     private Travel createTravel() {
         return new Travel("Morocco Tour", "A tour across Morocco", LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 7),
-                20, UUID.randomUUID());
+                20, new BigDecimal("499.00"), UUID.randomUUID());
     }
 
     @Test
