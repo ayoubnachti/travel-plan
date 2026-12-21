@@ -3,7 +3,13 @@ import { ActivatedRouteSnapshot, CanActivateChildFn, CanActivateFn, Router } fro
 import { catchError, map, of, switchMap } from 'rxjs';
 
 import { AuthService } from '../auth.service';
-import { Role, hasRole } from '../roles';
+import { Role, hasRole, homepageForRole } from '../roles';
+
+function currentUser(authService: AuthService) {
+  return authService.isAuthenticated()
+    ? authService.getCurrentUser()
+    : authService.refresh().pipe(switchMap(() => authService.getCurrentUser()));
+}
 
 /**
  * Lets a signed-in user through when their role is in the route's `data.roles`.
@@ -14,12 +20,23 @@ export const roleGuard: CanActivateFn & CanActivateChildFn = (route: ActivatedRo
   const router = inject(Router);
   const roles = route.data['roles'] as readonly Role[] | undefined;
 
-  const currentUser$ = authService.isAuthenticated()
-    ? authService.getCurrentUser()
-    : authService.refresh().pipe(switchMap(() => authService.getCurrentUser()));
+  return currentUser(authService).pipe(
+    map((user) =>
+      hasRole(user, roles) ? true : router.createUrlTree([homepageForRole(user.role)]),
+    ),
+    catchError(() => {
+      authService.clearSession();
+      return of(router.createUrlTree(['/login']));
+    }),
+  );
+};
 
-  return currentUser$.pipe(
-    map((user) => (hasRole(user, roles) ? true : router.createUrlTree(['/login']))),
+export const roleHomeGuard: CanActivateFn = () => {
+  const authService = inject(AuthService);
+  const router = inject(Router);
+
+  return currentUser(authService).pipe(
+    map((user) => router.createUrlTree([homepageForRole(user.role)])),
     catchError(() => {
       authService.clearSession();
       return of(router.createUrlTree(['/login']));

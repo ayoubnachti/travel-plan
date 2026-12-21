@@ -5,7 +5,7 @@ import { Observable, firstValueFrom, of, throwError } from 'rxjs';
 import { AuthService } from '../auth.service';
 import { CurrentUser, TokenResponse } from '../auth.models';
 import { Role } from '../roles';
-import { roleGuard } from './auth.guard';
+import { roleGuard, roleHomeGuard } from './auth.guard';
 
 describe('roleGuard', () => {
   let isAuthenticated: boolean;
@@ -50,6 +50,14 @@ describe('roleGuard', () => {
     );
   }
 
+  function runHomeGuard(): Promise<boolean | UrlTree> {
+    return firstValueFrom(
+      TestBed.runInInjectionContext(() => roleHomeGuard({} as never, {} as never)) as Observable<
+        boolean | UrlTree
+      >,
+    );
+  }
+
   beforeEach(() => {
     isAuthenticated = true;
     currentUser = {
@@ -84,13 +92,29 @@ describe('roleGuard', () => {
     expect(result).toBe(true);
   });
 
-  it('should redirect to login when the role is not in the route roles', async () => {
+  it('should redirect an unauthorized user to their role homepage', async () => {
     currentUser = { id: 'user-2', username: 'traveler', role: 'TRAVELER' };
 
     const result = await runGuard({ roles: ['ADMIN'] });
 
-    expect(result).toEqual({ commands: ['/login'] });
+    expect(result).toEqual({ commands: ['/browse'] });
     expect(clearSessionCalls).toBe(0);
+  });
+
+  it('should redirect a manager away from an admin-only route to Travels', async () => {
+    currentUser = { id: 'manager-1', username: 'manager', role: 'TRAVEL_MANAGER' };
+
+    expect(await runGuard({ roles: ['ADMIN'] })).toEqual({ commands: ['/travels'] });
+  });
+
+  it('should send the root route to the current role homepage', async () => {
+    expect(await runHomeGuard()).toEqual({ commands: ['/users'] });
+
+    currentUser = { id: 'manager-1', username: 'manager', role: 'TRAVEL_MANAGER' };
+    expect(await runHomeGuard()).toEqual({ commands: ['/travels'] });
+
+    currentUser = { id: 'user-2', username: 'traveler', role: 'TRAVELER' };
+    expect(await runHomeGuard()).toEqual({ commands: ['/browse'] });
   });
 
   it('should allow any signed-in user on a route without roles', async () => {
