@@ -2,8 +2,8 @@
 # Seed the local dev Vault (compose.dev.yaml, dev mode) for Travel-Plan.
 # - one read-only policy per service (vault/policies/<service>.hcl)
 # - one AppRole per service
-# - fake DB and RabbitMQ credentials, the seeded ADMIN login and a dev JWT RS256 keypair
-#   in KV v2 (mount "secret/")
+# - fake DB and RabbitMQ credentials, catalog's Elasticsearch and Neo4j logins, payment's PayPal
+#   sandbox app, the seeded ADMIN login and a dev JWT RS256 keypair in KV v2 (mount "secret/")
 # - .env.vault (git-ignored): role_id + secret_id per service
 # - proof of least privilege: each AppRole reads only its own path
 # Safe to re-run. Dev only: never point this at a real Vault.
@@ -11,9 +11,20 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-SERVICES=(user travel booking payment)
+SERVICES=(user travel booking payment catalog)
+# Services with a PostgreSQL database (catalog has none: Elasticsearch and Neo4j, TP-101).
+DB_SERVICES=(user travel booking payment)
 # Services that publish or consume events (TP-17) get RabbitMQ credentials.
-RABBITMQ_SERVICES=(user travel booking)
+RABBITMQ_SERVICES=(user travel booking catalog)
+
+# The secret each AppRole must read in the least-privilege check (and the one the previous service
+# must be refused on): its DB login, or Elasticsearch for catalog.
+proof_path() {
+  case "$1" in
+    catalog) printf 'secret/catalog/elasticsearch' ;;
+    *)       printf 'secret/%s/db' "$1" ;;
+  esac
+}
 
 die() { printf 'vault-seed-dev: ERROR: %s\n' "$*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*"; }
@@ -56,7 +67,7 @@ for s in "${SERVICES[@]}"; do
 done
 
 log "Writing fake DB credentials"
-for s in "${SERVICES[@]}"; do
+for s in "${DB_SERVICES[@]}"; do
   var="$(upper "$s")_DB_PASSWORD"
   password="$(env_get "$var")"
   [ -n "$password" ] || die "$var is empty in .env"
@@ -76,6 +87,25 @@ for s in "${RABBITMQ_SERVICES[@]}"; do
   [ -n "$password" ] || die "$var is empty in .env"
   v_root kv put "secret/$s/rabbitmq" username="${s}_svc" password="$password" >/dev/null
 done
+
+log "Writing catalog's Elasticsearch and Neo4j logins"
+password="$(env_get ELASTIC_PASSWORD)"
+[ -n "$password" ] || die "ELASTIC_PASSWORD is empty in .env"
+v_root kv put secret/catalog/elasticsearch username=elastic password="$password" >/dev/null
+password="$(env_get NEO4J_PASSWORD)"
+[ -n "$password" ] || die "NEO4J_PASSWORD is empty in .env"
+v_root kv put secret/catalog/neo4j username=neo4j password="$password" >/dev/null
+unset password
+
+# PayPal sandbox app for payment (read in L7). .env.example has fake values; a real sandbox app from
+# developer.paypal.com goes in your own .env only.
+log "Writing payment's PayPal sandbox app"
+client_id="$(env_get PAYPAL_CLIENT_ID)"
+client_secret="$(env_get PAYPAL_CLIENT_SECRET)"
+[ -n "$client_id" ] || die "PAYPAL_CLIENT_ID is empty in .env"
+[ -n "$client_secret" ] || die "PAYPAL_CLIENT_SECRET is empty in .env"
+v_root kv put secret/payment/paypal client-id="$client_id" client-secret="$client_secret" >/dev/null
+unset client_id client_secret
 
 log "Writing the seeded ADMIN login"
 password="$(env_get USER_ADMIN_PASSWORD)"
@@ -120,15 +150,18 @@ for i in "${!SERVICES[@]}"; do
     role_id="$role_id" secret_id="$secret_id" | tr -d '\r')"
   [ -n "$token" ] || die "$s: AppRole login failed"
 
-  v_as "$token" kv get -field=username "secret/$s/db" >/dev/null \
-    || die "$s: cannot read its own secret/$s/db"
+  own="$(proof_path "$s")"
+  foreign="$(proof_path "$other")"
 
-  if out="$(v_as "$token" kv get "secret/$other/db" 2>&1)"; then
-    die "$s: CAN read secret/$other/db (policy too wide)"
+  v_as "$token" kv get -field=username "$own" >/dev/null \
+    || die "$s: cannot read its own $own"
+
+  if out="$(v_as "$token" kv get "$foreign" 2>&1)"; then
+    die "$s: CAN read $foreign (policy too wide)"
   fi
   case "$out" in
-    *"permission denied"*) printf '    %-8s own path: read ok | secret/%s/db: denied\n' "$s" "$other" ;;
-    *) die "$s: unexpected error reading secret/$other/db: $out" ;;
+    *"permission denied"*) printf '    %-8s %s: read ok | %s: denied\n' "$s" "$own" "$foreign" ;;
+    *) die "$s: unexpected error reading $foreign: $out" ;;
   esac
 done
 

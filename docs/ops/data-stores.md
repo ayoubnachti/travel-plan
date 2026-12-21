@@ -29,6 +29,7 @@ Vault: [dev-vault.md](dev-vault.md).
 | PostgreSQL | `postgres:18.7` | `data` | 512M | volume `postgres-data` at `/var/lib/postgresql` |
 | Neo4j | `neo4j:2026.10.2-community` | `data` | 1G (heap 256m, page cache 64m) | volumes `neo4j-data`, `neo4j-logs` |
 | RabbitMQ | `rabbitmq:4.4.1-management` | `data` | 512M (watermark 256 MB) | volume `rabbitmq-data` |
+| Elasticsearch (TP-101) | `docker.elastic.co/elasticsearch/elasticsearch:9.5.7` | `data` | 1G (heap 512m) | volume `elasticsearch-data` |
 
 `data` is internal: no internet, and the gateway is not on it. Only the services and
 Vault share it (ADR-017).
@@ -42,14 +43,24 @@ Notes:
   keeps the name, and the data, the same when the container is re-created.
 - RabbitMQ does not reliably see the container memory limit, so
   `rabbitmq/conf.d/30-travel-plan.conf` sets an absolute watermark.
+- Elasticsearch (phase 2, TP-101) is one node (`discovery.type=single-node`) with security on and no
+  TLS: transport is bound to `127.0.0.1`, so no node-to-node traffic and no "transport TLS"
+  bootstrap check, and HTTP is plain inside the internal `data` network. Anonymous requests get 401.
+  `node.store.allow_mmap=false`, so it doesn't need the host's `vm.max_map_count`. Machine learning is
+  off (unused). `dev-up.sh` starts it with the other stores, before the Spring containers: booting
+  it at the same time as them made some miss their health check window on a 4-CPU Docker Desktop.
+  It needs no provisioning, and `catalog` does not depend on it.
+  No port in dev either; query it from inside the container
+  (`dc exec elasticsearch curl -u elastic http://127.0.0.1:9200`).
 
 ## Users and passwords
 
 | Store | Admin user | Service users | Passwords |
 |---|---|---|---|
 | PostgreSQL | `postgres` (superuser) | `user_svc`, `travel_svc`, `booking_svc`, `payment_svc` | admin: `.env`; services: Vault `secret/<service>/db` |
-| Neo4j | `neo4j` | none (Community has no roles) | `.env` (`NEO4J_PASSWORD`) |
-| RabbitMQ | `admin` (management UI) | `user_svc`, `travel_svc`, `booking_svc` | admin: `.env`; services: Vault `secret/<service>/rabbitmq` |
+| Neo4j | `neo4j` | none (Community has no roles); `catalog` uses `neo4j` | `.env` (`NEO4J_PASSWORD`); `catalog`: Vault `secret/catalog/neo4j` |
+| RabbitMQ | `admin` (management UI) | `user_svc`, `travel_svc`, `booking_svc`, `catalog_svc` | admin: `.env`; services: Vault `secret/<service>/rabbitmq` |
+| Elasticsearch | `elastic` (built-in) | none: `catalog` uses `elastic` (ADR-006 amendment, TP-101) | `.env` (`ELASTIC_PASSWORD`); `catalog`: Vault `secret/catalog/elasticsearch` |
 
 In dev, all values in `.env` are fake. On the server, every password comes from Vault.
 
@@ -75,6 +86,7 @@ and on the server (`app_rabbitmq_permissions` in the Ansible `app` role):
 | `booking_svc` (TP-18, TP-16) | `travel.events`, `user.events`, `booking.*` | `booking.*` | `travel.events`, `user.events`, `booking.*` | declares `travel.events` and `user.events` (same arguments as their owners), its queues `booking.travel-deleted` and `booking.user-deleted`, the dead-letter exchange `booking.dlx` and the two `.dlq` queues; binding a queue needs write on the queue and read on the exchange |
 | `travel_svc` (TP-17) | `travel.events` | `travel.events` | nothing | declares `travel.events` (same arguments as `booking`) and publishes to it ([travel-events.md](../travel-events.md)) |
 | `user_svc` (TP-16) | `user.events` | `user.events` | nothing | declares `user.events` (same arguments as `booking`) and publishes to it ([user-events.md](../user-events.md)) |
+| `catalog_svc` (TP-101) | `catalog.*` | `catalog.*` | `travel.events`, `user.events`, `booking.events`, `catalog.*` | declares only its own `catalog.*` queues and dead-letter exchange and binds them to the three event exchanges. It cannot declare the `*.events` exchanges, so its readers (L6, L9) must not declare them as beans |
 
 Known limit: `configure` on an exchange also lets its users delete it (`travel.events`: `travel_svc`,
 `booking_svc`; `user.events`: `user_svc`, `booking_svc`).
@@ -126,6 +138,8 @@ paths they write to (`/var/run/postgresql`, `/tmp`, `/var/log/rabbitmq`).
 |---|---|---|
 | Neo4j | read-only root filesystem | The image's entrypoint (`docker-entrypoint.sh` in 2026.10.2) writes settings from the environment into `conf/neo4j.conf` on every start. A read-only root breaks the start. A tmpfs on `conf/` would hide the default config files. |
 | Neo4j | users with limited rights | Community edition has no roles. Protection is the internal network and one password. |
+| Elasticsearch | read-only root filesystem | The entrypoint writes the keystore (with `ELASTIC_PASSWORD`) and config under `/usr/share/elasticsearch/config` on start. Runs as the image's uid 1000 with `cap_drop: ALL` and `no-new-privileges`. |
+| Elasticsearch | a user per service | `catalog` uses the built-in `elastic` user (ADR-006 amendment, TP-101). |
 
 ## Memory (measured in dev, 2026-12-06, idle)
 
