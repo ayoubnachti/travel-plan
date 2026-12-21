@@ -1,4 +1,4 @@
-import { Routes } from '@angular/router';
+import { Route, Routes } from '@angular/router';
 
 import { guestGuard, homeGuard, roleGuard, roleMatchGuard } from './core/auth/guards/auth.guard';
 import { Login } from './features/auth/login/login';
@@ -9,6 +9,32 @@ import { TravelersPage } from './features/travelers/travelers-page';
 import { TravelsPage } from './features/travels/travels-page';
 import { PaymentMethodsPage } from './features/payment-methods/payment-methods-page';
 import { AppShell } from './layout/app-shell';
+
+function roleRoute(
+  path: string,
+  component: NonNullable<Route['component']>,
+  roles: string[],
+): Route {
+  return {
+    path,
+    component,
+    data: { roles },
+  };
+}
+
+function comingSoonRoute(
+  path: string,
+  title: string,
+  roles: string[],
+  canMatch?: Route['canMatch'],
+): Route {
+  return {
+    path,
+    component: ComingSoonPage,
+    ...(canMatch ? { canMatch } : {}),
+    data: { title, roles },
+  };
+}
 
 export const routes: Routes = [
   {
@@ -32,90 +58,28 @@ export const routes: Routes = [
     component: AppShell,
     canActivateChild: [roleGuard],
     children: [
+      roleRoute('users', UsersPage, ['ADMIN']),
       {
-        path: 'users',
-        component: UsersPage,
-        data: { roles: ['ADMIN'] },
-      },
-      {
-        path: 'travelers',
-        component: TravelersPage,
+        ...roleRoute('travelers', TravelersPage, ['ADMIN']),
         canMatch: [roleMatchGuard],
-        data: { roles: ['ADMIN'] },
       },
+      comingSoonRoute('travelers/:id', 'Traveler profile', ['TRAVEL_MANAGER']),
       {
-        path: 'travelers/:id',
-        component: ComingSoonPage,
-        data: { title: 'Traveler profile', roles: ['TRAVEL_MANAGER'] },
-      },
-      {
-        path: 'travels',
-        component: TravelsPage,
+        ...roleRoute('travels', TravelsPage, ['ADMIN']),
         canMatch: [roleMatchGuard],
-        data: { roles: ['ADMIN'] },
       },
-      {
-        path: 'travels',
-        component: ComingSoonPage,
-        canMatch: [roleMatchGuard],
-        data: { title: 'Manage travels', roles: ['TRAVEL_MANAGER'] },
-      },
-      {
-        path: 'travelers',
-        component: ComingSoonPage,
-        canMatch: [roleMatchGuard],
-        data: { title: 'Subscribers', roles: ['TRAVEL_MANAGER'] },
-      },
-      {
-        path: 'payment-methods',
-        component: PaymentMethodsPage,
-        data: { roles: ['ADMIN'] },
-      },
-      {
-        path: 'browse',
-        component: ComingSoonPage,
-        data: { title: 'Browse and search', roles: ['TRAVELER'] },
-      },
-      {
-        path: 'browse/:id',
-        component: ComingSoonPage,
-        data: { title: 'Travel details', roles: ['TRAVELER'] },
-      },
-      {
-        path: 'my-trips',
-        component: ComingSoonPage,
-        data: { title: 'My trips', roles: ['TRAVELER'] },
-      },
-      {
-        path: 'profile',
-        component: ComingSoonPage,
-        data: { title: 'My profile', roles: ['TRAVELER'] },
-      },
-      {
-        path: 'managers/:id',
-        component: ComingSoonPage,
-        data: { title: 'Manager page', roles: ['TRAVELER'] },
-      },
-      {
-        path: 'dashboard',
-        component: ComingSoonPage,
-        data: { title: 'Dashboard', roles: ['TRAVEL_MANAGER'] },
-      },
-      {
-        path: 'feedback',
-        component: ComingSoonPage,
-        data: { title: 'Feedback', roles: ['TRAVEL_MANAGER'] },
-      },
-      {
-        path: 'reports',
-        component: ComingSoonPage,
-        data: { title: 'Reports', roles: ['ADMIN'] },
-      },
-      {
-        path: 'privacy',
-        component: ComingSoonPage,
-        data: { title: 'Privacy notice', roles: ['TRAVELER'] },
-      },
+      comingSoonRoute('travels', 'Manage travels', ['TRAVEL_MANAGER'], [roleMatchGuard]),
+      comingSoonRoute('travelers', 'Subscribers', ['TRAVEL_MANAGER'], [roleMatchGuard]),
+      roleRoute('payment-methods', PaymentMethodsPage, ['ADMIN']),
+      comingSoonRoute('browse', 'Browse and search', ['TRAVELER']),
+      comingSoonRoute('browse/:id', 'Travel details', ['TRAVELER']),
+      comingSoonRoute('my-trips', 'My trips', ['TRAVELER']),
+      comingSoonRoute('profile', 'My profile', ['TRAVELER']),
+      comingSoonRoute('managers/:id', 'Manager page', ['TRAVELER']),
+      comingSoonRoute('dashboard', 'Dashboard', ['TRAVEL_MANAGER']),
+      comingSoonRoute('feedback', 'Feedback', ['TRAVEL_MANAGER']),
+      comingSoonRoute('reports', 'Reports', ['ADMIN']),
+      comingSoonRoute('privacy', 'Privacy notice', ['TRAVELER']),
     ],
   },
   {
