@@ -30,7 +30,6 @@ class TestShell {}
 })
 class TestPage {}
 
-
 describe('app routes', () => {
   const shell = routes.find((route) => route.path === '' && route.children) as Route;
 
