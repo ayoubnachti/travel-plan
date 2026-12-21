@@ -1,6 +1,6 @@
-# TravelPlan Admin
+# TravelPlan Web
 
-Angular admin dashboard for the Travel-Plan project.
+Angular web application for travelers, travel managers and administrators.
 
 ## Requirements
 
@@ -27,7 +27,39 @@ npm ci
 
 The development server is available at `http://localhost:4200/`.
 
-## Admin features
+## Authentication
+
+`AuthService` owns the browser session. Login (`POST /api/auth/login`) and registration
+(`POST /api/auth/register`) store the returned access token in memory and request the signed-in
+user from `GET /api/users/me`. Registration sends only username, email, full name and password;
+the backend always creates a `TRAVELER`. The refresh token stays in the backend's HttpOnly cookie.
+The HTTP interceptor adds the access token to API calls, shares refresh requests, retries an expired
+request once and sends the user to login if refresh fails. Logout calls the API and clears local
+session state.
+
+The login form accepts all supported roles: `TRAVELER`, `TRAVEL_MANAGER` and `ADMIN`. Successful
+login redirects by role: travelers to `/browse`, managers to `/travels` and admins to `/users`.
+Successful registration authenticates the new traveler and redirects to `/browse`. The logo and
+root URL use the same role homepage mapping.
+
+Protected routes use centralized role hierarchy checks (`ADMIN` includes `TRAVEL_MANAGER`, which
+includes `TRAVELER`). The route guard restores a session when needed, sends unauthenticated users
+to `/login`, and sends signed-in users who lack permission to their own homepage. Login and
+registration are public; signed-in users visiting them are redirected home. Unknown paths go
+through the root redirect.
+
+Role-specific navigation:
+
+- **Traveler:** Browse, My trips, My profile.
+- **Travel manager:** Dashboard, Travels, Subscribers, Feedback, then the traveler's links.
+- **Admin:** Dashboard, Travels, Subscribers, Feedback, Reports, Users, Payment methods, then the
+  traveler's links.
+
+The contract routes are protected independently of menu visibility. `/travels` and `/travelers`
+remain functional for admins; travel managers see "Coming soon" on those pages. Other pages not
+implemented in this phase also show "Coming soon".
+
+## Available features
 
 - `/users` provides user search, role filtering, pagination, account CRUD, and travel-manager reassignment when deletion conflicts with assigned travels.
 - `/travelers` provides travel selection, traveler listing and capacity, adding TRAVELER accounts to a travel, and confirmed traveler removal.
@@ -36,5 +68,15 @@ The development server is available at `http://localhost:4200/`.
 - Search on `/users` is performed in the browser against the currently loaded page because the users API exposes no search parameter.
 
 The TP-21 payment backend only implements payment-method records. Stripe Checkout, PayPal Orders,
-webhooks, transactions, test-payment execution and a payment result page are not exposed by the API
-and are therefore intentionally not included in this TP-22 frontend implementation.
+webhooks, transactions, test-payment execution and a payment result page are not exposed by the API.
+
+## Frontend tests
+
+Run unit tests (including coverage) from `frontend/`:
+
+```bash
+npm test -- --watch=false
+```
+
+The tests cover all role login redirects, registration and validation, role hierarchy/route guards,
+role-specific navigation, logo destinations and mobile drawer interaction.
