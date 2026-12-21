@@ -15,8 +15,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.travelplan.travel.client.DependencyUnavailableException;
 import com.travelplan.travel.client.RemoteNotFoundException;
 import com.travelplan.travel.security.TestSecurity;
+import com.travelplan.travel.service.TravelAccessDeniedException;
 import com.travelplan.travel.service.TravelConflictException;
 import com.travelplan.travel.service.TravelNotFoundException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -51,6 +53,7 @@ class TravelControllerTest {
               "startDate": "2027-06-01",
               "endDate": "2027-06-07",
               "capacity": 20,
+              "price": 499.00,
               "managerId": "8b0d3f2e-5d55-4c39-9f5c-0d6f3c1f1a11",
               "destinations": [{"name": "Marrakech"}],
               "activities": [{"type": "CULTURAL", "name": "Visit Medina"}],
@@ -66,6 +69,7 @@ class TravelControllerTest {
               "startDate": "2027-06-01",
               "endDate": "2027-06-08",
               "capacity": 25,
+              "price": 599.50,
               "version": 0,
               "managerId": "8b0d3f2e-5d55-4c39-9f5c-0d6f3c1f1a11",
               "destinations": [{"name": "Fes"}],
@@ -82,22 +86,23 @@ class TravelControllerTest {
     private TravelService travelService;
 
     private final TravelDtos.TravelResponse travel = new TravelDtos.TravelResponse(TRAVEL_ID, "Morocco Discovery",
-            "A trip across Morocco", LocalDate.of(2027, 6, 1), LocalDate.of(2027, 6, 7), 7, 20, CURRENT_ADMIN, 0,
+            "A trip across Morocco", LocalDate.of(2027, 6, 1), LocalDate.of(2027, 6, 7), 7, 20,
+            new BigDecimal("499.00"), CURRENT_ADMIN, 0,
             List.of(new TravelDtos.DestinationResponse(UUID.randomUUID(), "Marrakech")), List.of(), List.of(),
             List.of());
 
     @Test
     void createGives201AndUsesManagerIdFromRequest() throws Exception {
-        given(travelService.create(any())).willReturn(travel);
+        given(travelService.create(any(), eq(CURRENT_ADMIN), eq("ADMIN"))).willReturn(travel);
 
         admin(post("/api/travels").content(VALID_CREATE)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(TRAVEL_ID.toString()))
                 .andExpect(jsonPath("$.title").value("Morocco Discovery"))
                 .andExpect(jsonPath("$.managerId").value(CURRENT_ADMIN.toString()))
-                .andExpect(jsonPath("$.durationDays").value(7))
+                .andExpect(jsonPath("$.price").value(499.00)).andExpect(jsonPath("$.durationDays").value(7))
                 .andExpect(jsonPath("$.destinations[0].name").value("Marrakech"));
 
-        verify(travelService).create(any());
+        verify(travelService).create(any(), eq(CURRENT_ADMIN), eq("ADMIN"));
     }
 
     @Test
@@ -114,15 +119,28 @@ class TravelControllerTest {
                 .content(VALID_CREATE.replace("\"title\": \"Morocco Discovery\"", "\"title\": \"  \""))), 400);
 
         expectProblem(admin(
-                post("/api/travels").content(VALID_CREATE.replace("\"managerId\": \"" + CURRENT_ADMIN + "\",", ""))),
+                post("/api/travels").content(VALID_CREATE.replace("\"price\": 499.00,", "\"price\": 100000.01,"))),
+                400);
+        expectProblem(
+                admin(post("/api/travels").content(VALID_CREATE.replace("\"price\": 499.00,", "\"price\": 1.001,"))),
                 400);
 
         expectProblem(admin(post("/api/travels").content("{not json")), 400);
     }
 
     @Test
+    void adminMustProvideManagerId() throws Exception {
+        given(travelService.create(any(), eq(CURRENT_ADMIN), eq("ADMIN")))
+                .willThrow(new IllegalArgumentException("managerId is required for ADMIN."));
+
+        expectProblem(admin(
+                post("/api/travels").content(VALID_CREATE.replace("\"managerId\": \"" + CURRENT_ADMIN + "\",", ""))),
+                400);
+    }
+
+    @Test
     void createWithInvalidDateRangeGives400() throws Exception {
-        given(travelService.create(any()))
+        given(travelService.create(any(), eq(CURRENT_ADMIN), eq("ADMIN")))
                 .willThrow(new IllegalArgumentException("End date must be on or after start date."));
 
         expectProblem(admin(post("/api/travels").content(VALID_CREATE.replace("2027-06-07", "2027-05-31"))), 400);
@@ -130,26 +148,36 @@ class TravelControllerTest {
 
     @Test
     void listGives200AndPassesOptionalManagerFilter() throws Exception {
-        given(travelService.findAll(CURRENT_ADMIN)).willReturn(List.of(travel));
+        given(travelService.findAll(CURRENT_ADMIN, CURRENT_ADMIN, "ADMIN")).willReturn(List.of(travel));
 
         admin(get("/api/travels").param("managerId", CURRENT_ADMIN.toString())).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(TRAVEL_ID.toString()));
 
-        verify(travelService).findAll(CURRENT_ADMIN);
+        verify(travelService).findAll(CURRENT_ADMIN, CURRENT_ADMIN, "ADMIN");
     }
 
     @Test
     void listWithoutManagerFilterGives200() throws Exception {
-        given(travelService.findAll(null)).willReturn(List.of());
+        given(travelService.findAll(null, CURRENT_ADMIN, "ADMIN")).willReturn(List.of());
 
         admin(get("/api/travels")).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
 
-        verify(travelService).findAll(null);
+        verify(travelService).findAll(null, CURRENT_ADMIN, "ADMIN");
     }
 
     @Test
     void invalidManagerFilterGives400() throws Exception {
         expectProblem(admin(get("/api/travels").param("managerId", "not-a-uuid")), 400);
+    }
+
+    @Test
+    void managerCannotRequestAnotherManagersTravelList() throws Exception {
+        UUID anotherManager = UUID.randomUUID();
+        given(travelService.findAll(anotherManager, CURRENT_ADMIN, "TRAVEL_MANAGER"))
+                .willThrow(new TravelAccessDeniedException("You don't have access to this travel."));
+
+        expectProblem(mvc.perform(get("/api/travels").param("managerId", anotherManager.toString())
+                .header("Authorization", "Bearer " + TestSecurity.token("TRAVEL_MANAGER"))), 403);
     }
 
     @Test
@@ -174,13 +202,20 @@ class TravelControllerTest {
     }
 
     @Test
+    void upcomingPageValidationGives400() throws Exception {
+        expectProblem(admin(get("/api/travels/upcoming").param("page", "-1")), 400);
+        expectProblem(admin(get("/api/travels/upcoming").param("size", "101")), 400);
+        expectProblem(admin(get("/api/travels/upcoming").param("size", "0")), 400);
+    }
+
+    @Test
     void updateGives200AndUsesManagerIdFromRequest() throws Exception {
-        given(travelService.update(eq(TRAVEL_ID), any())).willReturn(travel);
+        given(travelService.update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN), eq("ADMIN"))).willReturn(travel);
 
         admin(put("/api/travels/" + TRAVEL_ID).content(VALID_UPDATE)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(TRAVEL_ID.toString()));
 
-        verify(travelService).update(eq(TRAVEL_ID), any());
+        verify(travelService).update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN), eq("ADMIN"));
     }
 
     @Test
@@ -198,12 +233,12 @@ class TravelControllerTest {
                 400);
 
         expectProblem(admin(put("/api/travels/" + TRAVEL_ID)
-                .content(VALID_UPDATE.replace("\"managerId\": \"" + CURRENT_ADMIN + "\",", ""))), 400);
+                .content(VALID_UPDATE.replace("\"price\": 599.50,", "\"price\": -0.01,"))), 400);
     }
 
     @Test
     void updateConflictGives409() throws Exception {
-        given(travelService.update(eq(TRAVEL_ID), any()))
+        given(travelService.update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN), eq("ADMIN")))
                 .willThrow(new TravelConflictException("Travel was modified by another request."));
 
         expectProblem(admin(put("/api/travels/" + TRAVEL_ID).content(VALID_UPDATE)), 409);
@@ -211,9 +246,21 @@ class TravelControllerTest {
 
     @Test
     void updateUnknownTravelGives404() throws Exception {
-        given(travelService.update(eq(TRAVEL_ID), any())).willThrow(new TravelNotFoundException(TRAVEL_ID));
+        given(travelService.update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN), eq("ADMIN")))
+                .willThrow(new TravelNotFoundException(TRAVEL_ID));
 
         expectProblem(admin(put("/api/travels/" + TRAVEL_ID).content(VALID_UPDATE)), 404);
+    }
+
+    @Test
+    void managerOwnershipFailureGives403ProblemDetail() throws Exception {
+        given(travelService.update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN), eq("TRAVEL_MANAGER")))
+                .willThrow(new TravelAccessDeniedException("You don't have access to this travel."));
+
+        expectProblem(mvc.perform(put("/api/travels/" + TRAVEL_ID)
+                .header("Authorization", "Bearer " + TestSecurity.token("TRAVEL_MANAGER"))
+                .contentType(MediaType.APPLICATION_JSON).content(VALID_UPDATE)), 403)
+                .andExpect(jsonPath("$.detail").value("You don't have access to this travel."));
     }
 
     @Test
@@ -226,32 +273,48 @@ class TravelControllerTest {
 
     @Test
     void everyRoleCanReadTravels() throws Exception {
-        given(travelService.findAll(null)).willReturn(List.of(travel));
         given(travelService.findById(TRAVEL_ID)).willReturn(travel);
 
         for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER", "ADMIN"}) {
+            given(travelService.findAll(null, CURRENT_ADMIN, role)).willReturn(List.of(travel));
             String token = TestSecurity.token(role);
 
             mvc.perform(get("/api/travels").header("Authorization", "Bearer " + token)).andExpect(status().isOk())
                     .andExpect(jsonPath("$[0].id").value(TRAVEL_ID.toString()));
             mvc.perform(get("/api/travels/" + TRAVEL_ID).header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Morocco Discovery"));
+            mvc.perform(get("/api/travels/upcoming").header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk());
         }
     }
 
     @Test
-    void onlyAnAdminCanChangeTravels() throws Exception {
-        for (String role : new String[]{"TRAVELER", "TRAVEL_MANAGER"}) {
-            String token = TestSecurity.token(role);
+    void managerCanReachTravelMutationsButTravelerCannot() throws Exception {
+        given(travelService.create(any(), eq(CURRENT_ADMIN), eq("TRAVEL_MANAGER"))).willReturn(travel);
+        given(travelService.update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN), eq("TRAVEL_MANAGER"))).willReturn(travel);
 
-            expectProblem(mvc.perform(post("/api/travels").header("Authorization", "Bearer " + token)
-                    .contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE)), 403);
-            expectProblem(mvc.perform(put("/api/travels/" + TRAVEL_ID).header("Authorization", "Bearer " + token)
-                    .contentType(MediaType.APPLICATION_JSON).content(VALID_UPDATE)), 403);
-            expectProblem(mvc.perform(delete("/api/travels/" + TRAVEL_ID).header("Authorization", "Bearer " + token)),
-                    403);
-        }
-        verifyNoInteractions(travelService);
+        String managerToken = TestSecurity.token("TRAVEL_MANAGER");
+        mvc.perform(post("/api/travels").header("Authorization", "Bearer " + managerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(VALID_CREATE.replace("\"managerId\": \"" + CURRENT_ADMIN + "\",", "")))
+                .andExpect(status().isCreated());
+        mvc.perform(put("/api/travels/" + TRAVEL_ID).header("Authorization", "Bearer " + managerToken)
+                .contentType(MediaType.APPLICATION_JSON).content(VALID_UPDATE)).andExpect(status().isOk());
+        mvc.perform(delete("/api/travels/" + TRAVEL_ID).header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isNoContent());
+
+        String travelerToken = TestSecurity.token("TRAVELER");
+        expectProblem(mvc.perform(post("/api/travels").header("Authorization", "Bearer " + travelerToken)
+                .contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE)), 403);
+        expectProblem(mvc.perform(put("/api/travels/" + TRAVEL_ID).header("Authorization", "Bearer " + travelerToken)
+                .contentType(MediaType.APPLICATION_JSON).content(VALID_UPDATE)), 403);
+        expectProblem(
+                mvc.perform(delete("/api/travels/" + TRAVEL_ID).header("Authorization", "Bearer " + travelerToken)),
+                403);
+        verify(travelService).create(any(), eq(CURRENT_ADMIN), eq("TRAVEL_MANAGER"));
+        verify(travelService).update(eq(TRAVEL_ID), any(), eq(CURRENT_ADMIN), eq("TRAVEL_MANAGER"));
+        verify(travelService).delete(TRAVEL_ID, CURRENT_ADMIN, "TRAVEL_MANAGER");
+        verify(travelService, never()).create(any(), any(), eq("TRAVELER"));
     }
 
     private ResultActions admin(MockHttpServletRequestBuilder request) throws Exception {
@@ -270,14 +333,22 @@ class TravelControllerTest {
     void deleteGives204() throws Exception {
         admin(delete("/api/travels/" + TRAVEL_ID)).andExpect(status().isNoContent());
 
-        verify(travelService).delete(TRAVEL_ID);
+        verify(travelService).delete(TRAVEL_ID, CURRENT_ADMIN, "ADMIN");
     }
 
     @Test
     void deleteUnknownTravelGives404() throws Exception {
-        doThrow(new TravelNotFoundException(TRAVEL_ID)).when(travelService).delete(TRAVEL_ID);
+        doThrow(new TravelNotFoundException(TRAVEL_ID)).when(travelService).delete(TRAVEL_ID, CURRENT_ADMIN, "ADMIN");
 
         expectProblem(admin(delete("/api/travels/" + TRAVEL_ID)), 404);
+    }
+
+    @Test
+    void republishReturns202WithPublishedCount() throws Exception {
+        given(travelService.republish()).willReturn(new TravelDtos.RepublishResponse(42));
+
+        admin(post("/api/travels/republish")).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.published").value(42));
     }
 
     // --- TP-16: reassign and the manager check
@@ -309,7 +380,7 @@ class TravelControllerTest {
     void managerWhoIsNotATravelManagerGives409() throws Exception {
         given(travelService.reassign(any()))
                 .willThrow(new TravelConflictException("User '" + TO + "' is not a TRAVEL_MANAGER."));
-        given(travelService.create(any()))
+        given(travelService.create(any(), eq(CURRENT_ADMIN), eq("ADMIN")))
                 .willThrow(new TravelConflictException("User '" + CURRENT_ADMIN + "' is not a TRAVEL_MANAGER."));
 
         expectProblem(admin(post("/api/travels/reassign").content(REASSIGN)), 409);
@@ -326,7 +397,8 @@ class TravelControllerTest {
 
     @Test
     void userServiceDownGives503() throws Exception {
-        given(travelService.create(any())).willThrow(new DependencyUnavailableException("user", null));
+        given(travelService.create(any(), eq(CURRENT_ADMIN), eq("ADMIN")))
+                .willThrow(new DependencyUnavailableException("user", null));
 
         expectProblem(admin(post("/api/travels").content(VALID_CREATE)), 503);
     }
@@ -338,5 +410,7 @@ class TravelControllerTest {
                 401);
         expectProblem(mvc.perform(post("/api/travels/reassign").contentType(MediaType.APPLICATION_JSON)
                 .content(REASSIGN).header("Authorization", "Bearer " + TestSecurity.token("TRAVEL_MANAGER"))), 403);
+        expectProblem(mvc.perform(post("/api/travels/republish").header("Authorization",
+                "Bearer " + TestSecurity.token("TRAVEL_MANAGER"))), 403);
     }
 }
