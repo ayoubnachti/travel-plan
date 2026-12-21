@@ -1,10 +1,14 @@
 package com.travelplan.travel.travel;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,10 +32,10 @@ public class TravelController {
     }
 
     @PostMapping
-    public ResponseEntity<TravelDtos.TravelResponse> create(
+    public ResponseEntity<TravelDtos.TravelResponse> create(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody TravelDtos.CreateTravelRequest request) {
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(travelService.create(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(travelService.create(request, userId(jwt), role(jwt)));
     }
 
     /**
@@ -45,10 +49,16 @@ public class TravelController {
         return ResponseEntity.ok(travelService.reassign(request));
     }
 
-    @GetMapping
-    public ResponseEntity<List<TravelDtos.TravelResponse>> findAll(@RequestParam(required = false) UUID managerId) {
+    @PostMapping("/republish")
+    public ResponseEntity<TravelDtos.RepublishResponse> republish() {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(travelService.republish());
+    }
 
-        return ResponseEntity.ok(travelService.findAll(managerId));
+    @GetMapping
+    public ResponseEntity<List<TravelDtos.TravelResponse>> findAll(@RequestParam(required = false) UUID managerId,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        return ResponseEntity.ok(travelService.findAll(managerId, userId(jwt), role(jwt)));
     }
 
     @GetMapping("/{id}")
@@ -57,16 +67,30 @@ public class TravelController {
         return ResponseEntity.ok(travelService.findById(id));
     }
 
+    @GetMapping("/upcoming")
+    public ResponseEntity<TravelDtos.TravelPageResponse> upcoming(@RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok(travelService.findUpcoming(page, size));
+    }
+
     @PutMapping("/{id}")
-    public ResponseEntity<TravelDtos.TravelResponse> update(@PathVariable UUID id,
+    public ResponseEntity<TravelDtos.TravelResponse> update(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody TravelDtos.UpdateTravelRequest request) {
 
-        return ResponseEntity.ok(travelService.update(id, request));
+        return ResponseEntity.ok(travelService.update(id, request, userId(jwt), role(jwt)));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable UUID id) {
-        travelService.delete(id);
+    public ResponseEntity<Void> delete(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        travelService.delete(id, userId(jwt), role(jwt));
         return ResponseEntity.noContent().build();
+    }
+
+    private static UUID userId(Jwt jwt) {
+        return UUID.fromString(jwt.getSubject());
+    }
+
+    private static String role(Jwt jwt) {
+        return jwt.getClaimAsString("role");
     }
 }
