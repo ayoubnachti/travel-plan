@@ -1,37 +1,19 @@
 // @vitest-environment jsdom
 
-import {
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-} from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import {
-  BrowserTestingModule,
-  platformBrowserTesting,
-} from '@angular/platform-browser/testing';
+import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
 
-import {
-  Route,
-  provideRouter,
-  Router,
-} from '@angular/router';
+import { Route, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of, throwError } from 'rxjs';
 
 import { routes } from './app.routes';
 import { AuthService } from './core/auth/auth.service';
 import { CurrentUser } from './core/auth/auth.models';
-import {
-  guestGuard,
-  homeGuard,
-  roleGuard,
-  roleMatchGuard,
-} from './core/auth/guards/auth.guard';
+import { guestGuard, homeGuard, roleGuard, roleMatchGuard } from './core/auth/guards/auth.guard';
 import { ComingSoonPage } from './features/coming-soon/coming-soon-page';
 import { TravelersPage } from './features/travelers/travelers-page';
 import { TravelsPage } from './features/travels/travels-page';
@@ -42,40 +24,30 @@ import { TravelsPage } from './features/travels/travels-page';
   template: '<router-outlet />',
   imports: [],
 })
-class TestShell { }
+class TestShell {}
 
 @Component({
   standalone: true,
   template: '',
 })
-class TestPage { }
+class TestPage {}
 
 beforeAll(() => {
-  TestBed.initTestEnvironment(
-    BrowserTestingModule,
-    platformBrowserTesting(),
-  );
+  TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 });
 
 describe('app routes', () => {
-  const shell = routes.find(
-    (route) => route.path === '' && route.children,
-  ) as Route;
+  const shell = routes.find((route) => route.path === '' && route.children) as Route;
 
-  const child = (path: string) =>
-    shell.children?.find((route) => route.path === path);
+  const child = (path: string) => shell.children?.find((route) => route.path === path);
 
-  const children = (path: string) =>
-    shell.children?.filter((route) => route.path === path) ?? [];
+  const children = (path: string) => shell.children?.filter((route) => route.path === path) ?? [];
 
-  it.each(['login', 'register'])(
-    'should keep /%s public and redirect signed-in users',
-    (path) => {
-      const page = routes.find((route) => route.path === path);
+  it.each(['login', 'register'])('should keep /%s public and redirect signed-in users', (path) => {
+    const page = routes.find((route) => route.path === path);
 
-      expect(page?.canActivate).toEqual([guestGuard]);
-    },
-  );
+    expect(page?.canActivate).toEqual([guestGuard]);
+  });
 
   it('should keep /privacy public and outside the guarded shell', () => {
     const privacy = routes.find((route) => route.path === 'privacy');
@@ -86,9 +58,7 @@ describe('app routes', () => {
   });
 
   it('should map the root path through the role homepage guard', () => {
-    const root = routes.find(
-      (route) => route.path === '' && route.pathMatch === 'full',
-    );
+    const root = routes.find((route) => route.path === '' && route.pathMatch === 'full');
 
     expect(root?.canActivate).toEqual([homeGuard]);
   });
@@ -109,45 +79,30 @@ describe('app routes', () => {
     ['reports', ['ADMIN']],
     ['users', ['ADMIN']],
     ['payment-methods', ['ADMIN']],
-  ] as const)(
-    'should protect /%s with its minimum role',
-    (path, roles) => {
-      expect(child(path)?.data?.['roles']).toEqual(roles);
-    },
-  );
+  ] as const)('should protect /%s with its minimum role', (path, roles) => {
+    expect(child(path)?.data?.['roles']).toEqual(roles);
+  });
 
   it.each(['travels', 'travelers'])(
     'should keep the functional /%s page for admins and use a coming-soon page for managers',
     (path) => {
       const matchingRoutes = children(path);
 
-      expect(
-        matchingRoutes.map((route) => route.data?.['roles']),
-      ).toEqual([
+      expect(matchingRoutes.map((route) => route.data?.['roles'])).toEqual([
         ['ADMIN'],
         ['TRAVEL_MANAGER'],
       ]);
 
-      expect(
-        matchingRoutes.every((route) =>
-          route.canMatch?.includes(roleMatchGuard),
-        ),
-      ).toBe(true);
+      expect(matchingRoutes.every((route) => route.canMatch?.includes(roleMatchGuard))).toBe(true);
 
-      expect(
-        matchingRoutes.map((route) => route.component),
-      ).toEqual(
-        path === 'travels'
-          ? [TravelsPage, ComingSoonPage]
-          : [TravelersPage, ComingSoonPage],
+      expect(matchingRoutes.map((route) => route.component)).toEqual(
+        path === 'travels' ? [TravelsPage, ComingSoonPage] : [TravelersPage, ComingSoonPage],
       );
     },
   );
 
   it('should send unknown paths to the role-aware root route', () => {
-    expect(
-      routes.find((route) => route.path === '**')?.redirectTo,
-    ).toBe('/');
+    expect(routes.find((route) => route.path === '**')?.redirectTo).toBe('/');
   });
 });
 
@@ -163,35 +118,28 @@ describe('role-based route redirects', () => {
       component: route.children ? TestShell : TestPage,
       ...(route.children
         ? {
-          children: route.children.map(replaceComponent),
-        }
+            children: route.children.map(replaceComponent),
+          }
         : {}),
     };
   }
 
-  async function navigateWithUser(
-    url: string,
-    user: CurrentUser | null,
-  ): Promise<string> {
+  async function navigateWithUser(url: string, user: CurrentUser | null): Promise<string> {
     const authService = {
       isAuthenticated: () => user !== null,
 
-      getAccessToken: () =>
-        user ? 'test-token' : null,
+      getAccessToken: () => (user ? 'test-token' : null),
 
       refresh: () =>
         user
           ? of({
-            accessToken: 'test-token',
-            tokenType: 'Bearer',
-            expiresIn: 900,
-          })
+              accessToken: 'test-token',
+              tokenType: 'Bearer',
+              expiresIn: 900,
+            })
           : throwError(() => new Error('Not authenticated')),
 
-      getCurrentUser: () =>
-        user
-          ? of(user)
-          : throwError(() => new Error('Not authenticated')),
+      getCurrentUser: () => (user ? of(user) : throwError(() => new Error('Not authenticated'))),
 
       clearSession: () => undefined,
     } as unknown as AuthService;
@@ -239,14 +187,10 @@ describe('role-based route redirects', () => {
       role: 'TRAVELER',
     } as CurrentUser;
 
-    await expect(
-      navigateWithUser('/travels', traveler),
-    ).resolves.toBe('/browse');
+    await expect(navigateWithUser('/travels', traveler)).resolves.toBe('/browse');
   });
 
   it('should redirect a logged-out user from /browse to /login', async () => {
-    await expect(
-      navigateWithUser('/browse', null),
-    ).resolves.toBe('/login');
+    await expect(navigateWithUser('/browse', null)).resolves.toBe('/login');
   });
 });
