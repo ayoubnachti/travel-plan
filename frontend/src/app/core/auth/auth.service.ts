@@ -11,7 +11,7 @@ import {
   throwError,
 } from 'rxjs';
 
-import { CurrentUser, LoginRequest, TokenResponse } from './auth.models';
+import { CurrentUser, LoginRequest, RegistrationRequest, TokenResponse } from './auth.models';
 
 @Injectable({
   providedIn: 'root',
@@ -26,8 +26,19 @@ export class AuthService {
   private refreshRequest$: Observable<TokenResponse> | null = null;
 
   login(credentials: LoginRequest): Observable<CurrentUser> {
+    return this.authenticate(`${this.authUrl}/login`, credentials);
+  }
+
+  register(credentials: RegistrationRequest): Observable<CurrentUser> {
+    return this.authenticate(`${this.authUrl}/register`, credentials);
+  }
+
+  private authenticate(
+    url: string,
+    credentials: LoginRequest | RegistrationRequest,
+  ): Observable<CurrentUser> {
     return this.http
-      .post<TokenResponse>(`${this.authUrl}/login`, credentials, {
+      .post<TokenResponse>(url, credentials, {
         withCredentials: true,
       })
       .pipe(
@@ -95,6 +106,10 @@ export class AuthService {
 
   isAuthenticated(): boolean {
     return this.accessToken !== null;
+  }
+
+  getCurrentUserSnapshot(): CurrentUser | null {
+    return this.currentUser;
   }
 
   clearSession(): void {

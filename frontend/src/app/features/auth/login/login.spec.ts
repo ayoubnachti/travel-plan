@@ -35,9 +35,10 @@ describe('Login', () => {
       providers: [
         provideHttpClient(),
         provideRouter([
-          { path: 'users', component: Login },
-          { path: 'travels', component: Login },
           { path: 'browse', component: Login },
+          { path: 'travels', component: Login },
+          { path: 'users', component: Login },
+          { path: 'register', component: Login },
         ]),
         { provide: AuthService, useValue: authServiceMock },
       ],
@@ -150,50 +151,23 @@ describe('Login', () => {
     );
   });
 
-  it('should redirect an ADMIN to Users after sign-in', async () => {
+  it.each([
+    ['TRAVELER', '/browse'],
+    ['TRAVEL_MANAGER', '/travels'],
+    ['ADMIN', '/users'],
+  ] as const)('should redirect a %s to %s after signing in', async (role, homepage) => {
     const fixture = TestBed.createComponent(Login);
     fixture.detectChanges();
 
     fixture.componentInstance.loginForm.setValue({ username: 'admin', password: 'secret' });
     fixture.componentInstance.submit();
-    loginResponse$.next({ id: 'user-1', username: 'admin', role: 'ADMIN' });
+    loginResponse$.next({ id: 'user-1', username: 'admin', role });
     loginResponse$.complete();
     await fixture.whenStable();
 
-    expect(TestBed.inject(Router).url).toBe('/users');
+    expect(TestBed.inject(Router).url).toBe(homepage);
     expect(logoutCalls).toBe(0);
     expect(fixture.componentInstance.errorMessage()).toBeNull();
-  });
-
-  it('should redirect a TRAVEL_MANAGER to Travels after sign-in', async () => {
-    const fixture = TestBed.createComponent(Login);
-    fixture.detectChanges();
-
-    fixture.componentInstance.loginForm.setValue({ username: 'manager', password: 'secret' });
-    fixture.componentInstance.submit();
-    loginResponse$.next({ id: 'manager-1', username: 'manager', role: 'TRAVEL_MANAGER' });
-    loginResponse$.complete();
-
-    await fixture.whenStable();
-
-    expect(fixture.componentInstance.loading()).toBe(false);
-    expect(TestBed.inject(Router).url).toBe('/travels');
-    expect(logoutCalls).toBe(0);
-  });
-
-  it('should redirect a TRAVELER to Browse after sign-in', async () => {
-    const fixture = TestBed.createComponent(Login);
-    fixture.detectChanges();
-
-    fixture.componentInstance.loginForm.setValue({ username: 'alice', password: 'secret' });
-    fixture.componentInstance.submit();
-    loginResponse$.next({ id: 'traveler-1', username: 'alice', role: 'TRAVELER' });
-    loginResponse$.complete();
-    await fixture.whenStable();
-
-    expect(fixture.componentInstance.loading()).toBe(false);
-    expect(TestBed.inject(Router).url).toBe('/browse');
-    expect(logoutCalls).toBe(0);
   });
 
   it('should clear loading after successful login', () => {

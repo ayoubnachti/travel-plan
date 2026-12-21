@@ -2,16 +2,17 @@ import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 
+import { submitAuthRequest } from '../../../core/auth/auth-form';
 import { AuthService } from '../../../core/auth/auth.service';
-import { homepageForRole } from '../../../core/auth/roles';
 import { isHttpStatus } from '../../../core/http/http-status';
 import { problemMessage } from '../../../core/http/problem-message';
+import { AuthCard } from '../auth-card';
+import { AuthField } from '../auth-field';
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, AuthCard, AuthField],
   templateUrl: './login.html',
-  styleUrl: './login.scss',
 })
 export class Login {
   private readonly formBuilder = inject(FormBuilder);
@@ -32,19 +33,13 @@ export class Login {
       return;
     }
 
-    this.loading.set(true);
-    this.errorMessage.set(null);
-
-    this.authService.login(this.loginForm.getRawValue()).subscribe({
-      next: (user) => {
-        this.loading.set(false);
-        void this.router.navigate([homepageForRole(user.role)]);
-      },
-      error: (error: unknown) => {
-        this.errorMessage.set(this.getErrorMessage(error));
-        this.loading.set(false);
-      },
-    });
+    submitAuthRequest(
+      this.authService.login(this.loginForm.getRawValue()),
+      this.router,
+      this.loading,
+      this.errorMessage,
+      (error) => this.getErrorMessage(error),
+    );
   }
 
   private getErrorMessage(error: unknown): string {
