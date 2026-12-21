@@ -7,6 +7,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,6 +39,9 @@ public class Travel {
     @Column(nullable = false)
     private int capacity;
 
+    @Column(nullable = false, precision = 8, scale = 2)
+    private BigDecimal price;
+
     @Column(name = "manager_id", nullable = false)
     private UUID managerId;
 
@@ -62,13 +66,14 @@ public class Travel {
     }
 
     public Travel(String title, String description, LocalDate startDate, LocalDate endDate, int capacity,
-            UUID managerId) {
+            BigDecimal price, UUID managerId) {
         this.id = UUID.randomUUID();
         this.title = title;
         this.description = description;
         this.startDate = startDate;
         this.endDate = endDate;
         this.capacity = capacity;
+        this.price = price;
         this.managerId = managerId;
     }
 
@@ -98,6 +103,10 @@ public class Travel {
 
     public int getCapacity() {
         return capacity;
+    }
+
+    public BigDecimal getPrice() {
+        return price;
     }
 
     public UUID getManagerId() {
@@ -165,12 +174,13 @@ public class Travel {
     }
 
     public void update(String title, String description, LocalDate startDate, LocalDate endDate, int capacity,
-            UUID managerId) {
+            BigDecimal price, UUID managerId) {
         this.title = title;
         this.description = description;
         this.startDate = startDate;
         this.endDate = endDate;
         this.capacity = capacity;
+        this.price = price;
         this.managerId = managerId;
     }
 }
