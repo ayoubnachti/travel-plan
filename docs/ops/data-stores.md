@@ -72,7 +72,7 @@ and on the server (`app_rabbitmq_permissions` in the Ansible `app` role):
 
 | User | Configure | Write | Read | Why |
 |---|---|---|---|---|
-| `booking_svc` (TP-18, TP-16) | `travel.events`, `user.events`, `booking.*` | `booking.*` | `travel.events`, `user.events`, `booking.*` | declares `travel.events` and `user.events` (same arguments as their owners), its queues `booking.travel-deleted` and `booking.user-deleted`, the dead-letter exchange `booking.dlx` and the two `.dlq` queues; binding a queue needs write on the queue and read on the exchange |
+| `booking_svc` (TP-18, TP-16, TP-102) | `travel.events`, `user.events`, `booking.*` | `booking.*` | `travel.events`, `user.events`, `booking.*` | declares `travel.events` and `user.events` (same arguments as their owners), its queues `booking.travel-deleted`, `booking.travel-saved`, and `booking.user-deleted`, the dead-letter exchange `booking.dlx` and the two `.dlq` queues; binding a queue needs write on the queue and read on the exchange |
 | `travel_svc` (TP-17) | `travel.events` | `travel.events` | nothing | declares `travel.events` (same arguments as `booking`) and publishes to it ([travel-events.md](../travel-events.md)) |
 | `user_svc` (TP-16) | `user.events` | `user.events` | nothing | declares `user.events` (same arguments as `booking`) and publishes to it ([user-events.md](../user-events.md)) |
 
