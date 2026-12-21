@@ -1,0 +1,11 @@
+.travel-browse-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 1.5rem 0;
+}
+
+@media (max-width: 576px) {
+  .travel-browse-page {
+    padding-top: 1rem;
+  }
+}
