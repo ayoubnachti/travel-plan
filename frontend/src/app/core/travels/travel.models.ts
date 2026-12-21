@@ -6,6 +6,7 @@ export interface Travel {
   endDate: string;
   durationDays: number | null;
   capacity: number;
+  price: number;
   managerId: string;
   version: number;
   destinations: { id: string; name: string }[];
@@ -29,7 +30,8 @@ export interface CreateTravelRequest {
   startDate: string;
   endDate: string;
   capacity: number;
-  managerId: string;
+  price: number;
+  managerId?: string;
   destinations: DestinationRequest[];
   activities: NamedTypeRequest[];
   accommodations: NamedTypeRequest[];
@@ -47,4 +49,12 @@ export interface ReassignTravelsRequest {
 
 export interface ReassignTravelsResponse {
   reassigned: number;
+}
+
+export interface TravelPage {
+  content: Travel[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
 }
