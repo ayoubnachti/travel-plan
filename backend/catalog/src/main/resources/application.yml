@@ -1,0 +1,128 @@
+logging:
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        name: ${spring.application.name}
+spring:
+  application:
+    name: catalog
+  config:
+    import:
+      # Contextual Vault locations: mount "secret", path "catalog/..." (docs/ops/dev-vault.md).
+      # Keys username/password become spring.elasticsearch.*, spring.neo4j.authentication.* and
+      # spring.rabbitmq.*. Elasticsearch: the built-in "elastic" user (ADR-006 amendment, TP-101).
+      - vault://secret/catalog/elasticsearch?prefix=spring.elasticsearch.
+      - vault://secret/catalog/neo4j?prefix=spring.neo4j.authentication.
+      - vault://secret/catalog/rabbitmq?prefix=spring.rabbitmq.
+  cloud:
+    vault:
+      fail-fast: true   # no logins without Vault: stop instead of starting half-configured
+    loadbalancer:
+      cache:
+        enabled: false   # EurekaDiscoveryClient already caches (Spring Cloud LoadBalancer docs)
+  # Search (L6). Plain HTTP inside the internal "data" network, with security on (TP-101).
+  # Short timeouts: a search that fails must fail well before the gateway's 5 s, so the web app can
+  # fall back to plain browsing.
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URIS:http://elasticsearch:9200}
+    connection-timeout: 1s
+    socket-timeout: 3s
+  # Recommendations (L9). Same Neo4j as phase 1 (ADR-008), on "data".
+  neo4j:
+    uri: ${NEO4J_URI:bolt://neo4j:7687}
+    connection-timeout: 1s
+  # Event readers come in L6 and L9; the login is ready now (no infra after L3).
+  rabbitmq:
+    host: ${RABBITMQ_HOST:rabbitmq}
+    virtual-host: travel-plan
+    listener:
+      simple:
+        # Same rule as booking: 1 try + 3 retries, then the dead-letter queue (docs/contracts.md, 7).
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-retries: 3
+          initial-interval: 1s
+          multiplier: 2
+
+travelplan:
+  jwt:
+    issuer: travel-plan-user   # must match the user service (ADR-013)
+    # user's public key (JWK Set), inside the Docker network only: Caddy and the gateway never route it.
+    jwks-uri: ${USER_JWKS_URI:http://user:8080/.well-known/jwks.json}
+
+server:
+  port: ${SERVER_PORT:8085}
+
+# Faster Eureka (TP-28, ADR-003, docs/ops/failover.md): same values as the other services.
+eureka:
+  client:
+    healthcheck:
+      enabled: true
+    service-url:
+      # Both Eureka peers, comma-separated: the client uses the first one that answers.
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    registry-fetch-interval-seconds: 5
+    instance-info-replication-interval-seconds: 5
+    initial-instance-info-replication-interval-seconds: 5
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${random.uuid}
+    lease-renewal-interval-in-seconds: 5
+    # Eureka counts this twice (Lease.renew() adds it, isExpired() adds it again): 2 x 10 s.
+    lease-expiration-duration-in-seconds: 10
+
+management:
+  # TP-32: traces only. The OpenTelemetry starter also brings an OTLP metrics registry: off.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  # Health checks and Eureka traffic are dropped by observability/InfrastructureTrafficPredicate.
+  observations:
+    enable:
+      "[tasks.scheduled]": false
+      # Off: security spans of dropped actuator requests would become orphan root traces.
+      "[spring.security]": false
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  # None of catalog's stores is part of its health (TP-101). The gateway asks /actuator/health every
+  # second and Eureka reads it too: one DOWN store would drop both replicas, so Elasticsearch down would
+  # also kill recommendations, and Neo4j down would also kill search. Each store has its own container
+  # health check, and a failed call answers 503 (L6, L9). Same reason as rabbit in booking.
+  health:
+    elasticsearch:
+      enabled: false
+    neo4j:
+      enabled: false
+    rabbit:
+      enabled: false
+  opentelemetry:
+    resource-attributes:
+      service.name: ${spring.application.name}
+      service.namespace: travel-plan
+      deployment.environment: ${SPRING_PROFILES_ACTIVE:dev}
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://tempo:4318/v1/traces}
+          transport: http
+  tracing:
+    mdc:
+      trace-id-key: trace.id
+      span-id-key: span.id
+    propagation:
+      type: w3c
+    sampling:
+      probability: 1.0
+    export:
+      otlp:
+        enabled: true
