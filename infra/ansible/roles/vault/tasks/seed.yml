@@ -308,7 +308,8 @@
           {{ vault_paypal_path }} is missing or incomplete ({{ vault_paypal.stdout_lines | join(', ') }}).
           A generator can't create it: write the PayPal SANDBOX app by hand (docs/ops/vault-server.md, "PayPal"):
           ssh ubuntu@oci-demo, then docker exec -it {{ vault_container }} sh, read -rs VAULT_TOKEN && export VAULT_TOKEN,
-          then: vault kv put {{ vault_paypal_path }} client-id=... client-secret=...
+          then: vault kv put {{ vault_paypal_path }} client-id=<sandbox client id> client-secret=-
+          and paste the client secret (stdin, never on the command line), no Enter, Ctrl-D twice.
           Then run site.yml again.
         quiet: true
 

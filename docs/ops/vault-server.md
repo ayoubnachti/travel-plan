@@ -60,9 +60,16 @@ there and **stops the run** if not. Write the **sandbox** app (developer.paypal.
 ssh ubuntu@oci-demo
 docker exec -it travel-plan-vault sh
 read -rs VAULT_TOKEN && export VAULT_TOKEN     # paste the root token (hidden), inside the container
-vault kv put secret/payment/paypal client-id=... client-secret=...
+vault kv put secret/payment/paypal client-id=<sandbox client id> client-secret=-
+# paste the client secret, don't press Enter, then press Ctrl-D twice
 exit
 ```
+
+`client-secret=-` makes Vault read the value from stdin, so the secret is never on a command line
+or in the shell history. The Vault CLI docs for `kv put` show it: "Or it can be read from stdin using
+the "-" symbol: `echo "abcd1234" | vault kv put -mount=secret foo bar=-`". The value is everything up
+to end of input, so a newline typed before Ctrl-D would be part of the secret: the first Ctrl-D ends
+the pasted line, the second ends the input.
 
 Then run `site.yml` again.
 

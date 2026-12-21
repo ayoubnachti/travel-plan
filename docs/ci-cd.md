@@ -83,6 +83,7 @@ Measured on 2026-12-18 by counting files that contain `@Test` (backend) or end i
 | `travel` | 12 | Testcontainers, PostgreSQL |
 | `booking` | 11 | Testcontainers, PostgreSQL |
 | `payment` | 6 | Testcontainers, PostgreSQL |
+| `catalog` | 5 (28 tests, `./mvnw verify`, 2026-12-21) | none |
 | `frontend` | 19 | none (Vitest) |
 
 What the payment tests cover: [payment-api.md](payment-api.md), "Tests". Manual proofs of the

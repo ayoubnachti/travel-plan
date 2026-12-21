@@ -83,3 +83,9 @@ The pipeline is the `Jenkinsfile` at the repo root. It differs from the plan abo
 **Still as planned:** PR title and branch check, Gitleaks, backend modules two at a time with `mvn verify` (Spotless, tests, JaCoCo), one SonarQube project per module with a PR analysis and its quality gate, SonarQube 26.5 with the branch plugin, and a deploy on `main` only after every other stage is green.
 
 **Not adopted, now also true:** no registry, no extra CVE scanner.
+
+## Amendment (TP-101, 2026-12-21): catalog
+
+CI now covers seven backend services plus the frontend, so eight SonarQube projects (`travel-plan-catalog` is new).
+A new module is added with the checklist in `docs/ops/ci-server.md`.
+Nothing else in the pipeline changes.

@@ -1,6 +1,6 @@
 # ADR-006: Versions
 
-- **Status:** Accepted (amended 2026-12-18 in TP-38: unused pins after the Dec 11 cut, see the end; amended 2026-12-19 in TP-38: Tempo and Grafana after #32)
+- **Status:** Accepted (amended 2026-12-18 in TP-38: unused pins after the Dec 11 cut, see the end; amended 2026-12-19 in TP-38: Tempo and Grafana after #32; amended 2026-12-21 in TP-101: Elasticsearch)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -98,3 +98,56 @@ which replaces ADR-012: every "ADR-012" in the tables above now means ADR-023.
 | Tempo `grafana/tempo:3.1.1` | Used. Traces only, 7 days. Pinned in `compose.yaml` and `app_tempo_image` (`infra/ansible/roles/app/defaults/main.yml`). |
 | Grafana `grafana/grafana:13.3.2` | Used, with a Tempo datasource only (no dashboards). Internal: on `obs` only, no published port, reached by an SSH tunnel ([docs/observability.md](../observability.md)). There is no `grafana.ayoubnachti.dev`. Pinned in `compose.yaml` and `app_grafana_image`. |
 | Loki, Alloy, Prometheus | Cut (#33, ADR-023 "Not adopted"). No file in the repo pins them. |
+
+## Amendment (TP-101, 2026-12-21): Elasticsearch for search
+
+Phase 2 adds Elasticsearch for `catalog` search.
+
+| Component | Pin | Where |
+|---|---|---|
+| Elasticsearch | `docker.elastic.co/elasticsearch/elasticsearch:9.5.7` | `compose.yaml`, `app_elasticsearch_image` (`infra/ansible/roles/app/defaults/main.yml`) |
+| Elasticsearch Java client | `9.5.6`, from the Spring Boot 4.2.0 BOM | `backend/catalog/pom.xml` (no version of its own) |
+
+The server is one patch newer than the client. That is fine inside 9.5.
+
+**How it runs.** One node, on the internal `data` network only. No published port. Memory limit
+1G, heap 512m (`ES_JAVA_OPTS`).
+
+**Security.** Security is on. `catalog` logs in as the built-in `elastic` user. Its password comes
+from Vault: in dev from `.env` (seeded into Vault), on the server from `secret/infra/elasticsearch`,
+given to the container as a file (`ELASTIC_PASSWORD_FILE`). There is no TLS, and no certificate is
+needed:
+
+- Automatic security setup is skipped, because `xpack.security.*` settings are set
+  ([automatic security setup](https://www.elastic.co/docs/deploy-manage/security/self-auto-setup)).
+- `discovery.type=single-node` and `transport.host=127.0.0.1`: one node on loopback, so the
+  "Transport SSL must be enabled" bootstrap check does not apply
+  ([bootstrap checks](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks)).
+- HTTP is plain inside `data`. That network has no internet, and only `catalog` uses Elasticsearch.
+
+**Two more settings.** `node.store.allow_mmap=false`: no dependency on the host's
+`vm.max_map_count`. `xpack.ml.enabled=false`: machine learning is not used.
+
+**Known limits.**
+
+- `catalog` connects as the superuser `elastic`. The data is public travel copies, and only
+  `catalog` reaches Elasticsearch. A dedicated role is a later improvement.
+- `ELASTIC_PASSWORD` is only read on the first start, with an empty volume. To rotate it, change
+  the password inside Elasticsearch too.
+- `secret/catalog/*` holds copies of the Elasticsearch and Neo4j logins. Update a copy when you
+  update its source ([vault-server.md](../ops/vault-server.md), "Copied logins").
+
+**Health.** `catalog` turns off its Elasticsearch, Neo4j and RabbitMQ health indicators. The gateway
+and Eureka read `/actuator/health`, so one store down would drop both replicas. Each store has its
+own container health check, and a failed call answers 503 (L6, L9).
+
+**Start period.** The Spring health check `start_period` goes from 60 s to 120 s, in dev and on the
+server. A cold start with Elasticsearch took 51–70 s per service (step 2).
+
+**Memory (dev).** Docker Desktop, 4 CPU / 5.8 GiB, measured 2026-12-21 with `docker stats
+--no-stream`, the stack idle. Not server numbers: those come with the first phase 2 deploy (L11).
+
+| Container | Used | Limit | % of limit |
+|---|---|---|---|
+| `travel-plan-elasticsearch-1` | 402.6 MiB | 1G (heap 512m) | 39% |
+| `travel-plan-catalog-1`, `-catalog-2` | 226.1, 229.8 MiB | 384M each | 59%, 60% |
