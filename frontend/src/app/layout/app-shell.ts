@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, TemplateRef, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { NgbOffcanvas } from '@ng-bootstrap/ng-bootstrap/offcanvas';
@@ -7,7 +8,7 @@ import { NavigationLink, navigationLinksForRole } from '../core/auth/navigation'
 import { Role, homePathForRole } from '../core/auth/roles';
 
 @Component({
-  imports: [RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [NgTemplateOutlet, RouterLink, RouterLinkActive, RouterOutlet],
   selector: 'app-shell',
   styleUrl: './app-shell.scss',
   templateUrl: './app-shell.html',
@@ -45,6 +46,12 @@ export class AppShell {
     this.menuOpen.set(true);
     drawer.closed.subscribe(() => this.menuOpen.set(false));
     drawer.dismissed.subscribe(() => this.menuOpen.set(false));
+  }
+
+  closeMenu(): void {
+    if (this.menuOpen()) {
+      this.offcanvas.dismiss();
+    }
   }
 
   logout(): void {
