@@ -1,25 +1,28 @@
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark" aria-label="Primary navigation">
   <div class="container-fluid">
-    <a class="navbar-brand fw-semibold" routerLink="/users">TravelPlan</a>
+    <a class="navbar-brand fw-semibold" [routerLink]="homePath()" aria-label="TravelPlan home"
+      >TravelPlan</a
+    >
     <button
       class="navbar-toggler"
       type="button"
-      aria-label="Open navigation menu"
+      [attr.aria-label]="menuOpen() ? 'Close navigation menu' : 'Open navigation menu'"
+      aria-controls="app-navigation-menu"
+      [attr.aria-expanded]="menuOpen()"
       (click)="openMenu(menuDrawer)"
     >
       <span class="navbar-toggler-icon"></span>
     </button>
     <div class="collapse navbar-collapse">
-      <ul class="navbar-nav me-auto">
-        @for (link of links; track link.path) {
-          <li class="nav-item">
-            <a class="nav-link" [routerLink]="link.path" routerLinkActive="active">{{
-              link.label
-            }}</a>
-          </li>
-        }
-      </ul>
-      <span class="navbar-text text-white">Admin Dashboard</span>
+      <ng-container
+        [ngTemplateOutlet]="navigationLinks"
+        [ngTemplateOutletContext]="{
+          listClass: 'navbar-nav me-auto',
+          linkClass: 'nav-link',
+          activeClass: 'active',
+        }"
+      />
+      <span class="navbar-text text-white">{{ roleName() }}</span>
       <button
         class="btn btn-outline-light btn-sm ms-3"
         type="button"
@@ -47,22 +50,19 @@
       (click)="drawer.dismiss()"
     ></button>
   </div>
-  <div class="offcanvas-body d-flex flex-column">
-    <ul class="nav flex-column">
-      @for (link of links; track link.path) {
-        <li class="nav-item">
-          <a
-            class="nav-link px-0 text-body"
-            [routerLink]="link.path"
-            routerLinkActive="fw-semibold"
-            (click)="drawer.close()"
-            >{{ link.label }}</a
-          >
-        </li>
-      }
-    </ul>
+  <div class="offcanvas-body d-flex flex-column" id="app-navigation-menu">
+    <nav aria-label="Mobile navigation">
+      <ng-container
+        [ngTemplateOutlet]="navigationLinks"
+        [ngTemplateOutletContext]="{
+          listClass: 'nav flex-column',
+          linkClass: 'nav-link px-0 text-body',
+          activeClass: 'fw-semibold',
+        }"
+      />
+    </nav>
     <hr />
-    <p class="text-secondary small mb-2">Admin Dashboard</p>
+    <p class="text-secondary small mb-2">{{ roleName() }}</p>
     <button
       class="btn btn-outline-dark btn-sm align-self-start"
       type="button"
@@ -72,6 +72,27 @@
       Log out
     </button>
   </div>
+</ng-template>
+
+<ng-template
+  #navigationLinks
+  let-listClass="listClass"
+  let-linkClass="linkClass"
+  let-activeClass="activeClass"
+>
+  <ul [class]="listClass">
+    @for (link of links(); track link.path) {
+      <li class="nav-item">
+        <a
+          [class]="linkClass"
+          [routerLink]="link.path"
+          [routerLinkActive]="activeClass"
+          (click)="closeMenu()"
+          >{{ link.label }}</a
+        >
+      </li>
+    }
+  </ul>
 </ng-template>
 
 <main class="container-fluid py-4">

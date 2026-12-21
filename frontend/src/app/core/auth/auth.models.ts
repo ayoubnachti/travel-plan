@@ -3,6 +3,13 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface RegistrationRequest {
+  username: string;
+  email: string;
+  fullName: string;
+  password: string;
+}
+
 export interface TokenResponse {
   accessToken: string;
   tokenType: 'Bearer';

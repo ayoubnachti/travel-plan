@@ -1,0 +1,54 @@
+<app-auth-card
+  subtitle="Create your traveler account"
+  title="Sign up"
+  footerPrompt="Already have an account?"
+  linkText="Sign in"
+  linkPath="/login"
+>
+  @if (errorMessage(); as message) {
+    <div class="alert alert-danger" role="alert">{{ message }}</div>
+  }
+
+  <form [formGroup]="registerForm" (ngSubmit)="submit()" novalidate>
+    <app-auth-field
+      id="username"
+      label="Username"
+      autocomplete="username"
+      errorMessage='Username must be 3–50 characters using letters, numbers, ".", "_" or "-".'
+      [control]="registerForm.controls.username"
+    />
+    <app-auth-field
+      id="email"
+      label="Email"
+      type="email"
+      autocomplete="email"
+      errorMessage="Enter a valid email address (maximum 254 characters)."
+      [control]="registerForm.controls.email"
+    />
+    <app-auth-field
+      id="fullName"
+      label="Full name"
+      autocomplete="name"
+      errorMessage="Full name is required (maximum 100 characters)."
+      [control]="registerForm.controls.fullName"
+    />
+    <app-auth-field
+      id="password"
+      label="Password"
+      type="password"
+      autocomplete="new-password"
+      errorMessage="Password must be 12–72 characters and no more than 72 UTF-8 bytes."
+      [control]="registerForm.controls.password"
+      [last]="true"
+    />
+
+    <button type="submit" class="btn btn-dark w-100" [disabled]="loading()">
+      @if (loading()) {
+        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+        Creating account...
+      } @else {
+        Create account
+      }
+    </button>
+  </form>
+</app-auth-card>

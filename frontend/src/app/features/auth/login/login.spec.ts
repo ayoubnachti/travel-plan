@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 
 import { AuthService } from '../../../core/auth/auth.service';
-import { Login, NO_ACCESS_MESSAGE } from './login';
+import { Login } from './login';
 
 describe('Login', () => {
   let loginCalls: unknown[];
@@ -34,7 +34,12 @@ describe('Login', () => {
       imports: [Login],
       providers: [
         provideHttpClient(),
-        provideRouter([{ path: 'users', component: Login }]),
+        provideRouter([
+          { path: 'browse', component: Login },
+          { path: 'travels', component: Login },
+          { path: 'users', component: Login },
+          { path: 'register', component: Login },
+        ]),
         { provide: AuthService, useValue: authServiceMock },
       ],
     }).compileComponents();
@@ -146,44 +151,23 @@ describe('Login', () => {
     );
   });
 
-  it('should open the dashboard when an ADMIN signs in', async () => {
+  it.each([
+    ['TRAVELER', '/browse'],
+    ['TRAVEL_MANAGER', '/travels'],
+    ['ADMIN', '/users'],
+  ] as const)('should redirect a %s to %s after signing in', async (role, homepage) => {
     const fixture = TestBed.createComponent(Login);
     fixture.detectChanges();
 
     fixture.componentInstance.loginForm.setValue({ username: 'admin', password: 'secret' });
     fixture.componentInstance.submit();
-    loginResponse$.next({ id: 'user-1', username: 'admin', role: 'ADMIN' });
+    loginResponse$.next({ id: 'user-1', username: 'admin', role });
     loginResponse$.complete();
     await fixture.whenStable();
 
-    expect(TestBed.inject(Router).url).toBe('/users');
+    expect(TestBed.inject(Router).url).toBe(homepage);
     expect(logoutCalls).toBe(0);
     expect(fixture.componentInstance.errorMessage()).toBeNull();
-  });
-
-  it('should log a TRAVELER out and explain there is no access', async () => {
-    const fixture = TestBed.createComponent(Login);
-    fixture.detectChanges();
-
-    fixture.componentInstance.loginForm.setValue({ username: 'alice', password: 'secret' });
-    fixture.componentInstance.submit();
-    loginResponse$.next({ id: 'user-2', username: 'alice', role: 'TRAVELER' });
-    loginResponse$.complete();
-
-    // Still loading until the backend logout has revoked the refresh cookie.
-    expect(logoutCalls).toBe(1);
-    expect(fixture.componentInstance.loading()).toBe(true);
-
-    logoutResponse$.next();
-    logoutResponse$.complete();
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('.alert-danger')?.textContent?.trim()).toBe(NO_ACCESS_MESSAGE);
-    expect(NO_ACCESS_MESSAGE).toBe('This account has no access to the admin dashboard.');
-    expect(fixture.componentInstance.loading()).toBe(false);
-    expect(TestBed.inject(Router).url).toBe('/');
   });
 
   it('should clear loading after successful login', () => {
