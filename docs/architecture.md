@@ -115,6 +115,8 @@ Gateway routes, from `backend/gateway/src/main/resources/application.yml`:
 | `/api/users/**`, `/api/auth/**` | `user` |
 | `/api/travels/**` | `travel` |
 | `/api/bookings/**` | `booking` |
+| `/api/feedback/**` (L8), `/api/reports/**` (L8), `/api/stats/**` (L8, L10) | `booking` (routes added in TP-101, endpoints in those tickets) |
+| `/api/search/**` (L6), `/api/recommendations/**` (L9) | `catalog` (routes added in TP-101, endpoints in those tickets) |
 | `/api/payment-methods/**`, `/api/payments/**` | `payment` (no endpoint exists under `/api/payments`) |
 
 API details: [auth.md](auth.md), [users-api.md](users-api.md), [booking-api.md](booking-api.md),

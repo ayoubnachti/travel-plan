@@ -66,7 +66,13 @@ spring:
             - id: booking
               uri: lb://booking
               predicates:
-                - Path=/api/bookings/**
+                # Phase 2 (TP-101, docs/contracts.md section 1): feedback and reports (L8), statistics (L8, L10)
+                - Path=/api/bookings/**,/api/feedback/**,/api/reports/**,/api/stats/**
+            - id: catalog
+              uri: lb://catalog
+              predicates:
+                # Search (L6) and recommendations (L9), TP-101
+                - Path=/api/search/**,/api/recommendations/**
             - id: payment
               uri: lb://payment
               predicates:
