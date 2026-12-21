@@ -21,6 +21,8 @@ import org.springframework.context.annotation.Configuration;
  * {@code travel.deleted}. A message rejected after its retries goes to
  * {@code booking.dlx} → {@code booking.travel-deleted.dlq}, where it waits to
  * be looked at.</li>
+ * <li>{@code booking.travel-saved}: durable queue for {@code travel.saved}; L4
+ * declares it before the L5 consumer is added.</li>
  * <li>{@code user.events}: user's exchange, declared here with the same
  * arguments as in user (TP-16).</li>
  * <li>{@code booking.user-deleted}: booking's queue for {@code user.deleted},
@@ -33,6 +35,8 @@ class RabbitConfig {
     static final String TRAVEL_EVENTS = "travel.events";
     static final String TRAVEL_DELETED_KEY = "travel.deleted";
     static final String QUEUE = "booking.travel-deleted";
+    static final String TRAVEL_SAVED_KEY = "travel.saved";
+    static final String TRAVEL_SAVED_QUEUE = "booking.travel-saved";
     static final String DEAD_LETTER_EXCHANGE = "booking.dlx";
     static final String DEAD_LETTER_QUEUE = "booking.travel-deleted.dlq";
 
@@ -55,6 +59,16 @@ class RabbitConfig {
     @Bean
     Binding travelDeletedBinding(Queue travelDeletedQueue, TopicExchange travelEvents) {
         return BindingBuilder.bind(travelDeletedQueue).to(travelEvents).with(TRAVEL_DELETED_KEY);
+    }
+
+    @Bean
+    Queue travelSavedQueue() {
+        return QueueBuilder.durable(TRAVEL_SAVED_QUEUE).build();
+    }
+
+    @Bean
+    Binding travelSavedBinding(Queue travelSavedQueue, TopicExchange travelEvents) {
+        return BindingBuilder.bind(travelSavedQueue).to(travelEvents).with(TRAVEL_SAVED_KEY);
     }
 
     @Bean
