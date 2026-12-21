@@ -91,8 +91,8 @@ other APIs: the "Proof" sections of [auth.md](auth.md), [users-api.md](users-api
 
 ## SonarQube
 
-- Seven projects, one per module: `travel-plan-gateway`, `-discovery`, `-user`, `-travel`,
-  `-booking`, `-payment`, `-web`. All private.
+- Eight projects, one per module: `travel-plan-gateway`, `-discovery`, `-user`, `-travel`,
+  `-booking`, `-payment`, `-catalog`, `-web`. All private.
 - SonarQube 26.5 Community with the community branch plugin, so PRs get their own analysis
   (ADR-009, ADR-006).
 - Jenkins learns the gate result through a webhook signed with a secret

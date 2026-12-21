@@ -14,7 +14,7 @@ TP-29 (2026-12-17) moved its whole configuration into this repo (`infra/ci/`), a
    in `casc.yaml`. A change made in the UI is put back on the next start.
 3. **Who can do what:** anonymous users get nothing (403). Youssef can read, build and cancel the
    `travel-plan` job only: no Configure, Credentials, Script Console or Replay. The CI Sonar user can
-   only browse and analyse the 7 private `travel-plan-*` projects.
+   only browse and analyse the 8 private `travel-plan-*` projects.
 4. **Secrets:** in `/opt/travel-plan/ci/.env` (root, `0600`), never in git. Ansible checks that every
    key is set but never writes the file. They are not in Vault yet (follow-up).
 5. **GitHub and Sonar webhooks are signed.** A GitHub App installed on this repo only, with the
@@ -155,7 +155,7 @@ Passwords come from `.env`. Configuration as Code sets them again on every resta
 
 ### SonarQube
 
-| Who | `travel-plan-*` (7 private projects) | buy-01 projects (kept, no new analyses) | Global |
+| Who | `travel-plan-*` (8 private projects) | buy-01 projects (kept, no new analyses) | Global |
 |---|---|---|---|
 | `jenkins-ci` (CI token) | Browse, Execute Analysis | read only | nothing |
 | `travel-plan-devs` (Youssef) | Browse, See Source Code | read only | nothing |
@@ -164,8 +164,22 @@ Passwords come from `.env`. Configuration as Code sets them again on every resta
 
 - Permission template `travel-plan` (key pattern `travel-plan-.*`) gives these rights.
 - Projects are created by an admin, not by the first analysis. CI cannot create projects.
-- Project keys: `travel-plan-gateway`, `-discovery`, `-user`, `-travel`, `-booking`, `-payment`, `-web`.
+- Project keys: `travel-plan-gateway`, `-discovery`, `-user`, `-travel`, `-booking`, `-payment`, `-catalog`, `-web`.
 - The `jenkins-ci` token expires on **2027-12-04**.
+
+#### Add a new backend module
+
+Do this as a SonarQube admin before the first PR that touches the module: CI cannot create projects,
+so that PR build fails without them.
+
+1. Create the project `travel-plan-<module>`, private, main branch `main`.
+2. Check that the permission template `travel-plan` applied (key pattern `travel-plan-.*`):
+   `jenkins-ci` has Browse and Execute Analysis, `travel-plan-devs` has Browse and See Source Code.
+3. Add the webhook `jenkins` → `http://jenkins:8080/sonarqube-webhook/` with the same secret as the
+   other `travel-plan-*` projects (see "SonarQube quality-gate webhook" below and "Secrets").
+4. Give it the same quality gate as the other `travel-plan-*` projects.
+5. In the repo: add the module to `allModules` in the `Jenkinsfile` ("Detect Changed Modules"), in
+   alphabetical order, and update the project count and keys in this doc and in `docs/ci-cd.md`.
 
 ### GitHub
 
@@ -175,7 +189,7 @@ Passwords come from `.env`. Configuration as Code sets them again on every resta
 
 ### SonarQube quality-gate webhook (TP-54)
 
-- Each of the 7 `travel-plan-*` projects has a webhook `jenkins` → `http://jenkins:8080/sonarqube-webhook/` (internal Docker URL) with a secret. buy-01 projects have none.
+- Each of the 8 `travel-plan-*` projects has a webhook `jenkins` → `http://jenkins:8080/sonarqube-webhook/` (internal Docker URL) with a secret. buy-01 projects have none.
 - Jenkins checks the signature: the `sonarqube` installation has `webhookSecretId: sonar-webhook-secret`. A Jenkinsfile only calls `waitForQualityGate`, without a secret ID.
 - The credential `sonar-webhook-secret` must be **GLOBAL**: `waitForQualityGate` looks it up in the job's context, so a SYSTEM credential gives "credential could not be found" and the pipeline aborts.
 - `/sonarqube-webhook/` is reachable from the internet through Caddy. The secret stops outsiders from posting a fake gate result.
@@ -351,7 +365,7 @@ Rotation:
 | GitHub App key | Generate a new key in the App settings, convert with `openssl pkcs8 -topk8 -nocrypt`, base64 into `.env`, recreate, delete the old key on GitHub |
 | Deploy key | New key pair; public key into `infra/ansible/inventories/prod/deploy.pub` and run `site.yml` (common role); private key base64 into `.env`; recreate the controller |
 | Sonar `admin` password | My Account in Sonar. A password change does **not** revoke tokens |
-| Sonar webhook secret | New value in `.env`, `api/webhooks/update` with the new `secret` on the 7 projects, then recreate the controller |
+| Sonar webhook secret | New value in `.env`, `api/webhooks/update` with the new `secret` on the 8 projects, then recreate the controller |
 
 ## Verify
 
@@ -474,7 +488,7 @@ TP-8:
 | GitHub App, not a personal token | Finer permissions, not tied to one person, better rate limits |
 | PRs built merged with `main` | Tests the result of the merge; one status name for all PRs |
 | Sonar projects pre-created as private | No Create Projects right for CI |
-| CI Sonar token = user token of a scan-only user | Works on the 7 projects only |
+| CI Sonar token = user token of a scan-only user | Works on the 8 projects only |
 | Gitleaks baked into the agent image (TP-54) | The agent uses the host's Docker socket, so `docker run -v $PWD` would mount a host path, not the workspace |
 | Quality-gate webhook per project, with a secret (TP-54) | The receiving URL is public through Caddy |
 | `sonar-webhook-secret` GLOBAL, not SYSTEM (TP-54) | The pipeline step needs it |
