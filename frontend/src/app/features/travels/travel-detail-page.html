@@ -1,0 +1,82 @@
+<section class="travel-detail-page">
+  <a class="link-secondary d-inline-block mb-3" routerLink="/browse">Back to travels</a>
+
+  @if (loading()) {
+    <output class="d-block text-center py-5" aria-live="polite">
+      <span class="spinner-border text-primary" aria-hidden="true"></span>
+      <span class="d-block text-secondary mt-2">Loading travel details...</span>
+    </output>
+  } @else if (errorMessage()) {
+    <div class="alert alert-danger" role="alert">{{ errorMessage() }}</div>
+  } @else if (travel(); as selectedTravel) {
+    <article class="card border-0 shadow-sm">
+      <div class="card-body p-4 p-md-5">
+        <h1 class="h3 fw-bold">{{ selectedTravel.title }}</h1>
+        @if (selectedTravel.description) {
+          <p class="text-secondary">{{ selectedTravel.description }}</p>
+        }
+
+        <dl class="row">
+          <dt class="col-5 col-md-3">Dates</dt>
+          <dd class="col-7 col-md-9">
+            {{ selectedTravel.startDate }} – {{ selectedTravel.endDate }}
+          </dd>
+          @if (selectedTravel.durationDays !== null) {
+            <dt class="col-5 col-md-3">Duration</dt>
+            <dd class="col-7 col-md-9">{{ selectedTravel.durationDays }} days</dd>
+          }
+          <dt class="col-5 col-md-3">Capacity</dt>
+          <dd class="col-7 col-md-9">{{ selectedTravel.capacity }}</dd>
+          <dt class="col-5 col-md-3">Price</dt>
+          <dd class="col-7 col-md-9">
+            {{ selectedTravel.price | currency: 'EUR' : 'symbol' : '1.2-2' }}
+          </dd>
+          <dt class="col-5 col-md-3">Travel manager</dt>
+          <dd class="col-7 col-md-9">
+            @if (managerName()) {
+              <a [routerLink]="['/managers', selectedTravel.managerId]">{{ managerName() }}</a>
+            } @else if (managerNameError()) {
+              <span>{{ managerNameError() }}</span>
+            } @else {
+              <output>Loading manager...</output>
+            }
+          </dd>
+        </dl>
+
+        <h2 class="h5 mt-4">Destinations</h2>
+        <ul>
+          @for (destination of selectedTravel.destinations; track destination.id) {
+            <li>{{ destination.name }}</li>
+          }
+        </ul>
+
+        @if (selectedTravel.activities.length > 0) {
+          <h2 class="h5 mt-4">Activities</h2>
+          <ul>
+            @for (activity of selectedTravel.activities; track activity.id) {
+              <li>{{ activity.type }} — {{ activity.name }}</li>
+            }
+          </ul>
+        }
+
+        @if (selectedTravel.accommodations.length > 0) {
+          <h2 class="h5 mt-4">Accommodations</h2>
+          <ul>
+            @for (accommodation of selectedTravel.accommodations; track accommodation.id) {
+              <li>{{ accommodation.type }} — {{ accommodation.name }}</li>
+            }
+          </ul>
+        }
+
+        @if (selectedTravel.transports.length > 0) {
+          <h2 class="h5 mt-4">Transports</h2>
+          <ul>
+            @for (transport of selectedTravel.transports; track transport.id) {
+              <li>{{ transport.type }} — {{ transport.name }}</li>
+            }
+          </ul>
+        }
+      </div>
+    </article>
+  }
+</section>
