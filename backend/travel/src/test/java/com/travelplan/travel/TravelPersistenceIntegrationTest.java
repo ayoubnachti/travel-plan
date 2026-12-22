@@ -45,7 +45,23 @@ class TravelPersistenceIntegrationTest {
                 + "'accommodations', 'transports')", Integer.class)).isEqualTo(5);
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = true",
-                Integer.class)).isEqualTo(4);
+                Integer.class)).isEqualTo(5);
+
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT numeric_precision
+                FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'travels'
+                  AND column_name = 'price'
+                """, Integer.class)).isEqualTo(10);
+
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT numeric_scale
+                FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'travels'
+                  AND column_name = 'price'
+                """, Integer.class)).isEqualTo(2);
     }
 
     @Test
