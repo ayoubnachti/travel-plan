@@ -117,6 +117,27 @@ class BookingReadServiceTest {
                 .isInstanceOf(BookingForbiddenException.class);
     }
 
+    /** A deleted user's booking belongs to nobody: only the manager and ADMIN. */
+    @Test
+    void bookingWithoutAUserGives403ToATravelerWithoutAskingTravel() {
+        Booking booking = bookingOf(null);
+
+        assertThatThrownBy(() -> service.get(AS_TRAVELER, booking.getId()))
+                .isInstanceOf(BookingForbiddenException.class);
+        verifyNoInteractions(travels);
+    }
+
+    @Test
+    void bookingWithoutAUserIsReadByTheManagerAndAdmin() {
+        Booking booking = bookingOf(null);
+        travel(10, 5);
+
+        assertThat(service.get(AS_MANAGER, booking.getId())).isSameAs(booking);
+        assertThat(service.get(AS_ADMIN, booking.getId())).isSameAs(booking);
+        assertThatThrownBy(() -> service.get(AS_OTHER_MANAGER, booking.getId()))
+                .isInstanceOf(BookingForbiddenException.class);
+    }
+
     // --- GET /api/bookings?travelId=
 
     @Test

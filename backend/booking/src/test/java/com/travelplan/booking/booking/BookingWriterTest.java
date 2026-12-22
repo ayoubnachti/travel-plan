@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import com.travelplan.booking.client.RemoteNotFoundException;
 import com.travelplan.booking.client.TravelApi.TravelInfo;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -86,6 +87,24 @@ class BookingWriterTest {
         assertThatThrownBy(() -> writer.add(travel(5, null), USER)).isInstanceOf(BookingConflictException.class)
                 .hasMessage("This traveler is already subscribed to this travel.");
         assertThat(row.getBooked()).isZero();
+    }
+
+    /**
+     * travel.deleted already handled: 404 as for an unknown travel, nothing saved.
+     */
+    @Test
+    void deletedTravelGives404UnderTheLockAndSavesNothing() {
+        given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
+        given(copies.isDeleted(TRAVEL)).willReturn(true);
+
+        assertThatThrownBy(() -> writer.add(travel(5, null), USER)).isInstanceOf(RemoteNotFoundException.class)
+                .hasMessage("No travel with id " + TRAVEL + ".");
+        InOrder order = inOrder(seats, copies);
+        order.verify(seats).findByIdForUpdate(TRAVEL);
+        order.verify(copies).isDeleted(TRAVEL);
+        assertThat(row.getBooked()).isZero();
+        verify(bookings, never()).save(any());
+        verify(copies, never()).save(any());
     }
 
     @Test

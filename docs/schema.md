@@ -219,7 +219,7 @@ erDiagram
 
 | Delete | Effect |
 |---|---|
-| a user | its refresh tokens are deleted (`ON DELETE CASCADE`). Its bookings are deleted, and their places freed, by the `user.deleted` event (ADR-005, [user-events.md](user-events.md)). The API refuses to delete your own account or the last ADMIN (ADR-015, [users-api.md](users-api.md)). |
+| a user | its refresh tokens are deleted (`ON DELETE CASCADE`). The `user.deleted` event makes booking cancel the user's upcoming bookings, free those places and keep all the user's bookings with `user_id` null (ADR-005, TP-103, [user-events.md](user-events.md)). The API refuses to delete your own account or the last ADMIN (ADR-015, [users-api.md](users-api.md)). |
 
 ### `booking_db` (TP-18, TP-103)
 
@@ -264,9 +264,9 @@ erDiagram
 
 | Table | Why it looks like this |
 |---|---|
-| `travel_seats` | One row per travel that has bookings. Booking reads the travel's capacity from the travel service on each booking, not from a copy. Adding a traveler locks this row (`SELECT … FOR UPDATE`, ADR-007), so two requests can't take the last place at the same time. |
-| `bookings` | One row per traveler on a travel (ADR-002). `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. Since V2 a booking has a `status` and the payment's result (`amount_paid`, `paid_with`, `payment_id`), and can be kept after a cancel (`cancelled_at`) or after its user is deleted (`user_id` null). `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`, like `users.role`. |
-| `travel_copies` (V2) | A small copy of each travel: title, dates, price, capacity, manager and version. Saved when someone subscribes (`TravelCopyWriter`, in the booking's transaction), and from `travel.saved` once its reader exists (after #114). Same or higher version replaces the copy, lower is ignored, a deleted copy is never touched. For reads only (My trips, statistics): the booking rules still read start date, capacity and manager from the travel service over HTTP. No foreign key from `bookings`: the copy can arrive after the booking. `deleted_at` remembers a deleted travel ("deleted wins", contracts section 7). My trips (`GET /api/bookings/me`) reads it in one query with the bookings, without calling `travel`. |
+| `travel_seats` | One row per travel that has (or had) bookings, or was deleted. Never deleted: a deleted travel keeps its row with `booked` 0 (TP-103). Booking reads the travel's capacity from the travel service on each booking, not from a copy. Adding a traveler locks this row (`SELECT … FOR UPDATE`, ADR-007), so two requests can't take the last place at the same time. |
+| `bookings` | One row per traveler on a travel (ADR-002). `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. Since V2 a booking has a `status` and the payment's result (`amount_paid`, `paid_with`, `payment_id`). A row is never deleted (TP-103): it is kept after a cancel (`cancelled_at`), after its travel is deleted (`CANCELLED`) and after its user is deleted (`user_id` null). `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`, like `users.role`. |
+| `travel_copies` (V2) | A small copy of each travel: title, dates, price, capacity, manager and version. Saved when someone subscribes (`TravelCopyWriter`, in the booking's transaction), and from `travel.saved` once its reader exists (after #114). `travel.deleted` sets `deleted_at` and keeps the details (or inserts a row with only the id and `deleted_at`). Same or higher version replaces the copy, lower is ignored, a deleted copy is never touched. For reads only (My trips, statistics): the booking rules still read start date, capacity and manager from the travel service over HTTP. No foreign key from `bookings`: the copy can arrive after the booking. `deleted_at` remembers a deleted travel ("deleted wins", contracts section 7): subscribing checks it under the seats lock and answers 404. `user.deleted` reads `start_date` to know if a travel is upcoming. My trips (`GET /api/bookings/me`) reads it in one query with the bookings, without calling `travel`. |
 | `processed_events` | Event ids already handled. RabbitMQ can deliver a message twice; the consumer writes the id in the same transaction as its work, so the second delivery does nothing (ADR-005). |
 
 Constraints on `bookings` (V2):
@@ -279,14 +279,14 @@ Constraints on `bookings` (V2):
 | `bookings_paid_with_check` | `paid_with` is `PAYPAL`, `CARD` or null. |
 | `bookings_cancelled_at_check` | `cancelled_at` is set exactly when `status` is `CANCELLED`. |
 | `bookings_payment_id_key` | One payment pays for one booking, cancelled ones included. |
-| `bookings_travel_id_fkey` | `travel_id` references `travel_seats`, **without** `ON DELETE CASCADE` since V2: deleting a seats row that still has bookings fails. |
+| `bookings_travel_id_fkey` | `travel_id` references `travel_seats`, **without** `ON DELETE CASCADE` since V2: deleting a seats row that still has bookings fails. The code never deletes one (TP-103). |
 | `travel_copies_complete_check` | A copy has all its details (version, title, dates, price, capacity, manager), unless `deleted_at` is set: `travel.deleted` can arrive before any `travel.saved`. |
 
 | Delete | Effect |
 |---|---|
-| a travel (`travel.deleted` event) | the consumer locks its `travel_seats` row, deletes that travel's bookings, then the row, in one transaction (the foreign key no longer cascades). Until TP-103 step 3, which keeps the bookings and marks the travel copy deleted. |
+| a travel (`travel.deleted` event) | nothing is deleted (TP-103). In one transaction, the consumer creates the `travel_seats` row if missing and locks it, cancels the travel's active bookings (`CANCELLED`, `cancelled_at`), sets `booked` to 0, and sets `deleted_at` on the travel copy (details kept, first date kept). |
 | a traveler from a travel (API, `DELETE /api/bookings/{id}`) | a cancel, not a delete (TP-103): the row stays as `CANCELLED` with `cancelled_at`, `booked` goes down by one, once. The traveler can subscribe again (a new row). |
-| a user (`user.deleted` event) | the user's active bookings are still deleted and their places freed; their cancelled bookings stay, with their `user_id`. Until TP-103 step 3, which cancels the upcoming ones and keeps all of them with `user_id` null. |
+| a user (`user.deleted` event) | nothing is deleted (TP-103). Under each travel's seats lock, the user's active booking is cancelled and its place freed if the travel starts today or later, or has no copy; a travel that already started keeps the booking `CONFIRMED`. Then all the user's bookings, cancelled ones included, get `user_id` null. |
 
 ## Neo4j
 

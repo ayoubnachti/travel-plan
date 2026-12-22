@@ -2,8 +2,12 @@ package com.travelplan.booking.event;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.travelplan.booking.booking.BookingRepository;
+import com.travelplan.booking.booking.TravelCopyWriter;
 import com.travelplan.booking.booking.TravelSeats;
 import com.travelplan.booking.booking.TravelSeatsRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -15,15 +19,20 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Consumes {@code user.deleted} (ADR-005, TP-16): deletes the user's bookings
- * and gives their places back.
+ * Consumes {@code user.deleted} (ADR-005, docs/contracts.md section 7): the
+ * user's upcoming bookings are cancelled without a refund, their places freed,
+ * and all the user's bookings stay with {@code user_id} null.
  * <p>
- * For each travel the user is booked on, in travel id order: lock that travel's
- * {@code travel_seats} row (the same lock as adding a traveler, ADR-007),
- * delete the booking, and decrement {@code booked} only if a row was really
- * deleted. A missing seats row means the travel was deleted meanwhile and its
- * bookings with it: nothing to do. The sorted order means two consumers with
- * shared travels can't deadlock.
+ * For each travel the user has an active booking on, in travel id order: lock
+ * that travel's {@code travel_seats} row (the same lock as subscribing,
+ * ADR-007). If the travel is upcoming, cancel the booking and give one place
+ * back, only if a row really changed. "Upcoming" is read from the travel copy,
+ * because a listener has no token to call {@code travel}: a start date today or
+ * later, or no copy with details (a deleted user must not keep a place). A
+ * travel that already started keeps its {@code CONFIRMED} booking, without a
+ * user. Then every booking of the user, cancelled ones included, loses its
+ * {@code user_id}. The sorted order means two consumers with shared travels
+ * can't deadlock.
  * <p>
  * Idempotent like {@link TravelDeletedListener}: the event id goes into
  * {@code processed_events} in the same transaction. An error rolls everything
@@ -38,15 +47,19 @@ public class UserDeletedListener {
     private final ProcessedEventRepository processedEvents;
     private final TravelSeatsRepository seats;
     private final BookingRepository bookings;
+    private final TravelCopyWriter copies;
     private final TraceContextHandler traceContext;
+    private final Clock clock;
 
     UserDeletedListener(JsonMapper json, ProcessedEventRepository processedEvents, TravelSeatsRepository seats,
-            BookingRepository bookings, TraceContextHandler traceContext) {
+            BookingRepository bookings, TravelCopyWriter copies, TraceContextHandler traceContext, Clock clock) {
         this.json = json;
         this.processedEvents = processedEvents;
         this.seats = seats;
         this.bookings = bookings;
+        this.copies = copies;
         this.traceContext = traceContext;
+        this.clock = clock;
     }
 
     /** Body sent by user's outbox relay. {@code occurredAt} is not needed here. */
@@ -70,17 +83,30 @@ public class UserDeletedListener {
             log.info("user.deleted {} already handled: ignored", event.eventId());
             return;
         }
-        int deleted = 0;
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.now(clock);
+        int cancelled = 0;
         for (UUID travelId : bookings.findTravelIdsOfUser(event.userId())) {
+            // Every booking has a seats row (foreign key) and it is never deleted:
+            // the empty case is only a guard.
             Optional<TravelSeats> row = seats.findByIdForUpdate(travelId);
-            if (row.isEmpty()) {
+            if (row.isEmpty() || !upcoming(travelId, today)) {
                 continue;
             }
-            if (bookings.deleteOfUserNow(travelId, event.userId()) == 1) {
+            // The bulk update keeps the persistence context: row stays managed, and
+            // release() is written at commit.
+            if (bookings.cancelActiveOfUserNow(travelId, event.userId(), now) == 1) {
                 row.get().release();
-                deleted++;
+                cancelled++;
             }
         }
-        log.info("user.deleted {}: user {} gone, {} booking(s) deleted", event.eventId(), event.userId(), deleted);
+        int kept = bookings.removeUserNow(event.userId());
+        log.info("user.deleted {}: user {} gone, {} booking(s) cancelled, {} kept without a user", event.eventId(),
+                event.userId(), cancelled, kept);
+    }
+
+    /** Starts today or later, or unknown (no copy with details). */
+    private boolean upcoming(UUID travelId, LocalDate today) {
+        return copies.startDate(travelId).map(start -> !start.isBefore(today)).orElse(true);
     }
 }

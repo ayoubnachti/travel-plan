@@ -40,3 +40,16 @@ There is no transaction across two databases. We need another way to keep the da
 - Every service that publishes needs an `outbox` table and a relay. Every service that consumes needs a `processed_events` table.
 - RabbitMQ is one more component to run, secure and monitor.
 - The same pattern can keep other databases in step later (for example Neo4j or a search index).
+
+## Amendment (TP-103, 2026-12-22): booking keeps the bookings
+
+**Before.** When `booking` received `travel.deleted` or `user.deleted`, it deleted the matching booking rows.
+
+**Now.** `booking` keeps every row. Nothing is deleted.
+
+- `travel.deleted`: the travel's active bookings are cancelled and their places freed. The travel copy is marked deleted, so a late subscribe gets 404.
+- `user.deleted`: the user's upcoming bookings are cancelled, without a refund, and their places freed. A trip that already started stays confirmed. All the user's bookings lose their `user_id`.
+
+**Why.** My trips, ratings and income need the history. A deleted row can't be counted or shown.
+
+The outbox, the idempotent consumers and the tracing above do not change. Details: `docs/booking-api.md`.

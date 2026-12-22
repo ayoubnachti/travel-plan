@@ -20,8 +20,8 @@ import lombok.NoArgsConstructor;
  * <p>
  * Since V2 a booking has a status and the payment's result, and it can change:
  * it can be cancelled, and {@code userId} becomes null when the user is
- * deleted. Until TP-103 step 2 the code still only creates and deletes
- * bookings, always {@code CONFIRMED} with 0 paid.
+ * deleted. A booking is never deleted: {@code travel.deleted} and
+ * {@code user.deleted} cancel it or remove its user instead.
  */
 @Entity
 @Table(name = "bookings")

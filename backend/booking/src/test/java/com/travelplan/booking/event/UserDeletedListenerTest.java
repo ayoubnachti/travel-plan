@@ -8,14 +8,20 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.travelplan.booking.booking.BookingRepository;
+import com.travelplan.booking.booking.TravelCopyWriter;
 import com.travelplan.booking.booking.TravelSeats;
 import com.travelplan.booking.booking.TravelSeatsRepository;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -28,25 +34,31 @@ import org.springframework.amqp.core.MessageProperties;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
-/** What the consumer does with a new, a repeated and a broken message. */
+/**
+ * What the consumer does with a new, a repeated and a broken message. Today is
+ * 2026-12-22 (UTC). The lock and the real SQL are in DeletedEventsDatabaseTest.
+ */
 class UserDeletedListenerTest {
 
     private static final UUID EVENT = UUID.randomUUID();
     private static final UUID USER = UUID.randomUUID();
     private static final UUID TRAVEL_A = UUID.randomUUID();
     private static final UUID TRAVEL_B = UUID.randomUUID();
+    private static final Instant NOW = Instant.parse("2026-12-22T23:30:00Z");
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 22);
     private static final String TRACEPARENT = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
 
     private final ProcessedEventRepository processedEvents = mock(ProcessedEventRepository.class);
     private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
     private final BookingRepository bookings = mock(BookingRepository.class);
+    private final TravelCopyWriter copies = mock(TravelCopyWriter.class);
     private final Tracer tracer = mock(Tracer.class);
     private final Propagator propagator = mock(Propagator.class);
     private final Span.Builder independentBuilder = mock(Span.Builder.class);
     private final Span independentSpan = mock(Span.class);
     private final TraceContextHandler traceContext = new TraceContextHandler(tracer, propagator);
     private final UserDeletedListener listener = new UserDeletedListener(JsonMapper.builder().build(), processedEvents,
-            seats, bookings, traceContext);
+            seats, bookings, copies, traceContext, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @org.junit.jupiter.api.BeforeEach
     void independentSpanMock() {
@@ -58,51 +70,92 @@ class UserDeletedListenerTest {
         given(tracer.withSpan(independentSpan)).willReturn(mock(Tracer.SpanInScope.class));
     }
 
+    /**
+     * Upcoming travels, in travel id order: lock, cancel, give the place back. Then
+     * every booking of the user loses its user.
+     */
     @Test
-    void newEventDeletesEachBookingUnderItsSeatsLockAndGivesThePlaceBack() {
+    void newEventCancelsEachUpcomingBookingUnderItsLockThenRemovesTheUser() {
         TravelSeats rowA = seatsWithBooked(TRAVEL_A, 3);
         TravelSeats rowB = seatsWithBooked(TRAVEL_B, 1);
         given(processedEvents.insertIfNew(EVENT)).willReturn(1);
         given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of(TRAVEL_A, TRAVEL_B));
         given(seats.findByIdForUpdate(TRAVEL_A)).willReturn(Optional.of(rowA));
         given(seats.findByIdForUpdate(TRAVEL_B)).willReturn(Optional.of(rowB));
-        given(bookings.deleteOfUserNow(TRAVEL_A, USER)).willReturn(1);
-        given(bookings.deleteOfUserNow(TRAVEL_B, USER)).willReturn(1);
+        given(copies.startDate(TRAVEL_A)).willReturn(Optional.of(TODAY.plusDays(10)));
+        given(copies.startDate(TRAVEL_B)).willReturn(Optional.of(TODAY));
+        given(bookings.cancelActiveOfUserNow(TRAVEL_A, USER, NOW)).willReturn(1);
+        given(bookings.cancelActiveOfUserNow(TRAVEL_B, USER, NOW)).willReturn(1);
 
         listener.onUserDeleted(message("""
                 {"eventId":"%s","userId":"%s","occurredAt":"2026-12-16T13:00:00Z"}""".formatted(EVENT, USER)));
 
         InOrder order = inOrder(seats, bookings);
         order.verify(seats).findByIdForUpdate(TRAVEL_A);
-        order.verify(bookings).deleteOfUserNow(TRAVEL_A, USER);
+        order.verify(bookings).cancelActiveOfUserNow(TRAVEL_A, USER, NOW);
         order.verify(seats).findByIdForUpdate(TRAVEL_B);
-        order.verify(bookings).deleteOfUserNow(TRAVEL_B, USER);
+        order.verify(bookings).cancelActiveOfUserNow(TRAVEL_B, USER, NOW);
+        order.verify(bookings).removeUserNow(USER);
         assertThat(rowA.getBooked()).isEqualTo(2);
         assertThat(rowB.getBooked()).isZero();
     }
 
+    /** Started yesterday: the booking stays CONFIRMED, only the user goes. */
     @Test
-    void travelDeletedMeanwhileIsSkipped() {
-        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
-        given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of(TRAVEL_A));
-        given(seats.findByIdForUpdate(TRAVEL_A)).willReturn(Optional.empty());
-
-        listener.onUserDeleted(message(body()));
-
-        verify(bookings, never()).deleteOfUserNow(any(), any());
-    }
-
-    @Test
-    void bookingAlreadyRemovedGivesNoPlaceBack() {
+    void travelThatAlreadyStartedKeepsItsBookingAndPlace() {
         TravelSeats rowA = seatsWithBooked(TRAVEL_A, 2);
         given(processedEvents.insertIfNew(EVENT)).willReturn(1);
         given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of(TRAVEL_A));
         given(seats.findByIdForUpdate(TRAVEL_A)).willReturn(Optional.of(rowA));
-        given(bookings.deleteOfUserNow(TRAVEL_A, USER)).willReturn(0);
+        given(copies.startDate(TRAVEL_A)).willReturn(Optional.of(TODAY.minusDays(1)));
+
+        listener.onUserDeleted(message(body()));
+
+        verify(bookings, never()).cancelActiveOfUserNow(any(), any(), any());
+        verify(bookings).removeUserNow(USER);
+        assertThat(rowA.getBooked()).isEqualTo(2);
+    }
+
+    /** No copy with details: a deleted user must not keep a place. */
+    @Test
+    void travelWithoutACopyIsCancelled() {
+        TravelSeats rowA = seatsWithBooked(TRAVEL_A, 1);
+        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of(TRAVEL_A));
+        given(seats.findByIdForUpdate(TRAVEL_A)).willReturn(Optional.of(rowA));
+        given(copies.startDate(TRAVEL_A)).willReturn(Optional.empty());
+        given(bookings.cancelActiveOfUserNow(TRAVEL_A, USER, NOW)).willReturn(1);
+
+        listener.onUserDeleted(message(body()));
+
+        assertThat(rowA.getBooked()).isZero();
+    }
+
+    @Test
+    void bookingNoLongerActiveGivesNoPlaceBack() {
+        TravelSeats rowA = seatsWithBooked(TRAVEL_A, 2);
+        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of(TRAVEL_A));
+        given(seats.findByIdForUpdate(TRAVEL_A)).willReturn(Optional.of(rowA));
+        given(copies.startDate(TRAVEL_A)).willReturn(Optional.of(TODAY.plusDays(5)));
+        given(bookings.cancelActiveOfUserNow(TRAVEL_A, USER, NOW)).willReturn(0);
 
         listener.onUserDeleted(message(body()));
 
         assertThat(rowA.getBooked()).isEqualTo(2);
+        verify(bookings).removeUserNow(USER);
+    }
+
+    /** No active booking: still removes the user from the cancelled ones. */
+    @Test
+    void userWithOnlyCancelledBookingsStillLosesTheirUserId() {
+        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        given(bookings.findTravelIdsOfUser(USER)).willReturn(List.of());
+
+        listener.onUserDeleted(message(body()));
+
+        verifyNoInteractions(seats);
+        verify(bookings).removeUserNow(USER);
     }
 
     @Test
@@ -111,8 +164,7 @@ class UserDeletedListenerTest {
 
         listener.onUserDeleted(message(body()));
 
-        verify(bookings, never()).findTravelIdsOfUser(any());
-        verify(seats, never()).findByIdForUpdate(any());
+        verifyNoInteractions(seats, bookings, copies);
     }
 
     @Test
@@ -129,6 +181,15 @@ class UserDeletedListenerTest {
                 {"eventId":"%s"}""".formatted(EVENT));
 
         assertThatThrownBy(() -> listener.onUserDeleted(noUser)).isInstanceOf(IllegalArgumentException.class);
+        verify(processedEvents, never()).insertIfNew(any());
+    }
+
+    @Test
+    void missingEventIdIsRejected() {
+        Message noEvent = message("""
+                {"userId":"%s"}""".formatted(USER));
+
+        assertThatThrownBy(() -> listener.onUserDeleted(noEvent)).isInstanceOf(IllegalArgumentException.class);
         verify(processedEvents, never()).insertIfNew(any());
     }
 

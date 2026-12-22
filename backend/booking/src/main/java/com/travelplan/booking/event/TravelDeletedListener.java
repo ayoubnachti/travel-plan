@@ -2,7 +2,11 @@ package com.travelplan.booking.event;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.travelplan.booking.booking.BookingRepository;
+import com.travelplan.booking.booking.TravelCopyWriter;
+import com.travelplan.booking.booking.TravelSeats;
 import com.travelplan.booking.booking.TravelSeatsRepository;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,14 +17,20 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Consumes {@code travel.deleted} (ADR-005): deletes that travel's bookings.
+ * Consumes {@code travel.deleted} (ADR-005, docs/contracts.md section 7): the
+ * travel's bookings are kept and cancelled, and the travel is remembered as
+ * deleted.
  * <p>
- * In one transaction: lock the travel's {@code travel_seats} row, delete its
- * bookings, delete the row. Since Flyway V2 the database no longer cascades, so
- * the listener deletes the bookings itself.
+ * In one transaction: create the travel's {@code travel_seats} row if missing
+ * and lock it (the same lock as subscribing, ADR-007, so a subscribe running at
+ * the same time waits), cancel every active booking and set {@code booked} to
+ * 0, then mark the travel copy deleted. Nothing is deleted: not the bookings,
+ * not the seats row, not the copy. Once {@code travel} refuses to delete a
+ * travel with active bookings there should be none to cancel, but a race can
+ * leave one.
  * <p>
  * Idempotent: the event id is inserted in {@code processed_events} in the same
- * transaction as the delete. RabbitMQ can deliver a message twice; the second
+ * transaction as the work. RabbitMQ can deliver a message twice; the second
  * time the insert does nothing and so does the handler. An error rolls both
  * back, and the message is retried, then dead-lettered (application.yml).
  */
@@ -33,15 +43,19 @@ public class TravelDeletedListener {
     private final ProcessedEventRepository processedEvents;
     private final TravelSeatsRepository seats;
     private final BookingRepository bookings;
+    private final TravelCopyWriter copies;
     private final TraceContextHandler traceContext;
+    private final Clock clock;
 
     TravelDeletedListener(JsonMapper json, ProcessedEventRepository processedEvents, TravelSeatsRepository seats,
-            BookingRepository bookings, TraceContextHandler traceContext) {
+            BookingRepository bookings, TravelCopyWriter copies, TraceContextHandler traceContext, Clock clock) {
         this.json = json;
         this.processedEvents = processedEvents;
         this.seats = seats;
         this.bookings = bookings;
+        this.copies = copies;
         this.traceContext = traceContext;
+        this.clock = clock;
     }
 
     /**
@@ -67,16 +81,18 @@ public class TravelDeletedListener {
             log.info("travel.deleted {} already handled: ignored", event.eventId());
             return;
         }
-        // Same lock as adding a traveler (ADR-007): no booking can be added while we
-        // delete. No row: the travel had no bookings, nothing to delete.
-        if (seats.findByIdForUpdate(event.travelId()).isEmpty()) {
-            log.info("travel.deleted {}: travel {} had no bookings", event.eventId(), event.travelId());
-            return;
-        }
-        // The foreign key no longer cascades (Flyway V2): bookings first, then the row.
-        // TP-103 step 3 replaces this: the bookings will be kept.
-        int count = bookings.deleteByTravelIdNow(event.travelId());
-        seats.deleteNow(event.travelId());
-        log.info("travel.deleted {}: travel {} gone, {} booking(s) deleted", event.eventId(), event.travelId(), count);
+        UUID travelId = event.travelId();
+        Instant now = clock.instant();
+        // Always create and lock the row, even without bookings: a subscribe running
+        // now waits, then sees the copy marked deleted.
+        seats.insertIfMissing(travelId);
+        TravelSeats row = seats.findByIdForUpdate(travelId).orElseThrow();
+        // The bulk update keeps the persistence context: row stays managed, and
+        // releaseAll() is written at commit.
+        int cancelled = bookings.cancelActiveOfTravelNow(travelId, now);
+        row.releaseAll();
+        copies.markDeleted(travelId, now);
+        log.info("travel.deleted {}: travel {} marked deleted, {} active booking(s) cancelled", event.eventId(),
+                travelId, cancelled);
     }
 }

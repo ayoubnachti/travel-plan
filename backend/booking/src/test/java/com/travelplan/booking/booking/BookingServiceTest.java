@@ -358,6 +358,28 @@ class BookingServiceTest {
         verifyNoInteractions(writer);
     }
 
+    /** A deleted user's booking belongs to nobody: only the manager and ADMIN. */
+    @Test
+    void bookingWithoutAUserCanNotBeCancelledByATraveler() {
+        Booking booking = bookingOf(null);
+
+        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, booking.getId()))
+                .isInstanceOf(BookingForbiddenException.class);
+        verifyNoInteractions(travels, writer);
+    }
+
+    @Test
+    void bookingWithoutAUserIsCancelledByTheManagerButNotByAnother() {
+        Booking booking = bookingOf(null);
+        travelIn(10);
+
+        assertThatThrownBy(() -> service.cancel(AS_OTHER_MANAGER, booking.getId()))
+                .isInstanceOf(BookingForbiddenException.class);
+        service.cancel(AS_MANAGER, booking.getId());
+
+        verify(writer).cancel(booking.getId(), TRAVEL);
+    }
+
     private TravelInfo travelIn(int daysLeft) {
         LocalDate start = TODAY.plusDays(daysLeft);
         TravelInfo travel = new TravelInfo(TRAVEL, "Desert week", start, start.plusDays(6), 5, MANAGER, 1, null);

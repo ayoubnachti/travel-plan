@@ -1,5 +1,6 @@
 package com.travelplan.booking.booking;
 
+import com.travelplan.booking.client.RemoteNotFoundException;
 import com.travelplan.booking.client.TravelApi.TravelInfo;
 import java.time.Instant;
 import java.util.Optional;
@@ -29,12 +30,20 @@ class BookingWriter {
     /**
      * Takes a place on the travel for this user: a {@code CONFIRMED} booking with 0
      * paid (payment is L7). Saves the travel's copy in the same transaction.
+     * <p>
+     * A travel deleted since the HTTP check ({@code travel.deleted} already
+     * handled): 404 as for an unknown travel, and the whole transaction rolls back,
+     * the seats row just created included.
      */
     @Transactional
     Booking add(TravelInfo travel, UUID userId) {
         UUID travelId = travel.id();
         seats.insertIfMissing(travelId);
         TravelSeats row = seats.findByIdForUpdate(travelId).orElseThrow();
+        // travel.deleted takes the same lock: it has either fully run or not started.
+        if (copies.isDeleted(travelId)) {
+            throw new RemoteNotFoundException("travel", travelId.toString());
+        }
         // Checked under the lock: every booking of this travel goes through the same
         // row. Only active bookings count: a cancelled traveler can subscribe again.
         if (bookings.existsActive(travelId, userId)) {
@@ -51,8 +60,9 @@ class BookingWriter {
 
     /**
      * Cancels the booking if it is still active, and gives its place back only
-     * then: two cancels at once free one place, and neither fails. No seats row:
-     * the travel was deleted meanwhile, and its bookings with it. Nothing to do.
+     * then: two cancels at once free one place, and neither fails. The seats row
+     * always exists for a booking (foreign key) and is never deleted; the empty
+     * case is only a guard.
      */
     @Transactional
     void cancel(UUID bookingId, UUID travelId) {

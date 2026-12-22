@@ -54,15 +54,20 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     int cancelNow(@Param("id") UUID id, @Param("now") Instant now);
 
     /**
-     * Deletes all the travel's bookings. The {@code travel.deleted} consumer calls
-     * it with the seats row locked, before deleting that row (the foreign key no
-     * longer cascades, Flyway V2).
+     * Cancels every active booking of the travel. The {@code travel.deleted}
+     * consumer calls it with the seats row locked. No {@code clearAutomatically}:
+     * the locked {@link TravelSeats} row must stay managed, or its change to
+     * {@code booked} would be lost.
      *
-     * @return the number of bookings deleted
+     * @return the number of bookings this call cancelled
      */
     @Modifying
-    @Query("delete from Booking b where b.travelId = :travelId")
-    int deleteByTravelIdNow(@Param("travelId") UUID travelId);
+    @Query("""
+            update Booking b set b.status = com.travelplan.booking.booking.BookingStatus.CANCELLED,
+                b.cancelledAt = :now
+            where b.travelId = :travelId and b.status in (com.travelplan.booking.booking.BookingStatus.PENDING,
+                                                          com.travelplan.booking.booking.BookingStatus.CONFIRMED)""")
+    int cancelActiveOfTravelNow(@Param("travelId") UUID travelId, @Param("now") Instant now);
 
     /**
      * The travels this user has an active booking on, sorted: the
@@ -78,17 +83,30 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     List<UUID> findTravelIdsOfUser(@Param("userId") UUID userId);
 
     /**
-     * Deletes the user's active booking on this travel. At most one row: the
-     * partial unique index allows one active booking per user and travel, so the
-     * caller gives back at most one place. Until TP-103 step 3, which keeps the
-     * bookings.
+     * Cancels the user's active booking on this travel, with the seats row locked.
+     * At most one row: the partial unique index allows one active booking per user
+     * and travel, so the caller gives back at most one place. No
+     * {@code clearAutomatically}, as above.
      *
-     * @return 1 if the booking was deleted, 0 if there was none
+     * @return 1 if this call cancelled it, 0 if there was none
      */
     @Modifying
     @Query("""
-            delete from Booking b where b.travelId = :travelId and b.userId = :userId
+            update Booking b set b.status = com.travelplan.booking.booking.BookingStatus.CANCELLED,
+                b.cancelledAt = :now
+            where b.travelId = :travelId and b.userId = :userId
             and b.status in (com.travelplan.booking.booking.BookingStatus.PENDING,
                              com.travelplan.booking.booking.BookingStatus.CONFIRMED)""")
-    int deleteOfUserNow(@Param("travelId") UUID travelId, @Param("userId") UUID userId);
+    int cancelActiveOfUserNow(@Param("travelId") UUID travelId, @Param("userId") UUID userId,
+            @Param("now") Instant now);
+
+    /**
+     * {@code user.deleted}: all the user's bookings, cancelled ones included, lose
+     * their user. They stay for the travel's history (trips, ratings, income).
+     *
+     * @return the number of bookings changed
+     */
+    @Modifying
+    @Query("update Booking b set b.userId = null where b.userId = :userId")
+    int removeUserNow(@Param("userId") UUID userId);
 }

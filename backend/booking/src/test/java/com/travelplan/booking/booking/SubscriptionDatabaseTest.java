@@ -4,9 +4,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.travelplan.booking.client.TravelApi.TravelInfo;
-import com.travelplan.booking.event.UserDeletedListener;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,8 +15,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
-import org.springframework.amqp.core.Message;
-import org.springframework.amqp.core.MessageProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -30,6 +26,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /**
  * Subscribe and cancel against a real PostgreSQL (TP-103): cancelled bookings
  * stay, a place is freed once, and the travel copy follows the version rule.
+ * The deleted events are in DeletedEventsDatabaseTest.
  */
 @SpringBootTest(properties = {"eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
         "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
@@ -50,9 +47,6 @@ class SubscriptionDatabaseTest {
 
     @Autowired
     private TravelCopyWriter copies;
-
-    @Autowired
-    private UserDeletedListener userDeleted;
 
     @Autowired
     private MyTripsReader trips;
@@ -142,28 +136,6 @@ class SubscriptionDatabaseTest {
 
         assertThat(copy(travelId)).containsEntry("title", null).containsEntry("version", null);
         assertThat(copy(travelId).get("deleted_at")).isNotNull();
-    }
-
-    /**
-     * Until TP-103 step 3: user.deleted looks at active bookings only, so the
-     * cancelled row does not stop the place from coming back.
-     */
-    @Test
-    void userDeletedWithOneCancelledAndOneActiveBookingOnTheSameTravelFreesOnePlace() {
-        UUID travelId = UUID.randomUUID();
-        UUID user = UUID.randomUUID();
-        Booking cancelled = writer.add(travel(travelId, 5), user);
-        writer.cancel(cancelled.getId(), travelId);
-        writer.add(travel(travelId, 5), user);
-        writer.add(travel(travelId, 5), UUID.randomUUID());
-        assertThat(booked(travelId)).isEqualTo(2);
-
-        String body = "{\"eventId\":\"" + UUID.randomUUID() + "\",\"userId\":\"" + user + "\"}";
-        userDeleted.onUserDeleted(new Message(body.getBytes(StandardCharsets.UTF_8), new MessageProperties()));
-
-        assertThat(booked(travelId)).isEqualTo(1);
-        assertThat(jdbc.queryForList("SELECT status FROM bookings WHERE user_id = ?", String.class, user))
-                .containsExactly("CANCELLED");
     }
 
     // --- part B: the read queries

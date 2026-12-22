@@ -166,9 +166,9 @@ class BookingApplicationTests {
     private TravelDeletedListener travelDeleted;
 
     @Test
-    void sameTravelDeletedEventTwiceDeletesTheBookingsOnce() {
+    void sameTravelDeletedEventTwiceCancelsTheBookingsOnceAndKeepsThem() {
         UUID travelId = UUID.randomUUID();
-        seats.saveAndFlush(new TravelSeats(travelId));
+        jdbc.update("INSERT INTO travel_seats (travel_id, booked) VALUES (?, 1)", travelId);
         bookings.saveAndFlush(new Booking(travelId, UUID.randomUUID()));
         UUID eventId = UUID.randomUUID();
         String body = "{\"eventId\":\"" + eventId + "\",\"travelId\":\"" + travelId + "\"}";
@@ -177,9 +177,14 @@ class BookingApplicationTests {
         travelDeleted.onTravelDeleted(event);
         travelDeleted.onTravelDeleted(event);
 
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE travel_id = ?", Integer.class, travelId))
+        // TP-103 step 3: nothing is deleted. The booking stays, cancelled; the place is
+        // free.
+        assertThat(jdbc.queryForList("SELECT status FROM bookings WHERE travel_id = ?", String.class, travelId))
+                .containsExactly("CANCELLED");
+        assertThat(jdbc.queryForObject("SELECT booked FROM travel_seats WHERE travel_id = ?", Integer.class, travelId))
                 .isZero();
-        assertThat(seats.existsById(travelId)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM travel_copies WHERE travel_id = ?",
+                Boolean.class, travelId)).isTrue();
         // By event id: the tests share one database (TP-16 adds user.deleted events).
         assertThat(
                 jdbc.queryForObject("SELECT count(*) FROM processed_events WHERE event_id = ?", Integer.class, eventId))
@@ -190,20 +195,21 @@ class BookingApplicationTests {
     private UserDeletedListener userDeleted;
 
     /**
-     * TP-16: the user is booked on travel A (with someone else) and on travel B.
-     * The same event twice: the user's two bookings are gone, the other traveler's
-     * stays, and each travel has one place back, once.
+     * TP-16, TP-103 step 3: the user is booked on travel A (with someone else) and
+     * on travel B, neither with a copy (so both count as upcoming). The same event
+     * twice: the user's two bookings stay, cancelled and without a user, the other
+     * traveler's is untouched, and each travel has one place back, once.
      */
     @Test
-    void sameUserDeletedEventTwiceDeletesTheUsersBookingsAndFreesTheirPlacesOnce() {
+    void sameUserDeletedEventTwiceCancelsTheUsersBookingsAndFreesTheirPlacesOnce() {
         UUID user = UUID.randomUUID();
         UUID other = UUID.randomUUID();
         UUID travelA = UUID.randomUUID();
         UUID travelB = UUID.randomUUID();
         jdbc.update("INSERT INTO travel_seats (travel_id, booked) VALUES (?, 2), (?, 1)", travelA, travelB);
-        bookings.saveAndFlush(new Booking(travelA, user));
+        Booking onA = bookings.saveAndFlush(new Booking(travelA, user));
         bookings.saveAndFlush(new Booking(travelA, other));
-        bookings.saveAndFlush(new Booking(travelB, user));
+        Booking onB = bookings.saveAndFlush(new Booking(travelB, user));
         UUID eventId = UUID.randomUUID();
         String body = "{\"eventId\":\"" + eventId + "\",\"userId\":\"" + user + "\"}";
         Message event = new Message(body.getBytes(StandardCharsets.UTF_8), new MessageProperties());
@@ -213,8 +219,10 @@ class BookingApplicationTests {
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE user_id = ?", Integer.class, user))
                 .isZero();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE user_id = ?", Integer.class, other))
-                .isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT status FROM bookings WHERE id IN (?, ?) AND user_id IS NULL", String.class,
+                onA.getId(), onB.getId())).containsExactly("CANCELLED", "CANCELLED");
+        assertThat(jdbc.queryForList("SELECT status FROM bookings WHERE user_id = ?", String.class, other))
+                .containsExactly("CONFIRMED");
         assertThat(jdbc.queryForObject("SELECT booked FROM travel_seats WHERE travel_id = ?", Integer.class, travelA))
                 .isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT booked FROM travel_seats WHERE travel_id = ?", Integer.class, travelB))
