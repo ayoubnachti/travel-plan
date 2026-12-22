@@ -33,9 +33,16 @@ app_service_replicas: 2
 app_spring_memory: 384M
 # The admin dashboard container (static files only).
 app_web_memory: 64M
-# Services with their own Vault AppRole, database, and (for some) RabbitMQ user.
-app_services: [user, travel, booking, payment]
-app_rabbitmq_services: [user, travel, booking]
+# Services with their own Vault AppRole (a login file, an image, 2 replicas).
+app_services: [user, travel, booking, payment, catalog]
+# Services with a PostgreSQL database (catalog has none: Elasticsearch and Neo4j, TP-101).
+app_db_services: [user, travel, booking, payment]
+app_rabbitmq_services: [user, travel, booking, catalog]
+# Extra environment per service (same values as compose.yaml).
+app_service_env:
+  catalog:
+    ELASTICSEARCH_URIS: http://elasticsearch:9200
+    NEO4J_URI: bolt://neo4j:7687
 
 # Data stores (ADR-006). Container users: their password files must belong to these uids, because
 # Compose can't change the owner of a file secret.
@@ -44,6 +51,10 @@ app_postgres_uid: 999
 app_neo4j_image: neo4j:2026.10.2-community
 app_neo4j_uid: 7474
 app_rabbitmq_image: rabbitmq:4.4.1-management
+# Elasticsearch (TP-101): same image as compose.yaml. Its password file belongs to the image's
+# "elasticsearch" user (uid 1000).
+app_elasticsearch_image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+app_elasticsearch_uid: 1000
 app_tempo_image: grafana/tempo:3.1.1
 app_tempo_memory: 512M
 app_grafana_image: grafana/grafana:13.3.2
@@ -56,11 +67,14 @@ app_rabbitmq_vhost: travel-plan
 # travel (TP-17): declares travel.events and publishes to it; reads nothing.
 # booking (TP-18, TP-16): declares travel.events, user.events and its own booking.* queues + dead-letter
 # exchange; binds its queues to both exchanges.
+# catalog (TP-101): declares only its own catalog.* queues + dead-letter exchange; binds them to
+# travel.events, user.events and booking.events (read only on those, never configure).
 # Single quotes: YAML keeps the backslashes as they are.
 app_rabbitmq_permissions:
   user: ['^user\.events$', '^user\.events$', '^$']
   travel: ['^travel\.events$', '^travel\.events$', '^$']
   booking: ['^(travel\.events|user\.events|booking\..*)$', '^booking\..*$', '^(travel\.events|user\.events|booking\..*)$']
+  catalog: ['^catalog\..*$', '^catalog\..*$', '^(travel\.events|user\.events|booking\.events|catalog\..*)$']
 app_neo4j_constraints: 5
 
 # Vault (TP-24). Services trust its self-signed certificate.
@@ -81,5 +95,5 @@ app_no_log: true
 # Public URL checked at the end of every deploy (Caddy -> gateway -> user).
 app_public_host: travel.ayoubnachti.dev
 
-# How long to wait for all containers to be healthy (first start builds 6 images first).
+# How long to wait for all containers to be healthy (first start builds 8 images first).
 app_wait_timeout: 600

@@ -83,6 +83,7 @@ Measured on 2026-12-18 by counting files that contain `@Test` (backend) or end i
 | `travel` | 12 | Testcontainers, PostgreSQL |
 | `booking` | 11 | Testcontainers, PostgreSQL |
 | `payment` | 6 | Testcontainers, PostgreSQL |
+| `catalog` | 5 (28 tests, `./mvnw verify`, 2026-12-21) | none |
 | `frontend` | 19 | none (Vitest) |
 
 What the payment tests cover: [payment-api.md](payment-api.md), "Tests". Manual proofs of the
@@ -91,8 +92,8 @@ other APIs: the "Proof" sections of [auth.md](auth.md), [users-api.md](users-api
 
 ## SonarQube
 
-- Seven projects, one per module: `travel-plan-gateway`, `-discovery`, `-user`, `-travel`,
-  `-booking`, `-payment`, `-web`. All private.
+- Eight projects, one per module: `travel-plan-gateway`, `-discovery`, `-user`, `-travel`,
+  `-booking`, `-payment`, `-catalog`, `-web`. All private.
 - SonarQube 26.5 Community with the community branch plugin, so PRs get their own analysis
   (ADR-009, ADR-006).
 - Jenkins learns the gate result through a webhook signed with a secret

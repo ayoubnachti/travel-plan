@@ -31,7 +31,7 @@ class GatewayFailoverConfigTest {
 
     @Test
     void loadBalancerChecksReplicaHealth() {
-        for (String service : new String[]{"user", "travel", "booking", "payment"}) {
+        for (String service : new String[]{"user", "travel", "booking", "payment", "catalog"}) {
             assertThat(loadBalancers.getInstance(service, ServiceInstanceListSupplier.class)).as(service)
                     .isInstanceOf(HealthCheckServiceInstanceListSupplier.class);
         }
@@ -40,7 +40,8 @@ class GatewayFailoverConfigTest {
     @Test
     void everyRouteRetriesReadsOnConnectionErrors() {
         List<Route> all = routes.getRoutes().collectList().block();
-        assertThat(all).extracting(Route::getId).containsExactlyInAnyOrder("user", "travel", "booking", "payment");
+        assertThat(all).extracting(Route::getId).containsExactlyInAnyOrder("user", "travel", "booking", "payment",
+                "catalog");
         for (Route route : all) {
             List<String> retries = route.getFilters().stream().map(Object::toString).filter(f -> f.contains("Retry"))
                     .toList();

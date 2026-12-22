@@ -7,8 +7,9 @@ All values are fake dev placeholders. Real secrets live only in the server Vault
 
 1. **Dev only.** Dev mode: in memory, unsealed on start, plain HTTP, reachable on `127.0.0.1` only.
    Every value is fake. The server Vault is a different setup (ADR-016).
-2. **What it holds:** each service's PostgreSQL and RabbitMQ login, the JWT key pair and the seeded
-   admin login. `scripts/vault-seed-dev.sh` writes them again on every `dev-up`.
+2. **What it holds:** each service's PostgreSQL and RabbitMQ login, `catalog`'s Elasticsearch and
+   Neo4j logins, `payment`'s PayPal sandbox app, the JWT key pair and the seeded admin login.
+   `scripts/vault-seed-dev.sh` writes them again on every `dev-up`.
 3. **One policy per service.** Each grants `read` on `secret/data/<service>/*` and nothing else. Each
    service logs in with its own AppRole. Gateway and discovery have none: they need no secrets.
 4. **Checked on every run.** The seed script logs in as each AppRole, reads its own path, and must
@@ -43,12 +44,23 @@ KV v2 engine mounted at `secret/`:
 | `secret/user/rabbitmq` | `username` (`user_svc`), `password` (from `.env`) | `user` AppRole |
 | `secret/travel/rabbitmq` | `username` (`travel_svc`), `password` (from `.env`) | `travel` AppRole |
 | `secret/booking/rabbitmq` | `username` (`booking_svc`), `password` (from `.env`) | `booking` AppRole |
+| `secret/catalog/rabbitmq` | `username` (`catalog_svc`), `password` (`CATALOG_RABBITMQ_PASSWORD` from `.env`) | `catalog` AppRole |
+| `secret/catalog/elasticsearch` | `username` (`elastic`), `password` (`ELASTIC_PASSWORD` from `.env`) | `catalog` AppRole |
+| `secret/catalog/neo4j` | `username` (`neo4j`), `password` (`NEO4J_PASSWORD` from `.env`) | `catalog` AppRole |
+| `secret/payment/paypal` | `client-id`, `client-secret` (`PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` from `.env`) | `payment` AppRole |
 | `secret/user/jwt` | `private_key` (PKCS#8 PEM), `public_key` (X.509 SubjectPublicKeyInfo PEM) (RS256, 2048-bit) | `user` AppRole |
 | `secret/user/admin` | `username` (`admin`), `password` (`USER_ADMIN_PASSWORD` from `.env`) | `user` AppRole |
 
 `payment` has no RabbitMQ user: it neither publishes nor consumes events in phase 1.
+`catalog` has no `secret/catalog/db`: it has no PostgreSQL database (TP-101). Its Elasticsearch
+login is the built-in `elastic` user and its Neo4j login the `neo4j` user, the same passwords the
+containers start with (ADR-006 amendment, TP-101).
 The PostgreSQL and RabbitMQ provisioning scripts read these paths, so the database
 and broker passwords always match what the services will fetch.
+
+`secret/payment/paypal` is the PayPal app `payment` uses in L7. The values in `.env.example` are
+fake and enough to start the stack. For L7, put a real **sandbox** app from developer.paypal.com
+in your own `.env` (never commit it, never a live app); the next `dev-up` writes it to Vault.
 
 The JWT keypair is generated in memory with openssl, and only if it is missing.
 Re-runs keep the existing keypair.
@@ -63,7 +75,7 @@ The script also writes `.env.vault` (git-ignored) with `<SERVICE>_VAULT_ROLE_ID`
 ## Policies and AppRoles
 
 - One policy per service, from `vault/policies/<service>.hcl` (`user`, `travel`,
-  `booking`, `payment`). Each grants `read` on `secret/data/<service>/*` and nothing else.
+  `booking`, `payment`, `catalog`). Each grants `read` on `secret/data/<service>/*` and nothing else.
 - AppRole auth is enabled once.
 - One role per service, with that service's policy.
 
@@ -83,8 +95,10 @@ Gateway and discovery have no Vault role: they need no secrets.
 At the end of each run, the seed script checks every AppRole:
 
 1. It logs in with its own `role_id` and `secret_id`.
-2. It reads its own `secret/<service>/db`.
-3. It tries to read the next service's `secret/<other>/db` and must get `permission denied`.
+2. It reads its own `secret/<service>/db` (`catalog`, which has no database:
+   `secret/catalog/elasticsearch`).
+3. It tries to read the next service's path from step 2 and must get `permission denied`
+   (`payment` is tried on `secret/catalog/elasticsearch`, `catalog` on `secret/user/db`).
 
 If any step gives another result, the script fails.
 
@@ -139,7 +153,9 @@ dc exec -T -e VAULT_TOKEN="$ROOT_TOKEN" vault vault policy list
 
 `user` reads `secret/user/db`, `secret/user/jwt` and `secret/user/admin` at startup (TP-13).
 `travel` (TP-17) and `booking` (TP-18) read their own `secret/<service>/db` and
-`secret/<service>/rabbitmq`. Rules for every service:
+`secret/<service>/rabbitmq`. `payment` reads `secret/payment/db` and `secret/payment/paypal`
+(TP-101; the PayPal client comes in L7). `catalog` (TP-101) reads `secret/catalog/elasticsearch`,
+`secret/catalog/neo4j` and `secret/catalog/rabbitmq`. Rules for every service:
 
 - Each container receives only its own `role_id` and `secret_id`, never the whole
   `.env.vault`. `compose.dev.yaml` maps `<SERVICE>_VAULT_ROLE_ID` / `<SERVICE>_VAULT_SECRET_ID`

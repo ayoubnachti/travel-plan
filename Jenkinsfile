@@ -86,6 +86,7 @@ pipeline {
                 script {
                     def allModules = [
                         'booking',
+                        'catalog',
                         'discovery',
                         'gateway',
                         'payment',

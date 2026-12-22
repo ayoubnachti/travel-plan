@@ -11,6 +11,8 @@ spring:
   config:
     import:
       - vault://secret/payment/db?prefix=spring.datasource.
+      # PayPal sandbox app (client-id, client-secret), read by the PayPal client in L7 (TP-101).
+      - vault://secret/payment/paypal?prefix=travelplan.paypal.
   cloud:
     vault:
       fail-fast: true

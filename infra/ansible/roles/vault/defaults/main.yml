@@ -31,8 +31,15 @@ vault_admin_token: "{{ lookup('ansible.builtin.env', 'VAULT_TOKEN') }}"
 vault_no_log: true
 
 # Same services, policies and KV layout as scripts/vault-seed-dev.sh.
-vault_services: [user, travel, booking, payment]
-vault_rabbitmq_services: [user, travel, booking]
+# Services with a policy and an AppRole (SERVICES in the dev seed).
+vault_services: [user, travel, booking, payment, catalog]
+# Services with a PostgreSQL database: secret/<s>/db (DB_SERVICES). catalog has none (TP-101).
+vault_db_services: [user, travel, booking, payment]
+vault_rabbitmq_services: [user, travel, booking, catalog]
+# The secret each AppRole must read in the least-privilege check (and the previous service must be
+# refused on): secret/<s>/db, or the path given here (proof_path in the dev seed).
+vault_proof_paths:
+  catalog: secret/catalog/elasticsearch
 # Data store admin accounts (TP-25): secret/infra/<name> with this username and a generated password.
 # No service policy can read secret/infra/*; only root-token runs of the app role use them.
 vault_infra_secrets:
@@ -40,6 +47,18 @@ vault_infra_secrets:
   neo4j: neo4j
   rabbitmq: admin
   grafana: admin
+  elasticsearch: elastic   # TP-101: the built-in superuser, also catalog's login (copy below)
+# Logins a service uses that are copies of a secret/infra/* login (TP-101): copy -> source.
+# catalog connects as the data store's own admin user, but its policy can't read secret/infra/*,
+# so the seed copies username and password. A ROTATION MUST UPDATE BOTH PATHS: change the source,
+# run site.yml --tags vault (the seed rewrites a copy that differs), then restart catalog.
+vault_copied_secrets:
+  secret/catalog/elasticsearch: secret/infra/elasticsearch
+  secret/catalog/neo4j: secret/infra/neo4j
+# PayPal sandbox app of payment (TP-101). Can't be generated: written by hand (docs/ops/vault-server.md).
+# payment imports it fail-fast, so the seed stops when it is missing.
+vault_paypal_path: secret/payment/paypal
+vault_paypal_keys: [client-id, client-secret]
 # Seeded ADMIN of the admin dashboard (TP-13, ADR-013): secret/user/admin with this username and a
 # generated password. Read by the user service only (its policy covers secret/user/*).
 vault_user_admin_name: admin
