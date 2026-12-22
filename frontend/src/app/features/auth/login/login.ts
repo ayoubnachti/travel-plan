@@ -2,19 +2,17 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { finalize } from 'rxjs';
 
+import { submitAuthRequest } from '../../../core/auth/auth-form';
 import { AuthService } from '../../../core/auth/auth.service';
-import { hasDashboardAccess } from '../../../core/auth/roles';
 import { problemMessage } from '../../../core/http/problem-message';
-
-export const NO_ACCESS_MESSAGE = 'This account has no access to the admin dashboard.';
+import { AuthCard } from '../auth-card';
+import { AuthField } from '../auth-field';
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, AuthCard, AuthField],
   templateUrl: './login.html',
-  styleUrl: './login.scss',
 })
 export class Login {
   private readonly formBuilder = inject(FormBuilder);
@@ -35,38 +33,13 @@ export class Login {
       return;
     }
 
-    this.loading.set(true);
-    this.errorMessage.set(null);
-
-    this.authService.login(this.loginForm.getRawValue()).subscribe({
-      next: (user) => {
-        if (hasDashboardAccess(user)) {
-          this.openDashboard();
-        } else {
-          this.denyAccess();
-        }
-      },
-      error: (error: unknown) => {
-        this.errorMessage.set(this.getErrorMessage(error));
-        this.loading.set(false);
-      },
-    });
-  }
-
-  private openDashboard(): void {
-    this.loading.set(false);
-    void this.router.navigate(['/users']);
-  }
-
-  /**
-   * A valid account without access must not keep a session: logout revokes the refresh
-   * cookie on the server and clears the token. Loading stays on until then.
-   */
-  private denyAccess(): void {
-    this.authService
-      .logout()
-      .pipe(finalize(() => this.loading.set(false)))
-      .subscribe(() => this.errorMessage.set(NO_ACCESS_MESSAGE));
+    submitAuthRequest(
+      this.authService.login(this.loginForm.getRawValue()),
+      this.router,
+      this.loading,
+      this.errorMessage,
+      (error) => this.getErrorMessage(error),
+    );
   }
 
   private getErrorMessage(error: unknown): string {

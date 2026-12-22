@@ -62,6 +62,36 @@ describe('AuthService', () => {
     expect(service.isAuthenticated()).toBe(true);
   });
 
+  it('should register, accept HTTP 201 and establish the authenticated session', () => {
+    let result: CurrentUser | undefined;
+    const requestBody = {
+      username: 'salma',
+      email: 'salma@example.com',
+      fullName: 'Salma Idrissi',
+      password: 'a-valid-password',
+    };
+
+    service.register(requestBody).subscribe((user) => {
+      result = user;
+    });
+
+    const registerRequest = httpTesting.expectOne('/api/auth/register');
+    expect(registerRequest.request.method).toBe('POST');
+    expect(registerRequest.request.body).toEqual(requestBody);
+    expect(registerRequest.request.withCredentials).toBe(true);
+    registerRequest.flush(tokenResponse, { status: 201, statusText: 'Created' });
+
+    httpTesting.expectOne('/api/users/me').flush({
+      id: 'user-2',
+      username: 'salma',
+      role: 'TRAVELER',
+    });
+
+    expect(result).toEqual({ id: 'user-2', username: 'salma', role: 'TRAVELER' });
+    expect(service.getAccessToken()).toBe(tokenResponse.accessToken);
+    expect(service.isAuthenticated()).toBe(true);
+  });
+
   it('should refresh the access token using credentials', () => {
     let result: TokenResponse | undefined;
 
