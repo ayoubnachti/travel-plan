@@ -17,13 +17,11 @@ class RabbitConfigTest {
         assertThat(binding.getDestination()).isEqualTo("booking.travel-saved");
         assertThat(binding.getRoutingKey()).isEqualTo("travel.saved");
         assertThat(binding.getExchange()).isEqualTo("travel.events");
-        assertThat(queue.getArguments())
-                .containsEntry("x-dead-letter-exchange", "booking.dlx")
+        assertThat(queue.getArguments()).containsEntry("x-dead-letter-exchange", "booking.dlx")
                 .containsEntry("x-dead-letter-routing-key", "booking.travel-saved.dlq");
 
         var deadLetterQueue = config.travelSavedDeadLetterQueue();
-        var deadLetterBinding =
-                config.travelSavedDeadLetterBinding(deadLetterQueue, config.deadLetterExchange());
+        var deadLetterBinding = config.travelSavedDeadLetterBinding(deadLetterQueue, config.deadLetterExchange());
 
         assertThat(deadLetterQueue.getName()).isEqualTo("booking.travel-saved.dlq");
         assertThat(deadLetterQueue.isDurable()).isTrue();

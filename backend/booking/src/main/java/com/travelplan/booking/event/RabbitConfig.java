@@ -64,10 +64,8 @@ class RabbitConfig {
 
     @Bean
     Queue travelSavedQueue() {
-        return QueueBuilder.durable(TRAVEL_SAVED_QUEUE)
-                .deadLetterExchange(DEAD_LETTER_EXCHANGE)
-                .deadLetterRoutingKey(TRAVEL_SAVED_DEAD_LETTER_QUEUE)
-                .build();
+        return QueueBuilder.durable(TRAVEL_SAVED_QUEUE).deadLetterExchange(DEAD_LETTER_EXCHANGE)
+                .deadLetterRoutingKey(TRAVEL_SAVED_DEAD_LETTER_QUEUE).build();
     }
 
     @Bean
@@ -81,8 +79,7 @@ class RabbitConfig {
     }
 
     @Bean
-    Binding travelSavedDeadLetterBinding(
-            Queue travelSavedDeadLetterQueue, DirectExchange deadLetterExchange) {
+    Binding travelSavedDeadLetterBinding(Queue travelSavedDeadLetterQueue, DirectExchange deadLetterExchange) {
         return BindingBuilder.bind(travelSavedDeadLetterQueue).to(deadLetterExchange)
                 .with(TRAVEL_SAVED_DEAD_LETTER_QUEUE);
     }
