@@ -37,8 +37,19 @@ public class SecurityConfig {
                         // Subscribe and cancel (TP-103): any role. Ownership is checked in
                         // BookingService.
                         .requestMatchers(HttpMethod.POST, "/api/bookings").hasRole("TRAVELER")
-                        .requestMatchers(HttpMethod.DELETE, "/api/bookings/{id}").hasRole("TRAVELER").anyRequest()
-                        .hasRole("ADMIN"))
+                        .requestMatchers(HttpMethod.DELETE, "/api/bookings/{id}").hasRole("TRAVELER")
+                        // My trips, places left, one booking (TP-103): any role, ownership in
+                        // BookingService. /me and /places match {id} too: same rule.
+                        .requestMatchers(HttpMethod.GET, "/api/bookings/me", "/api/bookings/places",
+                                "/api/bookings/{id}")
+                        .hasRole("TRAVELER")
+                        // The subscriber list: managers (their own travels) and ADMIN.
+                        .requestMatchers(HttpMethod.GET, "/api/bookings").hasRole("TRAVEL_MANAGER")
+                        // travel asks before a delete, with the token of the person deleting. Never
+                        // routed by the gateway (docs/contracts.md section 1).
+                        .requestMatchers(HttpMethod.GET, "/internal/bookings/active").hasRole("TRAVEL_MANAGER")
+                        // Everything else, the ping routes included.
+                        .anyRequest().hasRole("ADMIN"))
                 .oauth2ResourceServer(
                         oauth -> oauth.jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))
                                 .authenticationEntryPoint(problems).accessDeniedHandler(problems))

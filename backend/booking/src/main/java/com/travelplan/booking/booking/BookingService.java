@@ -26,13 +26,18 @@ public class BookingService {
     private final TravelApi travels;
     private final BookingWriter writer;
     private final BookingRepository bookings;
+    private final TravelSeatsRepository seats;
+    private final MyTripsReader trips;
     private final Clock clock;
 
-    BookingService(UserApi users, TravelApi travels, BookingWriter writer, BookingRepository bookings, Clock clock) {
+    BookingService(UserApi users, TravelApi travels, BookingWriter writer, BookingRepository bookings,
+            TravelSeatsRepository seats, MyTripsReader trips, Clock clock) {
         this.users = users;
         this.travels = travels;
         this.writer = writer;
         this.bookings = bookings;
+        this.seats = seats;
+        this.trips = trips;
         this.clock = clock;
     }
 
@@ -122,14 +127,80 @@ public class BookingService {
         writer.cancel(booking.getId(), booking.getTravelId());
     }
 
-    @Transactional(readOnly = true)
-    public Booking get(UUID id) {
-        return bookings.findById(id).orElseThrow(() -> new BookingNotFoundException(id));
+    /**
+     * {@code GET /api/bookings/{id}}: the subscriber or an ADMIN, without a call to
+     * travel. A manager: only on their own travel, 403 if the travel is gone. A
+     * TRAVELER who is not the subscriber: 403 without a call to travel.
+     */
+    public Booking get(Caller caller, UUID id) {
+        Booking booking = bookings.findById(id).orElseThrow(() -> new BookingNotFoundException(id));
+        if (caller.isAdmin() || caller.id().equals(booking.getUserId())) {
+            return booking;
+        }
+        if (caller.isTravelerOnly()) {
+            throw new BookingForbiddenException("This booking is not yours.");
+        }
+        boolean manager = findTravel(booking.getTravelId()).map(t -> caller.id().equals(t.managerId())).orElse(false);
+        if (!manager) {
+            throw new BookingForbiddenException("This booking is not on one of your travels.");
+        }
+        return booking;
     }
 
+    /**
+     * {@code GET /api/bookings?travelId=}: the subscriber list, active bookings
+     * only, oldest first. An ADMIN gets it without a call to travel (an unknown
+     * travel gives an empty list, as in phase 1); a manager only for their own
+     * travel (404 unknown, 403 not theirs).
+     */
+    public List<Booking> listForTravel(Caller caller, UUID travelId) {
+        if (!caller.isAdmin()) {
+            TravelInfo travel = travels.get(travelId);
+            if (!caller.id().equals(travel.managerId())) {
+                throw new BookingForbiddenException("This travel is not one of yours.");
+            }
+        }
+        return bookings.findActiveByTravelId(travelId);
+    }
+
+    /**
+     * {@code GET /api/bookings/me}: all my bookings, from booking's copies of the
+     * travels, no call to travel. {@code canCancel}: active, the travel not
+     * deleted, and the 3-day rule on the copy's start date.
+     */
+    public List<MyTripView> myTrips(Caller caller) {
+        LocalDate today = today();
+        return trips.forUser(caller.id()).stream()
+                .map(trip -> new MyTripView(trip, trip.isActive() && trip.travel() != null && !trip.travelDeleted()
+                        && ThreeDayRule.allows(trip.travel().startDate(), today)))
+                .toList();
+    }
+
+    /** A row of My trips and whether the Cancel button shows. */
+    public record MyTripView(MyTrip trip, boolean canCancel) {
+    }
+
+    /**
+     * {@code GET /api/bookings/places?travelId=}: capacity from travel (404
+     * unknown), places taken from {@code travel_seats} (no row: 0). Never below 0,
+     * even when the capacity was lowered below the places taken.
+     */
+    public Places places(UUID travelId) {
+        TravelInfo travel = travels.get(travelId);
+        int taken = seats.findById(travelId).map(TravelSeats::getBooked).orElse(0);
+        return new Places(travelId, travel.capacity(), Math.max(0, travel.capacity() - taken));
+    }
+
+    public record Places(UUID travelId, int capacity, int placesLeft) {
+    }
+
+    /**
+     * {@code GET /internal/bookings/active}: active bookings, 0 for an unknown
+     * travel.
+     */
     @Transactional(readOnly = true)
-    public List<Booking> listForTravel(UUID travelId) {
-        return bookings.findByTravelIdOrderByCreatedAtAsc(travelId);
+    public long activeCount(UUID travelId) {
+        return bookings.countActiveByTravelId(travelId);
     }
 
     /** Empty when travel answers 404. No answer at all is still a 503. */

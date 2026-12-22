@@ -32,8 +32,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * 409, 503. The service is mocked; its rules are tested in BookingServiceTest
  * and BookingWriterTest.
  */
-@WebMvcTest(controllers = BookingController.class, properties = {"spring.cloud.vault.enabled=false",
-        "spring.config.on-not-found=ignore"})
+@WebMvcTest(controllers = {BookingController.class, InternalBookingController.class}, properties = {
+        "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore"})
 @Import(TestSecurity.class)
 class BookingControllerTest {
 
@@ -147,18 +147,18 @@ class BookingControllerTest {
 
     @Test
     void getGives200Or404() throws Exception {
-        given(service.get(booking.getId())).willReturn(booking);
+        given(service.get(ADMIN, booking.getId())).willReturn(booking);
         admin(get("/api/bookings/" + booking.getId())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.userId").value(USER.toString()));
 
         UUID unknown = UUID.randomUUID();
-        given(service.get(unknown)).willThrow(new BookingNotFoundException(unknown));
+        given(service.get(ADMIN, unknown)).willThrow(new BookingNotFoundException(unknown));
         expectProblem(admin(get("/api/bookings/" + unknown)), 404);
     }
 
     @Test
     void listForTravelGives200() throws Exception {
-        given(service.listForTravel(TRAVEL)).willReturn(List.of(booking));
+        given(service.listForTravel(ADMIN, TRAVEL)).willReturn(List.of(booking));
 
         admin(get("/api/bookings").param("travelId", TRAVEL.toString())).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(booking.getId().toString()));
@@ -221,10 +221,112 @@ class BookingControllerTest {
                 403);
     }
 
+    // --- part B: read routes
+
     @Test
-    void readRoutesStayAdminOnlyInPartA() throws Exception {
+    void getOneBookingIsOpenToEveryRoleWithTheCallerFromTheToken() throws Exception {
+        for (String role : List.of("TRAVELER", "TRAVEL_MANAGER", "ADMIN")) {
+            given(service.get(new Caller(CALLER, role), booking.getId())).willReturn(booking);
+
+            as(role, get("/api/bookings/" + booking.getId())).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void getOneBookingNotYoursGives403() throws Exception {
+        given(service.get(new Caller(CALLER, "TRAVELER"), booking.getId()))
+                .willThrow(new BookingForbiddenException("This booking is not yours."));
+
+        expectProblem(as("TRAVELER", get("/api/bookings/" + booking.getId())), 403);
+    }
+
+    @Test
+    void subscriberListIsOpenToManagersWithTheCaller() throws Exception {
+        Caller manager = new Caller(CALLER, "TRAVEL_MANAGER");
+        given(service.listForTravel(manager, TRAVEL)).willReturn(List.of(booking));
+
+        as("TRAVEL_MANAGER", get("/api/bookings").param("travelId", TRAVEL.toString())).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(booking.getId().toString()));
+
+        UUID other = UUID.randomUUID();
+        given(service.listForTravel(manager, other))
+                .willThrow(new BookingForbiddenException("This travel is not one of yours."));
+        expectProblem(as("TRAVEL_MANAGER", get("/api/bookings").param("travelId", other.toString())), 403);
+    }
+
+    @Test
+    void myTripsGivesTheBookingWithCanCancelAndTheTravelBlock() throws Exception {
+        Caller traveler = new Caller(CALLER, "TRAVELER");
+        UUID manager = UUID.randomUUID();
+        MyTrip withCopy = new MyTrip(booking.getId(), TRAVEL, CALLER, booking.getCreatedAt(), BookingStatus.CONFIRMED,
+                java.math.BigDecimal.ZERO, null, null, null, new MyTrip.Travel("Desert week",
+                        java.time.LocalDate.of(2027, 1, 10), java.time.LocalDate.of(2027, 1, 16), manager),
+                false);
+        MyTrip noCopy = new MyTrip(UUID.randomUUID(), UUID.randomUUID(), CALLER, booking.getCreatedAt(),
+                BookingStatus.CONFIRMED, java.math.BigDecimal.ZERO, null, null, null, null, false);
+        given(service.myTrips(traveler)).willReturn(
+                List.of(new BookingService.MyTripView(withCopy, true), new BookingService.MyTripView(noCopy, false)));
+
+        as("TRAVELER", get("/api/bookings/me")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(booking.getId().toString()))
+                .andExpect(jsonPath("$[0].status").value("CONFIRMED")).andExpect(jsonPath("$[0].canCancel").value(true))
+                .andExpect(jsonPath("$[0].travel.title").value("Desert week"))
+                .andExpect(jsonPath("$[0].travel.startDate").value("2027-01-10"))
+                .andExpect(jsonPath("$[0].travel.endDate").value("2027-01-16"))
+                .andExpect(jsonPath("$[0].travel.managerId").value(manager.toString()))
+                .andExpect(jsonPath("$[1].canCancel").value(false)).andExpect(jsonPath("$[1].travel").isEmpty());
+    }
+
+    @Test
+    void myTripsIsOpenToEveryRole() throws Exception {
+        for (String role : List.of("TRAVELER", "TRAVEL_MANAGER", "ADMIN")) {
+            given(service.myTrips(new Caller(CALLER, role))).willReturn(List.of());
+
+            as(role, get("/api/bookings/me")).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        }
+    }
+
+    @Test
+    void placesIsOpenToEveryRole() throws Exception {
+        given(service.places(TRAVEL)).willReturn(new BookingService.Places(TRAVEL, 12, 4));
+
+        for (String role : List.of("TRAVELER", "TRAVEL_MANAGER", "ADMIN")) {
+            as(role, get("/api/bookings/places").param("travelId", TRAVEL.toString())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.travelId").value(TRAVEL.toString()))
+                    .andExpect(jsonPath("$.capacity").value(12)).andExpect(jsonPath("$.placesLeft").value(4));
+        }
+    }
+
+    @Test
+    void placesWithoutOrWithBadTravelIdGives400AndUnknownTravelGives404() throws Exception {
+        expectProblem(as("TRAVELER", get("/api/bookings/places")), 400);
+        expectProblem(as("TRAVELER", get("/api/bookings/places").param("travelId", "abc")), 400);
+        UUID unknown = UUID.randomUUID();
+        given(service.places(unknown)).willThrow(new RemoteNotFoundException("travel", unknown.toString()));
+        expectProblem(as("TRAVELER", get("/api/bookings/places").param("travelId", unknown.toString())), 404);
+    }
+
+    @Test
+    void internalActiveCountForManagersAndAdmin() throws Exception {
+        given(service.activeCount(TRAVEL)).willReturn(3L);
+
+        for (String role : List.of("TRAVEL_MANAGER", "ADMIN")) {
+            as(role, get("/internal/bookings/active").param("travelId", TRAVEL.toString())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.active").value(3));
+        }
+        expectProblem(as("TRAVELER", get("/internal/bookings/active").param("travelId", TRAVEL.toString())), 403);
+        expectProblem(as("ADMIN", get("/internal/bookings/active")), 400);
+    }
+
+    @Test
+    void internalActiveCountWithoutATokenGives401() throws Exception {
+        expectProblem(mvc.perform(get("/internal/bookings/active").param("travelId", TRAVEL.toString())), 401);
+    }
+
+    @Test
+    void pingStaysAdminOnly() throws Exception {
         for (String role : List.of("TRAVELER", "TRAVEL_MANAGER")) {
-            expectProblem(as(role, get("/api/bookings/" + booking.getId())), 403);
+            expectProblem(as(role, get("/api/bookings/ping")), 403);
         }
     }
 

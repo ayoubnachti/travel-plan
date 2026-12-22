@@ -2,6 +2,7 @@ package com.travelplan.booking.booking;
 
 import com.travelplan.booking.booking.BookingDtos.AddBookingRequest;
 import com.travelplan.booking.booking.BookingDtos.BookingResponse;
+import com.travelplan.booking.booking.BookingDtos.MyTripResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -42,15 +43,26 @@ class BookingController {
         return ResponseEntity.created(URI.create("/api/bookings/" + booking.getId())).body(BookingResponse.of(booking));
     }
 
-    @GetMapping("/{id}")
-    BookingResponse get(@PathVariable UUID id) {
-        return BookingResponse.of(service.get(id));
+    /** My trips. Not paged: one person's bookings. */
+    @GetMapping("/me")
+    List<MyTripResponse> myTrips(@AuthenticationPrincipal Jwt token) {
+        return service.myTrips(Caller.of(token)).stream().map(MyTripResponse::of).toList();
     }
 
-    /** No paging: a travel never has more bookings than its capacity. */
+    @GetMapping("/places")
+    BookingService.Places places(@RequestParam UUID travelId) {
+        return service.places(travelId);
+    }
+
+    @GetMapping("/{id}")
+    BookingResponse get(@AuthenticationPrincipal Jwt token, @PathVariable UUID id) {
+        return BookingResponse.of(service.get(Caller.of(token), id));
+    }
+
+    /** No paging: a travel never has more active bookings than its capacity. */
     @GetMapping
-    List<BookingResponse> listForTravel(@RequestParam UUID travelId) {
-        return service.listForTravel(travelId).stream().map(BookingResponse::of).toList();
+    List<BookingResponse> listForTravel(@AuthenticationPrincipal Jwt token, @RequestParam UUID travelId) {
+        return service.listForTravel(Caller.of(token), travelId).stream().map(BookingResponse::of).toList();
     }
 
     @DeleteMapping("/{id}")

@@ -9,9 +9,11 @@ format: ADR-020. Cross-service consistency: ADR-005.
 
 ## Explain it in the audit
 
-1. **Who can call:** subscribe (`POST`) and cancel (`DELETE`) need any role; every other route still
-   needs `ADMIN` (the read routes open in TP-103 part B). 401 without a token. `SecurityConfig`
-   checks the minimum role; `BookingService` checks the ownership (403 "not yours").
+1. **Who can call** (contracts section 9): subscribe, cancel, My trips, places left and one booking
+   need any role; the subscriber list and `/internal/bookings/active` need `TRAVEL_MANAGER` (their own
+   travels) or `ADMIN`; everything else, the `ping` routes included, needs `ADMIN`. 401 without a
+   token. `SecurityConfig` checks the minimum role; `BookingService` checks the ownership (403 "not
+   yours"). A `TRAVELER` asking for someone else's booking gets 403 without a call to `travel`.
 2. **Subscribe myself** reads the travel from `travel`, through Eureka and with the caller's token
    (does it exist, who manages it, when does it start, what is its capacity?). It does not ask
    `user`: the token says who you are. **Add a traveler** (`ADMIN`, with `userId`) also asks `user`
@@ -54,8 +56,11 @@ All need `Authorization: Bearer <access token>`. Every error body is `applicatio
 | `POST /api/bookings` (subscribe myself) | any role | `{"travelId"}` | 201, `Location: /api/bookings/{id}`, booking | 400; 404 no such travel; 409 you manage this travel, fewer than 3 days left, already started, already subscribed, full; 503 `travel` not available |
 | `POST /api/bookings` (add a traveler) | `ADMIN` | `{"travelId","userId"}` | 201, as above | 400; 403 `userId` from someone who is not `ADMIN`; 404 no such user / travel; 409 already started, not a `TRAVELER`, already subscribed, full; 503 |
 | `DELETE /api/bookings/{id}` (cancel) | the subscriber, the travel's manager, `ADMIN` | | 204, also when already cancelled | 400 id not a UUID; 403 not yours; 404; 409 too late; 503 `travel` not available (nothing changed) |
-| `GET /api/bookings?travelId=` | `ADMIN` (part B opens it) | `travelId` required | 200 list, oldest first | 400 missing or invalid `travelId` |
-| `GET /api/bookings/{id}` | `ADMIN` (part B opens it) | | 200 booking | 400 id not a UUID, 404 |
+| `GET /api/bookings/me` (My trips) | any role | | 200 list of my bookings, whatever the status, latest `startDate` first, each with `canCancel` and `travel` | |
+| `GET /api/bookings/places?travelId=` | any role | `travelId` required | 200 `{"travelId","capacity","placesLeft"}` | 400; 404 unknown travel; 503 |
+| `GET /api/bookings?travelId=` (subscriber list) | the travel's manager, `ADMIN` | `travelId` required | 200 active bookings, oldest first; an `ADMIN` gets `[]` for an unknown travel | 400; 403 not your travel; 404 unknown travel (manager); 503 |
+| `GET /api/bookings/{id}` | the subscriber, the travel's manager, `ADMIN` | | 200 booking | 400 id not a UUID; 403; 404 |
+| `GET /internal/bookings/active?travelId=` | `travel`, with the token of the person deleting (`TRAVEL_MANAGER` or `ADMIN`) | `travelId` required | 200 `{"active": n}`, 0 for an unknown travel | 400; 401 without a token. Never routed by the gateway |
 
 A booking in a response (contracts section 4):
 `{"id","travelId","userId","createdAt","status","amountPaid","paidWith","paymentId","cancelledAt"}`.
@@ -75,8 +80,23 @@ Checks on `POST`, in this order:
 When the booking is made, booking also saves its copy of the travel (title, dates, price, capacity,
 manager, version) in `travel_copies`, in the same transaction (`TravelCopyWriter`): a newer or same
 version replaces it, an older one is ignored, a deleted travel's copy is never touched. The copy is
-for reads (My trips, part B); the rules above always read the travel from `travel`. Until L4,
+for reads (My trips); the rules above always read the travel from `travel`. Until L4,
 `travel` sends no price: the copy gets 0.
+
+How the read routes decide:
+
+- **My trips** is one SQL query (`MyTripsReader`): my bookings `LEFT JOIN travel_copies`, no call to
+  `travel`. Order: latest `startDate` first, then the bookings whose copy has no details (none yet,
+  or a deleted travel's empty copy) last. `travel` is `{"title","startDate","endDate","managerId"}`
+  from the copy, or `null` when the copy has no details. `canCancel` is true when the booking is
+  active, the travel is not deleted, and the 3-day rule holds on the copy's `startDate`.
+- **Places left:** capacity read from `travel`, places taken from `travel_seats` (no row = 0),
+  `placesLeft = max(0, capacity - taken)`: never below 0, even after the capacity was lowered.
+- **Subscriber list:** an `ADMIN` gets it without a call to `travel`. A manager: the travel is read
+  from `travel`, 404 if unknown, 403 if its `managerId` is not theirs.
+- **One booking:** the subscriber or an `ADMIN` without a call to `travel`. A manager: compared
+  with the travel's `managerId`, 403 if not theirs or if the travel is gone. Anyone else: 403.
+- **Active count:** `PENDING` and `CONFIRMED` bookings of the travel.
 
 Checks on `DELETE`, in this order:
 
@@ -182,7 +202,9 @@ the deleted travel" returns `[]`.
 - **A deleted user's cancelled bookings keep their `user_id`** until TP-103 step 3: `user.deleted`
   deletes only the active ones for now, and nothing sets `user_id` to `null` yet.
 - **The travel copy is only refreshed when someone subscribes**, until the `travel.saved` reader
-  (after #114). Nothing reads it yet (part B).
+  (after #114). My trips reads it, so its title, dates and `canCancel` can be stale: a travel moved
+  closer can still show Cancel, and `DELETE` (which reads the live date) answers 409. This goes away
+  with the `travel.saved` reader.
 - **Capacity lowered below the current bookings** (in `travel`): existing bookings stay; new ones
   get 409 until enough are removed.
 - **Booking acts with the caller's token** when it calls `travel` and `user`; it has no service

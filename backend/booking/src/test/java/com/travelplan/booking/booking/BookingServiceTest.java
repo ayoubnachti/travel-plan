@@ -26,8 +26,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * The rules before the database: who may subscribe or cancel, the 3-day rule
- * and the start date, in the contract's order. Today is 2026-12-14 (UTC).
+ * The rules of subscribe and cancel (the read routes: BookingReadServiceTest):
+ * who may subscribe or cancel, the 3-day rule and the start date, in the
+ * contract's order. Today is 2026-12-14 (UTC).
  */
 class BookingServiceTest {
 
@@ -48,6 +49,7 @@ class BookingServiceTest {
     private final BookingWriter writer = mock(BookingWriter.class);
     private final BookingRepository bookings = mock(BookingRepository.class);
     private final BookingService service = new BookingService(users, travels, writer, bookings,
+            mock(TravelSeatsRepository.class), mock(MyTripsReader.class),
             Clock.fixed(Instant.parse("2026-12-14T23:59:00Z"), ZoneOffset.UTC));
 
     // --- subscribe myself
@@ -354,14 +356,6 @@ class BookingServiceTest {
         assertThatThrownBy(() -> service.cancel(AS_TRAVELER, booking.getId()))
                 .isInstanceOf(DependencyUnavailableException.class);
         verifyNoInteractions(writer);
-    }
-
-    @Test
-    void getUnknownGives404() {
-        UUID id = UUID.randomUUID();
-        given(bookings.findById(id)).willReturn(Optional.empty());
-
-        assertThatThrownBy(() -> service.get(id)).isInstanceOf(BookingNotFoundException.class);
     }
 
     private TravelInfo travelIn(int daysLeft) {

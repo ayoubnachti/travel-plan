@@ -24,9 +24,20 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
                              com.travelplan.booking.booking.BookingStatus.CONFIRMED)""")
     boolean existsActive(@Param("travelId") UUID travelId, @Param("userId") UUID userId);
 
-    long countByTravelId(UUID travelId);
+    /** The subscriber list: the travel's active bookings, oldest first. */
+    @Query("""
+            select b from Booking b where b.travelId = :travelId
+            and b.status in (com.travelplan.booking.booking.BookingStatus.PENDING,
+                             com.travelplan.booking.booking.BookingStatus.CONFIRMED)
+            order by b.createdAt asc""")
+    List<Booking> findActiveByTravelId(@Param("travelId") UUID travelId);
 
-    List<Booking> findByTravelIdOrderByCreatedAtAsc(UUID travelId);
+    /** For {@code travel} before it deletes a travel. 0 for an unknown travel. */
+    @Query("""
+            select count(b) from Booking b where b.travelId = :travelId
+            and b.status in (com.travelplan.booking.booking.BookingStatus.PENDING,
+                             com.travelplan.booking.booking.BookingStatus.CONFIRMED)""")
+    long countActiveByTravelId(@Param("travelId") UUID travelId);
 
     /**
      * Cancels the booking only if it is still active. Call it with the travel's

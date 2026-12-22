@@ -57,7 +57,7 @@ class BookingConcurrencyTest {
         int booked = runAtOnce(UUID::randomUUID, travel);
 
         assertThat(booked).isEqualTo(CAPACITY);
-        assertThat(bookings.findByTravelIdOrderByCreatedAtAsc(travel)).hasSize(CAPACITY);
+        assertThat(bookings.findActiveByTravelId(travel)).hasSize(CAPACITY);
         assertThat(seats.findById(travel)).get().extracting(TravelSeats::getBooked).isEqualTo(CAPACITY);
     }
 

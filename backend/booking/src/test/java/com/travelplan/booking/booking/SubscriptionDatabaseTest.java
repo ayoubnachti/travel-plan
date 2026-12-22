@@ -55,6 +55,12 @@ class SubscriptionDatabaseTest {
     private UserDeletedListener userDeleted;
 
     @Autowired
+    private MyTripsReader trips;
+
+    @Autowired
+    private BookingRepository bookings;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Test
@@ -158,6 +164,64 @@ class SubscriptionDatabaseTest {
         assertThat(booked(travelId)).isEqualTo(1);
         assertThat(jdbc.queryForList("SELECT status FROM bookings WHERE user_id = ?", String.class, user))
                 .containsExactly("CANCELLED");
+    }
+
+    // --- part B: the read queries
+
+    /**
+     * Latest start date first, then the bookings without a copy with details (none,
+     * or a deleted copy without details) last. Cancelled bookings are listed too.
+     */
+    @Test
+    void myTripsAreOrderedByStartDateWithTheBookingsWithoutACopyLast() {
+        UUID user = UUID.randomUUID();
+        UUID soon = UUID.randomUUID();
+        UUID later = UUID.randomUUID();
+        UUID noCopy = UUID.randomUUID();
+        UUID deletedEmpty = UUID.randomUUID();
+        Booking cancelledSoon = writer.add(travelOn(soon, START), user);
+        writer.cancel(cancelledSoon.getId(), soon);
+        Booking onLater = writer.add(travelOn(later, START.plusMonths(2)), user);
+        jdbc.update("INSERT INTO travel_seats (travel_id, booked) VALUES (?, 1), (?, 1)", noCopy, deletedEmpty);
+        jdbc.update("INSERT INTO bookings (id, travel_id, user_id, created_at) VALUES (?, ?, ?, now())",
+                UUID.randomUUID(), noCopy, user);
+        jdbc.update("INSERT INTO bookings (id, travel_id, user_id, created_at) VALUES (?, ?, ?, now())",
+                UUID.randomUUID(), deletedEmpty, user);
+        jdbc.update("INSERT INTO travel_copies (travel_id, deleted_at) VALUES (?, now())", deletedEmpty);
+        writer.add(travelOn(UUID.randomUUID(), START), UUID.randomUUID()); // someone else's
+
+        List<MyTrip> mine = trips.forUser(user);
+
+        assertThat(mine).extracting(MyTrip::travelId).containsExactly(later, soon, mine.get(2).travelId(),
+                mine.get(3).travelId());
+        assertThat(mine.subList(2, 4)).extracting(MyTrip::travelId).containsExactlyInAnyOrder(noCopy, deletedEmpty);
+        assertThat(mine.get(0).id()).isEqualTo(onLater.getId());
+        assertThat(mine.get(0).travel()).isEqualTo(
+                new MyTrip.Travel("Desert week", START.plusMonths(2), START.plusMonths(2).plusDays(6), MANAGER));
+        assertThat(mine.get(1).status()).isEqualTo(BookingStatus.CANCELLED);
+        assertThat(mine.get(1).cancelledAt()).isNotNull();
+        assertThat(mine.subList(2, 4)).allSatisfy(trip -> assertThat(trip.travel()).isNull());
+        assertThat(mine.stream().filter(trip -> trip.travelId().equals(deletedEmpty)).findFirst().orElseThrow()
+                .travelDeleted()).isTrue();
+    }
+
+    @Test
+    void subscriberListAndActiveCountCountActiveBookingsOnly() {
+        UUID travelId = UUID.randomUUID();
+        Booking cancelled = writer.add(travel(travelId, 5), UUID.randomUUID());
+        writer.cancel(cancelled.getId(), travelId);
+        Booking first = writer.add(travel(travelId, 5), UUID.randomUUID());
+        Booking second = writer.add(travel(travelId, 5), UUID.randomUUID());
+
+        assertThat(bookings.findActiveByTravelId(travelId)).extracting(Booking::getId).containsExactly(first.getId(),
+                second.getId());
+        assertThat(bookings.countActiveByTravelId(travelId)).isEqualTo(2);
+        assertThat(bookings.countActiveByTravelId(UUID.randomUUID())).isZero();
+    }
+
+    private static TravelInfo travelOn(UUID travelId, LocalDate start) {
+        return new TravelInfo(travelId, "Desert week", start, start.plusDays(6), 5, MANAGER, 1,
+                new BigDecimal("499.00"));
     }
 
     private static TravelInfo travel(UUID travelId, int capacity) {
