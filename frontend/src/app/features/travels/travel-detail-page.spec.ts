@@ -90,6 +90,18 @@ describe('TravelDetailPage', () => {
     expect(host().textContent).toContain('Travel not found.');
   });
 
+  it('shows Unknown manager when the names lookup succeeds without the manager', () => {
+    travelResponse$.next(travel);
+    fixture.detectChanges();
+
+    namesResponse$.next([]);
+    fixture.detectChanges();
+
+    expect(host().textContent).toContain('Morocco Tour');
+    expect(host().textContent).toContain('Unknown manager');
+    expect(host().textContent).not.toContain('Loading manager...');
+  });
+
   it('keeps travel details visible if the names lookup fails', () => {
     travelResponse$.next(travel);
     fixture.detectChanges();

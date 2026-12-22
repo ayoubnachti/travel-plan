@@ -35,6 +35,8 @@
           <dd class="col-7 col-md-9">
             @if (managerName()) {
               <a [routerLink]="['/managers', selectedTravel.managerId]">{{ managerName() }}</a>
+            } @else if (managerNameResolved()) {
+              <span>Unknown manager</span>
             } @else if (managerNameError()) {
               <span>{{ managerNameError() }}</span>
             } @else {

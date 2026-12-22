@@ -27,6 +27,7 @@ export class TravelDetailPage {
   readonly travel = signal<Travel | null>(null);
   readonly managerName = signal<string | null>(null);
   readonly managerNameError = signal('');
+  readonly managerNameResolved = signal(false);
   readonly loading = signal(true);
   readonly errorMessage = signal('');
 
@@ -41,6 +42,7 @@ export class TravelDetailPage {
           this.travel.set(null);
           this.managerName.set(null);
           this.managerNameError.set('');
+          this.managerNameResolved.set(false);
         }),
         switchMap((id) =>
           this.travelsService.get(id).pipe(
@@ -70,6 +72,7 @@ export class TravelDetailPage {
     this.usersService.findNames([travel.managerId]).subscribe({
       next: (users) => {
         if (this.travel()?.id === travel.id) {
+          this.managerNameResolved.set(true);
           this.managerName.set(
             users.find((user) => user.id === travel.managerId)?.fullName ?? null,
           );
