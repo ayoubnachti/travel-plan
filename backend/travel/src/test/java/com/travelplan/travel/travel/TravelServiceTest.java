@@ -198,6 +198,36 @@ class TravelServiceTest {
     }
 
     @Test
+    void managerCannotUpdateAnotherManagersTravel() {
+        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+
+        var request = new TravelDtos.UpdateTravelRequest("Updated Tour", "Description", LocalDate.of(2027, 6, 1),
+                LocalDate.of(2027, 6, 10), 30, new BigDecimal("650.25"), travel.getVersion(), null,
+                List.of(new TravelDtos.DestinationRequest("Casablanca")), null, null, null);
+
+        assertThatThrownBy(() -> travelService.update(travelId, request, UUID.randomUUID(), "TRAVEL_MANAGER"))
+                .isInstanceOf(TravelAccessDeniedException.class);
+
+        verify(travelRepository, never()).saveAndFlush(any(Travel.class));
+        verifyNoInteractions(outboxEventService);
+    }
+
+    @Test
+    void managerCannotReassignOwnTravelToAnotherManager() {
+        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+
+        var request = new TravelDtos.UpdateTravelRequest("Updated Tour", "Description", LocalDate.of(2027, 6, 1),
+                LocalDate.of(2027, 6, 10), 30, new BigDecimal("650.25"), travel.getVersion(), UUID.randomUUID(),
+                List.of(new TravelDtos.DestinationRequest("Casablanca")), null, null, null);
+
+        assertThatThrownBy(() -> travelService.update(travelId, request, managerId, "TRAVEL_MANAGER"))
+                .isInstanceOf(TravelAccessDeniedException.class);
+
+        verify(travelRepository, never()).saveAndFlush(any(Travel.class));
+        verifyNoInteractions(outboxEventService);
+    }
+
+    @Test
     void createRejectsInvalidDateRange() {
         var request = new TravelDtos.CreateTravelRequest("Invalid Tour", "Description", LocalDate.of(2027, 5, 10),
                 LocalDate.of(2027, 5, 1), 20, new BigDecimal("100.00"), managerId,
