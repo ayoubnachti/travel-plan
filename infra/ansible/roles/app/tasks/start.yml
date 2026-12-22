@@ -14,7 +14,9 @@
   community.docker.docker_compose_v2:
     project_src: "{{ app_dir }}"
     project_name: "{{ app_project }}"   # without it the module would use the folder name "app"
-    services: [postgres, neo4j, rabbitmq]
+    # Elasticsearch needs no provisioning, but it starts here with the other stores (as in
+    # scripts/dev-up.sh): its first boot is slow, and catalog does not wait for it.
+    services: [postgres, neo4j, rabbitmq, elasticsearch]
     state: present
     pull: missing
     build: never

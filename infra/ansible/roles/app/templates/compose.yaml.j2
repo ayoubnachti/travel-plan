@@ -5,8 +5,8 @@
 # Same services and hardening as the repo's compose.yaml (ADR-017, ADR-021). Differences:
 # - images are built on the server from commit {{ app_image_tag }} (no registry);
 # - data and edge are networks made by the vault and caddy roles (external here);
-# - PostgreSQL and Neo4j admin passwords come from root-made files in /run/secrets, not environment
-#   variables (the RabbitMQ admin is created by the app role's provisioning);
+# - PostgreSQL, Neo4j and Elasticsearch admin passwords come from root-made files in /run/secrets, not
+#   environment variables (the RabbitMQ admin is created by the app role's provisioning);
 # - each service logs in to Vault with its own AppRole (vault/<service>.env, root-only on the host).
 # - the admin dashboard (web) is a static Caddy container, on the edge network only.
 # No published ports: the shared Caddy reaches the gateways and web over the edge network.
@@ -34,7 +34,8 @@ x-spring-service: &spring-service
     interval: 10s
     timeout: 3s
     retries: 3
-    start_period: 60s
+    # Cold start of the full stack plus Elasticsearch: 51–70 s per service on a 4-CPU / 5.8 GiB Docker Desktop (TP-101).
+    start_period: 120s
 
 # Every Spring service registers its "app" address in Eureka (see app_app_subnet).
 x-spring-env: &spring-env
@@ -107,6 +108,11 @@ services:
     networks: [edge, app, obs]
 {% for s in app_services %}
 
+{% if s == 'catalog' %}
+  # Search (Elasticsearch) and recommendations (Neo4j), phase 2 (TP-101). No PostgreSQL. Not
+  # depending on either store's health: catalog starts and stays healthy without them (their health
+  # indicators are off, backend/catalog application.yml); a call that needs a missing store gets 503.
+{% endif %}
   {{ s }}:
     <<: *spring-service
     image: {{ app_image_prefix }}{{ s }}:{{ app_image_tag }}
@@ -121,6 +127,9 @@ services:
       SPRING_CLOUD_VAULT_AUTHENTICATION: APPROLE
       SPRING_CLOUD_VAULT_SSL_TRUSTSTORE: file:{{ app_vault_ca_container }}
       SPRING_CLOUD_VAULT_SSL_TRUSTSTORETYPE: PEM
+{% for k, v in (app_service_env[s] | default({})).items() %}
+      {{ k }}: {{ v }}
+{% endfor %}
     # This service's AppRole role_id + secret_id only.
     env_file:
       - vault/{{ s }}.env
@@ -233,6 +242,50 @@ services:
       timeout: 3s
       retries: 12
       start_period: 30s
+    networks: [data]
+
+  # Elasticsearch: search index of catalog (TP-101). One node, same settings as compose.yaml: security
+  # on (built-in "elastic" user) but no TLS (single node, transport on loopback, HTTP only inside the
+  # internal data network; ADR-006 amendment). Not read-only: the entrypoint writes the keystore and
+  # config under /usr/share/elasticsearch (documented exception, docs/ops/data-stores.md).
+  elasticsearch:
+    image: {{ app_elasticsearch_image }}
+    restart: unless-stopped
+    environment:
+      # Read only when the volume is empty (first start), like the other stores' password files.
+      ELASTIC_PASSWORD_FILE: /run/secrets/elastic_password
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.transport.ssl.enabled: "false"
+      transport.host: 127.0.0.1
+      http.host: 0.0.0.0
+      # No mmap: no dependency on the host's vm.max_map_count.
+      node.store.allow_mmap: "false"
+      xpack.ml.enabled: "false"   # unused
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    secrets:
+      - elastic_password
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS -o /dev/null -u "elastic:$$(cat /run/secrets/elastic_password)"
+          "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s"
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 60s
     networks: [data]
 
   # RabbitMQ: users and vhost made by the app role from Vault. Config from the checkout.
@@ -352,9 +405,11 @@ secrets:
     file: ./secrets/neo4j_auth
   grafana_admin_password:
     file: ./secrets/grafana_admin_password
+  elastic_password:
+    file: ./secrets/elastic_password
 
 # ADR-017: edge = Caddy + gateways; app = service-to-service; data = internal (services, databases,
-# RabbitMQ, Vault); obs = observability (TP-32).
+# Elasticsearch, RabbitMQ, Vault); obs = observability (TP-32).
 networks:
   edge:
     name: {{ app_edge_network }}
@@ -372,6 +427,7 @@ volumes:
   postgres-data: {}
   neo4j-data: {}
   neo4j-logs: {}
+  elasticsearch-data: {}
   rabbitmq-data: {}
   tempo-data: {}
   grafana-data: {}

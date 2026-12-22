@@ -8,7 +8,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 ## Explain it in the audit
 
 1. Ansible checks out one commit on the server and builds the images there, tagged with that commit. There is no registry.
-2. Compose runs 2 gateways, 2 replicas of each service, Eureka, PostgreSQL, Neo4j, RabbitMQ, the admin dashboard (`web`), and Tempo and Grafana for traces (TP-32, [observability.md](../observability.md)), all hardened (ADR-017). Nothing publishes a port: only Caddy is reachable from the internet. Caddy sends `/api/*` to the gateways and everything else to `web`.
+2. Compose runs 2 gateways, 2 replicas of each service, Eureka, PostgreSQL, Neo4j, Elasticsearch (phase 2, TP-101), RabbitMQ, the admin dashboard (`web`), and Tempo and Grafana for traces (TP-32, [observability.md](../observability.md)), all hardened (ADR-017). Nothing publishes a port: only Caddy is reachable from the internet. Caddy sends `/api/*` to the gateways and everything else to `web`.
 3. Passwords live in Vault. Each service gets only its own Vault login (AppRole) and reads only its own secrets.
 4. The databases are provisioned from Vault: one database and one user per service, and a user can't open another service's database.
 5. A second run changes nothing (`changed=0`). The last task calls the public URL, so a run only passes if the app really answers.
@@ -20,14 +20,14 @@ ADR-011 (Ansible), ADR-003 (replicas).
 |---|---|
 | Playbooks | `deploy.yml` (app role only, used by Jenkins) and `site.yml` (whole server, tag `app`) |
 | Code on the server | `/opt/travel-plan/src`: git checkout of `app_version` (default `main`) |
-| Images | `travel-plan/<service>:<commit, 12 chars>` (6 Spring services + `web`), built with `docker compose build`, only when missing |
+| Images | `travel-plan/<service>:<commit, 12 chars>` (7 Spring services with `catalog` + `web`), built with `docker compose build`, only when missing |
 | Compose file | `/opt/travel-plan/app/compose.yaml`, from `roles/app/templates/compose.yaml.j2`. Project `travel-plan` |
-| Containers | `travel-plan-discovery-1`, `travel-plan-discovery-2` (two Eureka peers, TP-28), `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment}-1/2`, `travel-plan-{postgres,neo4j,rabbitmq}-1`, `travel-plan-web-1`, `travel-plan-{tempo,grafana}-1` (TP-32, on `obs` only, no published port) |
-| Memory limits | Spring services 384M each (`app_spring_memory`), data stores: [data-stores.md](data-stores.md#memory-measured-in-dev-2026-12-06-idle). Tempo 512M (`app_tempo_memory`). Grafana 768M (`app_grafana_memory`): raised from 512M on 2026-12-19, because it used 477 MiB of 512 MiB (93%) at idle, 22 min after start (no restart, not OOM-killed). Measurements: [server-baseline.md](server-baseline.md) |
+| Containers | `travel-plan-discovery-1`, `travel-plan-discovery-2` (two Eureka peers, TP-28), `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment,catalog}-1/2`, `travel-plan-{postgres,neo4j,elasticsearch,rabbitmq}-1`, `travel-plan-web-1`, `travel-plan-{tempo,grafana}-1` (TP-32, on `obs` only, no published port) |
+| Memory limits | Spring services 384M each (`app_spring_memory`), data stores: [data-stores.md](data-stores.md#memory-measured-in-dev-2026-12-06-idle). Tempo 512M (`app_tempo_memory`). Grafana 768M (`app_grafana_memory`): raised from 512M on 2026-12-19, because it used 477 MiB of 512 MiB (93%) at idle, 22 min after start (no restart, not OOM-killed). Elasticsearch 1G (heap 512m, same as dev), `catalog` 384M like the others: not measured on the server yet (TP-101 step 6). Measurements: [server-baseline.md](server-baseline.md) |
 | Networks | `travel-plan-edge` (Caddy + gateways + web, made by the caddy role), `travel-plan_app` (fixed subnet `10.250.25.0/24`), `travel-plan-data` (internal, made by the vault role), `travel-plan_obs` |
 | Vault logins | `/opt/travel-plan/app/vault/<service>.env` (root only, `0600`): role_id + secret_id of that service only |
-| Data store passwords | `/opt/travel-plan/app/secrets/{postgres_password,neo4j_auth,grafana_admin_password}` (`0400`, owned by the container user; Grafana uid 472), from Vault `secret/infra/*` |
-| Volumes | `travel-plan_postgres-data`, `travel-plan_neo4j-data`, `travel-plan_neo4j-logs`, `travel-plan_rabbitmq-data`, `travel-plan_tempo-data` (7 days of traces), `travel-plan_grafana-data` |
+| Data store passwords | `/opt/travel-plan/app/secrets/{postgres_password,neo4j_auth,grafana_admin_password,elastic_password}` (`0400`, owned by the container user; Grafana uid 472, Elasticsearch uid 1000), from Vault `secret/infra/*` |
+| Volumes | `travel-plan_postgres-data`, `travel-plan_neo4j-data`, `travel-plan_neo4j-logs`, `travel-plan_elasticsearch-data`, `travel-plan_rabbitmq-data`, `travel-plan_tempo-data` (7 days of traces), `travel-plan_grafana-data` |
 | Mounted config | `tempo/tempo.yaml` and `grafana/provisioning/` from the checkout (read-only): a change needs a restart, see Known limits |
 
 The gateway replica count is one variable, `gateway_replicas` in `inventories/prod/group_vars/oci.yml`.
@@ -37,10 +37,10 @@ The caddy role uses it for its upstreams and the app role for the replicas, so t
 
 1. **Code and images:** clone or update the checkout, then build only the images this commit doesn't have yet.
 2. **Host files:** write `compose.yaml`. Create a Vault login file for each service that has none (new secret_id). Create the password files if missing. Files that exist are never rewritten, so containers are not recreated for nothing.
-3. **Data stores:** `docker compose up --wait` for PostgreSQL, Neo4j and RabbitMQ.
+3. **Data stores:** `docker compose up --wait` for PostgreSQL, Neo4j, RabbitMQ and Elasticsearch. Elasticsearch needs no provisioning (its login is the built-in `elastic` user, password file read on the first start with an empty volume), but it starts here like in `scripts/dev-up.sh`: its first boot is slow. `catalog` doesn't wait for it.
 4. **Provisioning** (only with the root token, see below), the same as the dev scripts:
-   - PostgreSQL: `<service>_db` owned by `<service>_svc`, password from `secret/<service>/db`; CONNECT revoked from PUBLIC; proof that each user opens its own database and is refused on the next one.
-   - RabbitMQ: vhost `travel-plan`, `admin` (management UI), `user_svc` / `travel_svc` / `booking_svc` with no tags, `guest` deleted. Rights come from `app_rabbitmq_permissions`.
+   - PostgreSQL: `<service>_db` owned by `<service>_svc`, password from `secret/<service>/db`, for the services with a database (`app_db_services`: not `catalog`); CONNECT revoked from PUBLIC; proof that each user opens its own database and is refused on the next one.
+   - RabbitMQ: vhost `travel-plan`, `admin` (management UI), `user_svc` / `travel_svc` / `booking_svc` / `catalog_svc` with no tags, `guest` deleted. Rights come from `app_rabbitmq_permissions`.
    - Neo4j: `neo4j/constraints.cypher` (every statement is `IF NOT EXISTS`), then a check of the 5 uniqueness constraints.
 5. **Everything else:** `docker compose up --wait`. Only containers whose configuration changed are recreated.
 6. **Check:** `POST https://travel.ayoubnachti.dev/api/auth/refresh` without a cookie, from the machine running Ansible, through the internet, Caddy and the gateways; it must answer 401 ProblemDetail, which only `user` gives (every other API needs an ADMIN token since TP-15, docs/auth.md). The proof outputs below that use `/api/users/ping` without a token predate TP-15. Then `GET /` must return the Angular page (`<app-root>`), through Caddy and `web`.
@@ -70,7 +70,10 @@ Each service container gets these variables (Spring Cloud Vault properties). Ser
 | `SPRING_CLOUD_VAULT_SSL_TRUSTSTORE` | `file:/etc/travel-plan/vault-ca.crt` (Vault's self-signed certificate, mounted read-only) |
 | `SPRING_CLOUD_VAULT_SSL_TRUSTSTORETYPE` | `PEM` |
 
-The data store admin passwords are in `secret/infra/{postgres,neo4j,rabbitmq}`. No service policy can read `secret/infra/*`.
+`catalog` also gets `ELASTICSEARCH_URIS=http://elasticsearch:9200` and `NEO4J_URI=bolt://neo4j:7687` (`app_service_env`, same as `compose.yaml`).
+
+The data store admin passwords are in `secret/infra/{postgres,neo4j,rabbitmq,elasticsearch}`. No service policy can read `secret/infra/*`.
+`catalog` reads copies of the Elasticsearch and Neo4j logins under `secret/catalog/*`, written by the vault role ([vault-server.md](vault-server.md#copied-logins-tp-101)).
 
 ## First deploy (done 2026-12-10)
 
@@ -130,9 +133,40 @@ scripts/ansible.sh ansible-playbook deploy.yml --check --diff -e app_version=tra
 scripts/ansible.sh ansible-playbook deploy.yml --diff -e app_version=travel-plan-v1.0
 ```
 
+**Since TP-101 the roles deploy phase 2** (`catalog`, Elasticsearch, the PayPal check). Run against
+`-e app_version=travel-plan-v1.0`, they would try to build `catalog` from a checkout that has no
+`backend/catalog`. A real run by hand for phase 1 must therefore use the playbook of the tag too
+(`git worktree add ../tp-v1 travel-plan-v1.0`, run `scripts/ansible.sh` from there). A dry run
+(`--check`) of the current roles with the tag is fine: it builds nothing.
+
 **To turn it back on**, after the audits: set `AUTO_DEPLOY = 'true'` at the top of the `Jenkinsfile`
 in a PR, and remove this section. Before merging, do the root-token run that phase 2 needs (new
-service, new secrets): Jenkins can't do it (Known limits).
+service, new secrets): Jenkins can't do it (Known limits). See
+[First deploy of phase 2](#first-deploy-of-phase-2-tp-101-not-done-yet).
+
+## First deploy of phase 2 (TP-101, not done yet)
+
+New on the server: Elasticsearch, `catalog` × 2, its AppRole and secrets (`secret/catalog/rabbitmq`,
+and copies of the Elasticsearch and Neo4j logins), `secret/infra/elasticsearch`,
+`secrets/elastic_password`, the RabbitMQ user `catalog_svc`, and the Spring health check
+`start_period` of 120 s. All of it needs one root-token run of `site.yml --tags vault,app`.
+
+1. Dry run (no change on the server; allowed while the phase 1 audits are open):
+   ```bash
+   ssh ubuntu@oci-demo true
+   read -rsp 'Vault root token: ' VAULT_TOKEN && export VAULT_TOKEN && echo
+   scripts/ansible.sh ansible-playbook site.yml --tags vault,app --check --diff -e app_version=travel-plan-v1.0
+   unset VAULT_TOKEN
+   ```
+   It stops in the vault role at *"secret/payment/paypal is missing"* until step 2 is done: the
+   app role is then not checked. To see the app role's diff anyway, run the same command with
+   `--tags app`.
+2. After the audits, write the PayPal sandbox app by hand ([vault-server.md](vault-server.md#paypal-tp-101)).
+3. Real run, with the phase 2 commit (not the tag), then a second run that must give `changed=0`:
+   ```bash
+   scripts/ansible.sh ansible-playbook site.yml --tags vault,app --diff -e app_version=<phase 2 commit>
+   scripts/ansible.sh ansible-playbook site.yml --tags vault,app --diff -e app_version=<phase 2 commit> 2>&1 | tail -n 45
+   ```
 
 ## Deploy another commit by hand
 
@@ -143,7 +177,7 @@ scripts/ansible.sh ansible-playbook deploy.yml --diff -e app_version=<commit or 
 ```
 
 Without `VAULT_TOKEN`, provisioning is skipped and nothing reads a secret. That is enough when the
-secrets and data stores already exist. A new commit rebuilds the 6 images (a few minutes, the Maven
+secrets and data stores already exist. A new commit rebuilds the 8 images (7 Spring services + `web` since TP-101; a few minutes, the Maven
 cache is kept) and recreates the Spring containers.
 
 ## Jenkins

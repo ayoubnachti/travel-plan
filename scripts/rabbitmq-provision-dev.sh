@@ -3,7 +3,8 @@
 # - vhost "travel-plan"
 # - one user per service that uses messaging (<service>_svc), password from dev Vault
 #   (secret/<service>/rabbitmq). No tags: they cannot log in to the management UI.
-#   Rights per service: see service_rights below (TP-18 booking, TP-17 travel, TP-16 user).
+#   Rights per service: see service_rights below (TP-18 booking, TP-17 travel, TP-16 user,
+#   TP-101 catalog).
 # - "admin" (management UI) with the password from .env
 # - the default "guest" user deleted
 # - proof: each service user can log in, has no tags and no rights outside the vhost
@@ -13,7 +14,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-SERVICES=(user travel booking)
+SERVICES=(user travel booking catalog)
 VHOST=travel-plan
 
 die() { printf 'rabbitmq-provision-dev: ERROR: %s\n' "$*" >&2; exit 1; }
@@ -34,12 +35,18 @@ list() { rmq "$@" --no-table-headers | tr -d '\r'; }
 # booking (TP-18, TP-16): declares travel.events and user.events (same arguments as their owners) and its
 # own booking.* queues and dead-letter exchange; binds its queues to both exchanges (needs write on the
 # queue, read on the exchange).
+# catalog (TP-101): declares only its own catalog.* queues and dead-letter exchange, and binds them to
+# travel.events, user.events and booking.events (read on those exchanges). It has no configure right on
+# the *.events exchanges, so it cannot declare them: its readers (L6, L9) must not declare them as beans,
+# only their own queues and bindings (the exchange owners declare the exchanges).
 service_rights() {
   case "$1" in
     user)    printf '%s\n' '^user\.events$' '^user\.events$' '^$' ;;
     travel)  printf '%s\n' '^travel\.events$' '^travel\.events$' '^$' ;;
     booking) printf '%s\n' '^(travel\.events|user\.events|booking\..*)$' '^booking\..*$' \
                '^(travel\.events|user\.events|booking\..*)$' ;;
+    catalog) printf '%s\n' '^catalog\..*$' '^catalog\..*$' \
+               '^(travel\.events|user\.events|booking\.events|catalog\..*)$' ;;
     *) die "no RabbitMQ rights defined for service '$1'" ;;
   esac
 }

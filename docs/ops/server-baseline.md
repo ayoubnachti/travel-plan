@@ -88,6 +88,17 @@ change. Used / limit as Docker reports them.
 | `travel-plan-web-1` | 14.4 MiB | 64M | 22% |
 | **Total (19 containers)** | **5.4 GiB** | **7.8 GiB** | |
 
+Added by phase 2 (TP-101, in the app role, not deployed yet). **Dev numbers, not server numbers:**
+Docker Desktop, 4 CPU / 5.8 GiB, 2026-12-21, `docker stats --no-stream` with the dev stack idle.
+Server numbers come with the first real phase 2 deploy (L11).
+
+| Container (dev) | Used | Limit | % of limit |
+|---|---|---|---|
+| `travel-plan-catalog-1`, `-catalog-2` | 226.1, 229.8 MiB | 384M each | 59%, 60% |
+| `travel-plan-elasticsearch-1` | 402.6 MiB | 1G (heap 512m) | 39% |
+
+With them the Travel-Plan limits add up to about 9.5 GiB (22 containers).
+
 ### All groups
 
 | Group | Containers | Used |

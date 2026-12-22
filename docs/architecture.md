@@ -72,7 +72,9 @@ flowchart LR
     R --> BK
     U & T & BK & P --> PG[(PostgreSQL<br/>one database per service)]
     N[(Neo4j<br/>no data in phase 1)]
-    V[Vault] -. secrets at start .-> U & T & BK & P
+    CT[catalog ×2<br/>phase 2] --> ES[(Elasticsearch)]
+    CT --> N
+    V[Vault] -. secrets at start .-> U & T & BK & P & CT
     subgraph obs ["obs network, no published port"]
         TE[(Tempo<br/>traces, 7 days)]
         GF[Grafana<br/>SSH tunnel only]
@@ -87,6 +89,12 @@ gateway to `travel` (or `user`), through RabbitMQ (the outbox row carries the `t
 which is in the ADR-017 amendments. Neo4j runs with its schema but no service uses it yet
 ([schema.md](schema.md), ADR-008).
 
+Phase 2 (TP-101): `catalog` runs two replicas on `app`, `data` and `obs`, with logins for
+Elasticsearch, Neo4j and RabbitMQ from Vault. Elasticsearch is one node on `data` only, security
+on, no TLS ([ops/data-stores.md](ops/data-stores.md)). `catalog` is not routed by the gateway yet,
+and it has no search, recommendation or event-reader code yet (L6, L9). It does not depend on
+either store's health: with Elasticsearch stopped, both replicas stay healthy.
+
 ## Services
 
 | Service | Owns | Database | Calls | Events |
@@ -97,6 +105,7 @@ which is in the ADR-017 amendments. Neo4j runs with its schema but no service us
 | `travel` | Travels with destinations, activities, accommodations, transports, price, and manager ownership | `travel_db` | `user`: is the manager a `TRAVEL_MANAGER`? | publishes `travel.saved`, `travel.deleted` |
 | `booking` | Travelers on a travel, places taken | `booking_db` | `travel` (capacity, dates), `user` (is it a `TRAVELER`?) | consumes both |
 | `payment` | Payment methods | `payment_db` | | |
+| `catalog` | Search (Elasticsearch) and recommendations (Neo4j), phase 2 (TP-101); no feature code yet | none (Elasticsearch, Neo4j) | | will read `travel.events`, `user.events`, `booking.events` (L6, L9) |
 | `web` | The built admin dashboard, served by a small Caddy container | none | | |
 
 Gateway routes, from `backend/gateway/src/main/resources/application.yml`:
@@ -106,6 +115,8 @@ Gateway routes, from `backend/gateway/src/main/resources/application.yml`:
 | `/api/users/**`, `/api/auth/**` | `user` |
 | `/api/travels/**` | `travel` |
 | `/api/bookings/**` | `booking` |
+| `/api/feedback/**` (L8), `/api/reports/**` (L8), `/api/stats/**` (L8, L10) | `booking` (routes added in TP-101, endpoints in those tickets) |
+| `/api/search/**` (L6), `/api/recommendations/**` (L9) | `catalog` (routes added in TP-101, endpoints in those tickets) |
 | `/api/payment-methods/**`, `/api/payments/**` | `payment` (no endpoint exists under `/api/payments`) |
 
 API details: [auth.md](auth.md), [users-api.md](users-api.md), [travel-api.md](travel-api.md),

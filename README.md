@@ -21,7 +21,9 @@ flowchart LR
     S --> PG[(PostgreSQL<br/>one database per service)]
     S -- delete events --> R[(RabbitMQ)]
     V[Vault] -. secrets .-> S
-    N[(Neo4j<br/>no data in phase 1)]
+    V -. secrets .-> CT[catalog ×2<br/>phase 2]
+    CT --> ES[(Elasticsearch<br/>search)]
+    CT --> N[(Neo4j<br/>recommendations)]
 ```
 
 Services, calls between them, one request step by step, and the limits:
@@ -31,7 +33,7 @@ Services, calls between them, one request step by step, and the limits:
 
 | Path | Contents |
 |---|---|
-| `backend/<service>` | One Maven project per service: `gateway`, `discovery`, `user`, `travel`, `booking`, `payment` |
+| `backend/<service>` | One Maven project per service: `gateway`, `discovery`, `user`, `travel`, `booking`, `payment`, `catalog` (phase 2: search and recommendations) |
 | `backend/Dockerfile` | Shared image recipe for all Spring services (Temurin 25 JRE, non-root uid 10001, layered jar) |
 | `backend/eclipse-formatter.xml` | Java format checked by Spotless |
 | `frontend/` | Angular admin dashboard, and the `web` image that serves it (Caddy) |
@@ -65,7 +67,7 @@ Frontend setup and commands: [Frontend README](frontend/README.md).
 The script checks the prerequisites, creates `.env` from `.env.example` if it is missing,
 writes the Grafana admin password to `.secrets/` (git-ignored), starts and seeds the dev Vault, starts PostgreSQL, Neo4j and RabbitMQ and provisions them
 (one database and one user per service, Neo4j constraints, RabbitMQ vhost and users),
-then builds and starts the stack. It is safe to re-run.
+then builds and starts the stack, Elasticsearch included. It is safe to re-run.
 The first run on a clean machine takes longer (image pulls, Maven downloads; not measured).
 With images already built, one run took 2 min 13 s (measured 2026-12-06, before Tempo and
 Grafana were added; [docs/ops/data-stores.md](docs/ops/data-stores.md)).
@@ -79,6 +81,7 @@ Grafana were added; [docs/ops/data-stores.md](docs/ops/data-stores.md)).
 | PostgreSQL | `127.0.0.1:5432`, `<service>_db` / `<service>_svc` |
 | Neo4j Browser | http://127.0.0.1:7474, connect to `bolt://127.0.0.1:7687` |
 | RabbitMQ UI | http://127.0.0.1:15672, user `admin` |
+| Elasticsearch | no port: `docker compose -f compose.yaml -f compose.dev.yaml exec elasticsearch curl -u elastic http://127.0.0.1:9200`, password `ELASTIC_PASSWORD` in `.env` |
 | Grafana (traces) | http://127.0.0.1:3000, user `admin` |
 
 All ports listen on loopback only. Passwords: `.env` (admin users) and the dev Vault
@@ -145,7 +148,7 @@ delete when in use): [docs/payment-api.md](docs/payment-api.md).
 docker compose -f compose.yaml -f compose.dev.yaml down
 ```
 The dev Vault is in-memory, so stopping it wipes it. `dev-up.sh` seeds it again on every run.
-PostgreSQL, Neo4j and RabbitMQ keep their data in Docker volumes. To start from empty
+PostgreSQL, Neo4j, Elasticsearch and RabbitMQ keep their data in Docker volumes. To start from empty
 volumes, add `-v` to the command above.
 
 ### Tests
