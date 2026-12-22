@@ -130,7 +130,8 @@ public class TravelService {
         replaceAccommodations(travel, request.accommodations());
         replaceTransports(travel, request.transports());
 
-        // Child-only updates need a version increment; anticipate the forced increment for the response.
+        // Child-only updates need a version increment; anticipate the forced increment
+        // for the response.
         long responseVersion = travel.getVersion() + (scalarFieldsChanged ? 0 : 1);
         try {
             if (!scalarFieldsChanged) {
