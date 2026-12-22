@@ -37,6 +37,7 @@ class RabbitConfig {
     static final String QUEUE = "booking.travel-deleted";
     static final String TRAVEL_SAVED_KEY = "travel.saved";
     static final String TRAVEL_SAVED_QUEUE = "booking.travel-saved";
+    static final String TRAVEL_SAVED_DEAD_LETTER_QUEUE = "booking.travel-saved.dlq";
     static final String DEAD_LETTER_EXCHANGE = "booking.dlx";
     static final String DEAD_LETTER_QUEUE = "booking.travel-deleted.dlq";
 
@@ -63,12 +64,27 @@ class RabbitConfig {
 
     @Bean
     Queue travelSavedQueue() {
-        return QueueBuilder.durable(TRAVEL_SAVED_QUEUE).build();
+        return QueueBuilder.durable(TRAVEL_SAVED_QUEUE)
+                .deadLetterExchange(DEAD_LETTER_EXCHANGE)
+                .deadLetterRoutingKey(TRAVEL_SAVED_DEAD_LETTER_QUEUE)
+                .build();
     }
 
     @Bean
     Binding travelSavedBinding(Queue travelSavedQueue, TopicExchange travelEvents) {
         return BindingBuilder.bind(travelSavedQueue).to(travelEvents).with(TRAVEL_SAVED_KEY);
+    }
+
+    @Bean
+    Queue travelSavedDeadLetterQueue() {
+        return QueueBuilder.durable(TRAVEL_SAVED_DEAD_LETTER_QUEUE).build();
+    }
+
+    @Bean
+    Binding travelSavedDeadLetterBinding(
+            Queue travelSavedDeadLetterQueue, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(travelSavedDeadLetterQueue).to(deadLetterExchange)
+                .with(TRAVEL_SAVED_DEAD_LETTER_QUEUE);
     }
 
     @Bean

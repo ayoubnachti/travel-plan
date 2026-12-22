@@ -104,7 +104,8 @@ write `booking.*` ([data-stores.md](ops/data-stores.md)).
 
 | RabbitMQ object | Declared by | What it is |
 |---|---|---|
-| queue `booking.travel-saved` (durable) | `booking` | bound to `travel.events` with key `travel.saved`; reserved for the L5 consumer |
+| queue `booking.travel-saved` (durable) | `booking` | bound to `travel.events` with key `travel.saved`; dead-letters to `booking.dlx` using key `booking.travel-saved.dlq` |
+| queue `booking.travel-saved.dlq` (durable) | `booking` | bound to `booking.dlx` with key `booking.travel-saved.dlq`; holds messages rejected after retries |
 
 The queue has no listener yet. Messages are retained until the L5 consumer is implemented. Its
 snapshot schema and transactional outbox behavior are documented in
