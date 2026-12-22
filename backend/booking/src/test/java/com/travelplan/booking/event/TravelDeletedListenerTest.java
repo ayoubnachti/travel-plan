@@ -4,20 +4,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.travelplan.booking.booking.BookingRepository;
+import com.travelplan.booking.booking.TravelSeats;
 import com.travelplan.booking.booking.TravelSeatsRepository;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import tools.jackson.core.JacksonException;
@@ -32,6 +36,7 @@ class TravelDeletedListenerTest {
 
     private final ProcessedEventRepository processedEvents = mock(ProcessedEventRepository.class);
     private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
+    private final BookingRepository bookings = mock(BookingRepository.class);
     private final Tracer tracer = mock(Tracer.class);
     private final Propagator propagator = mock(Propagator.class);
     private final Span.Builder independentBuilder = mock(Span.Builder.class);
@@ -39,7 +44,7 @@ class TravelDeletedListenerTest {
     private final Tracer.SpanInScope independentScope = mock(Tracer.SpanInScope.class);
     private final TraceContextHandler traceContext = new TraceContextHandler(tracer, propagator);
     private final TravelDeletedListener listener = new TravelDeletedListener(JsonMapper.builder().build(),
-            processedEvents, seats, mock(BookingRepository.class), traceContext);
+            processedEvents, seats, bookings, traceContext);
 
     @org.junit.jupiter.api.BeforeEach
     void independentSpanMock() {
@@ -51,14 +56,34 @@ class TravelDeletedListenerTest {
         given(tracer.withSpan(independentSpan)).willReturn(independentScope);
     }
 
+    /**
+     * The database no longer cascades (Flyway V2): lock the seats row, delete the
+     * bookings, then the row, in that order.
+     */
     @Test
-    void newEventDeletesTheTravelsBookings() {
+    void newEventLocksTheRowThenDeletesTheBookingsThenTheRow() {
         given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(new TravelSeats(TRAVEL)));
 
         listener.onTravelDeleted(message("""
                 {"eventId":"%s","travelId":"%s","occurredAt":"2026-12-14T19:00:00Z"}""".formatted(EVENT, TRAVEL)));
 
-        verify(seats).deleteNow(TRAVEL);
+        InOrder order = inOrder(seats, bookings);
+        order.verify(seats).findByIdForUpdate(TRAVEL);
+        order.verify(bookings).deleteByTravelIdNow(TRAVEL);
+        order.verify(seats).deleteNow(TRAVEL);
+    }
+
+    @Test
+    void noSeatsRowDeletesNothing() {
+        given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.empty());
+
+        listener.onTravelDeleted(message("""
+                {"eventId":"%s","travelId":"%s"}""".formatted(EVENT, TRAVEL)));
+
+        verify(bookings, never()).deleteByTravelIdNow(any());
+        verify(seats, never()).deleteNow(any());
     }
 
     @Test
@@ -68,6 +93,8 @@ class TravelDeletedListenerTest {
         listener.onTravelDeleted(message("""
                 {"eventId":"%s","travelId":"%s"}""".formatted(EVENT, TRAVEL)));
 
+        verify(seats, never()).findByIdForUpdate(any());
+        verify(bookings, never()).deleteByTravelIdNow(any());
         verify(seats, never()).deleteNow(any());
     }
 
@@ -98,6 +125,7 @@ class TravelDeletedListenerTest {
         Tracer.SpanInScope continuedScope = mock(Tracer.SpanInScope.class);
         givenExtractStarts(continued, continuedScope);
         given(processedEvents.insertIfNew(EVENT)).willReturn(1);
+        given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(new TravelSeats(TRAVEL)));
         Message message = message("""
                 {"eventId":"%s","travelId":"%s"}""".formatted(EVENT, TRAVEL));
         message.getMessageProperties().setHeader("traceparent", TRACEPARENT);

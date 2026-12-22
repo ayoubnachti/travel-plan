@@ -1,6 +1,7 @@
 package com.travelplan.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.travelplan.booking.booking.Booking;
 import com.travelplan.booking.booking.BookingRepository;
@@ -9,12 +10,16 @@ import com.travelplan.booking.booking.TravelSeatsRepository;
 import com.travelplan.booking.event.TravelDeletedListener;
 import com.travelplan.booking.event.UserDeletedListener;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -49,22 +54,112 @@ class BookingApplicationTests {
     @Test
     void flywayCreatesTheBookingTables() {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
-                + " AND table_name IN ('travel_seats', 'bookings', 'processed_events')", Integer.class)).isEqualTo(3);
+                .isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
+                        + " AND table_name IN ('travel_seats', 'bookings', 'processed_events', 'travel_copies')",
+                Integer.class)).isEqualTo(4);
+    }
+
+    // Database rules of Flyway V2 (TP-103), checked on the real PostgreSQL.
+
+    @Test
+    void secondActiveBookingForTheSameUserAndTravelIsRefused() {
+        UUID travelId = seatsRow();
+        UUID user = UUID.randomUUID();
+        insertBooking(travelId, user, "CONFIRMED", null);
+
+        assertThatThrownBy(() -> insertBooking(travelId, user, "PENDING", null))
+                .isInstanceOf(DuplicateKeyException.class);
     }
 
     @Test
-    void deletingTheSeatsRowDeletesThatTravelsBookings() {
+    void newBookingIsAcceptedOnceTheFirstIsCancelled() {
+        UUID travelId = seatsRow();
+        UUID user = UUID.randomUUID();
+        insertBooking(travelId, user, "CANCELLED", Instant.now());
+
+        insertBooking(travelId, user, "CONFIRMED", null);
+
+        assertThat(countBookings(travelId)).isEqualTo(2);
+    }
+
+    @Test
+    void twoBookingsWithADeletedUserOnTheSameTravelAreAccepted() {
+        UUID travelId = seatsRow();
+
+        insertBooking(travelId, null, "CONFIRMED", null);
+        insertBooking(travelId, null, "CONFIRMED", null);
+
+        assertThat(countBookings(travelId)).isEqualTo(2);
+    }
+
+    @Test
+    void cancelledWithoutCancelledAtIsRefused() {
+        UUID travelId = seatsRow();
+
+        assertThatThrownBy(() -> insertBooking(travelId, UUID.randomUUID(), "CANCELLED", null))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("bookings_cancelled_at_check");
+    }
+
+    @Test
+    void samePaymentIdTwiceIsRefused() {
+        UUID travelId = seatsRow();
+        UUID payment = UUID.randomUUID();
+        String sql = "INSERT INTO bookings (id, travel_id, user_id, created_at, payment_id) VALUES (?, ?, ?, now(), ?)";
+        jdbc.update(sql, UUID.randomUUID(), travelId, UUID.randomUUID(), payment);
+
+        assertThatThrownBy(() -> jdbc.update(sql, UUID.randomUUID(), travelId, UUID.randomUUID(), payment))
+                .isInstanceOf(DuplicateKeyException.class).hasMessageContaining("bookings_payment_id_key");
+    }
+
+    @Test
+    void deletingASeatsRowThatHasBookingsIsRefused() {
         UUID travelId = UUID.randomUUID();
         seats.saveAndFlush(new TravelSeats(travelId));
         bookings.saveAndFlush(new Booking(travelId, UUID.randomUUID()));
 
-        seats.deleteById(travelId);
-        seats.flush();
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM travel_seats WHERE travel_id = ?", travelId))
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("bookings_travel_id_fkey");
+        assertThat(countBookings(travelId)).isEqualTo(1);
+    }
 
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE travel_id = ?", Integer.class, travelId))
-                .isZero();
+    @Test
+    void travelCopyWithMissingDetailsIsRefusedUnlessDeleted() {
+        UUID incomplete = UUID.randomUUID();
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO travel_copies (travel_id, version, title, start_date,"
+                + " end_date, price, manager_id) VALUES (?, 1, 'Desert week', DATE '2027-01-10', DATE '2027-01-16',"
+                + " 499.00, ?)", incomplete, UUID.randomUUID())) // no capacity
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("travel_copies_complete_check");
+
+        UUID complete = UUID.randomUUID();
+        jdbc.update("INSERT INTO travel_copies (travel_id, version, title, start_date, end_date, price, capacity,"
+                + " manager_id) VALUES (?, 1, 'Desert week', DATE '2027-01-10', DATE '2027-01-16', 499.00, 12, ?)",
+                complete, UUID.randomUUID());
+        UUID deleted = UUID.randomUUID();
+        jdbc.update("INSERT INTO travel_copies (travel_id, deleted_at) VALUES (?, now())", deleted);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM travel_copies WHERE travel_id IN (?, ?)", Integer.class,
+                complete, deleted)).isEqualTo(2);
+    }
+
+    private UUID seatsRow() {
+        UUID travelId = UUID.randomUUID();
+        jdbc.update("INSERT INTO travel_seats (travel_id, booked) VALUES (?, 0)", travelId);
+        return travelId;
+    }
+
+    private void insertBooking(UUID travelId, UUID userId, String status, Instant cancelledAt) {
+        jdbc.update(
+                "INSERT INTO bookings (id, travel_id, user_id, created_at, status, cancelled_at)"
+                        + " VALUES (?, ?, ?, now(), ?, ?)",
+                UUID.randomUUID(), travelId, userId, status, cancelledAt == null ? null : Timestamp.from(cancelledAt));
+    }
+
+    private int countBookings(UUID travelId) {
+        return jdbc.queryForObject("SELECT count(*) FROM bookings WHERE travel_id = ?", Integer.class, travelId);
     }
 
     @Autowired

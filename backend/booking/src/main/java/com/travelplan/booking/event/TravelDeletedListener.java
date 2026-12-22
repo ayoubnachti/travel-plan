@@ -15,6 +15,10 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Consumes {@code travel.deleted} (ADR-005): deletes that travel's bookings.
  * <p>
+ * In one transaction: lock the travel's {@code travel_seats} row, delete its
+ * bookings, delete the row. Since Flyway V2 the database no longer cascades, so
+ * the listener deletes the bookings itself.
+ * <p>
  * Idempotent: the event id is inserted in {@code processed_events} in the same
  * transaction as the delete. RabbitMQ can deliver a message twice; the second
  * time the insert does nothing and so does the handler. An error rolls both
@@ -63,9 +67,15 @@ public class TravelDeletedListener {
             log.info("travel.deleted {} already handled: ignored", event.eventId());
             return;
         }
-        long count = bookings.countByTravelId(event.travelId());
-        // Deleting the seats row deletes the travel's bookings (ON DELETE CASCADE,
-        // Flyway V1).
+        // Same lock as adding a traveler (ADR-007): no booking can be added while we
+        // delete. No row: the travel had no bookings, nothing to delete.
+        if (seats.findByIdForUpdate(event.travelId()).isEmpty()) {
+            log.info("travel.deleted {}: travel {} had no bookings", event.eventId(), event.travelId());
+            return;
+        }
+        // The foreign key no longer cascades (Flyway V2): bookings first, then the row.
+        // TP-103 step 3 replaces this: the bookings will be kept.
+        int count = bookings.deleteByTravelIdNow(event.travelId());
         seats.deleteNow(event.travelId());
         log.info("travel.deleted {}: travel {} gone, {} booking(s) deleted", event.eventId(), event.travelId(), count);
     }

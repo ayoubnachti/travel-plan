@@ -2,8 +2,11 @@ package com.travelplan.booking.booking;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -11,9 +14,14 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * One traveler on one travel (ADR-002). Table {@code bookings}, Flyway V1.
- * {@code travelId} and {@code userId} are ids owned by the travel and user
- * services. No setters: a booking never changes, it is only created or deleted.
+ * One traveler on one travel (ADR-002, docs/contracts.md section 4). Table
+ * {@code bookings}, Flyway V1 and V2. {@code travelId} and {@code userId} are
+ * ids owned by the travel and user services.
+ * <p>
+ * Since V2 a booking has a status and the payment's result, and it can change:
+ * it can be cancelled, and {@code userId} becomes null when the user is
+ * deleted. Until TP-103 step 2 the code still only creates and deletes
+ * bookings, always {@code CONFIRMED} with 0 paid.
  */
 @Entity
 @Table(name = "bookings")
@@ -27,16 +35,44 @@ public class Booking {
     @Column(name = "travel_id", nullable = false, updatable = false)
     private UUID travelId;
 
-    @Column(name = "user_id", nullable = false, updatable = false)
+    /** Null once the user is deleted: the booking stays. */
+    @Column(name = "user_id")
     private UUID userId;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private BookingStatus status;
+
+    /**
+     * 0 when free, added by an admin, or while {@code PENDING}. Kept after a
+     * cancel.
+     */
+    @Column(name = "amount_paid", nullable = false, precision = 8, scale = 2)
+    private BigDecimal amountPaid;
+
+    /** Null when nothing was paid. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "paid_with", length = 16)
+    private PaidWith paidWith;
+
+    /** Null without a payment. Unique: one payment pays for one booking. */
+    @Column(name = "payment_id")
+    private UUID paymentId;
+
+    /** Set exactly when {@code status} is {@code CANCELLED}. */
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
+
+    /** A confirmed booking with nothing paid, as in phase 1. */
     public Booking(UUID travelId, UUID userId) {
         this.id = UUID.randomUUID();
         this.travelId = travelId;
         this.userId = userId;
         this.createdAt = Instant.now();
+        this.status = BookingStatus.CONFIRMED;
+        this.amountPaid = BigDecimal.ZERO;
     }
 }

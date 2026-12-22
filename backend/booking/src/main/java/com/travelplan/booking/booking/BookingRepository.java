@@ -21,6 +21,17 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     int deleteNow(@Param("id") UUID id);
 
     /**
+     * Deletes all the travel's bookings. The {@code travel.deleted} consumer calls
+     * it with the seats row locked, before deleting that row (the foreign key no
+     * longer cascades, Flyway V2).
+     *
+     * @return the number of bookings deleted
+     */
+    @Modifying
+    @Query("delete from Booking b where b.travelId = :travelId")
+    int deleteByTravelIdNow(@Param("travelId") UUID travelId);
+
+    /**
      * The travels this user is booked on, sorted: the {@code user.deleted} consumer
      * locks their seats rows in this order, so two consumers never wait on each
      * other (TP-16).

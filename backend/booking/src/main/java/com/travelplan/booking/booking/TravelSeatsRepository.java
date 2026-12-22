@@ -28,7 +28,10 @@ public interface TravelSeatsRepository extends JpaRepository<TravelSeats, UUID> 
     @Query("select s from TravelSeats s where s.travelId = :travelId")
     Optional<TravelSeats> findByIdForUpdate(@Param("travelId") UUID travelId);
 
-    /** Deletes the row, and with it the travel's bookings (ON DELETE CASCADE). */
+    /**
+     * Deletes the row. Fails while the travel still has bookings: the foreign key
+     * has no cascade (Flyway V2), so delete them first.
+     */
     @Modifying
     @Query("delete from TravelSeats s where s.travelId = :travelId")
     int deleteNow(@Param("travelId") UUID travelId);
