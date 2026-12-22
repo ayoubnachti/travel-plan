@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.2.0</version>
+		<version>4.2.1</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.travelplan</groupId>
@@ -28,7 +28,7 @@
 	</scm>
 	<properties>
 		<java.version>25</java.version>
-		<spring-cloud.version>2026.0.0</spring-cloud.version>
+		<spring-cloud.version>2026.0.1</spring-cloud.version>
 		<!-- Empty default so @{argLine} resolves when no other plugin (JaCoCo in TP-7) sets it -->
 		<argLine></argLine>
 	</properties>
@@ -114,7 +114,7 @@
 			<plugin>
 			    <groupId>org.jacoco</groupId>
 			    <artifactId>jacoco-maven-plugin</artifactId>
-			    <version>0.8.14</version>
+			    <version>0.8.16</version>
 			    <executions>
 			        <execution>
 			            <goals>
