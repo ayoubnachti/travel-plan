@@ -118,9 +118,8 @@ class TravelServiceTest {
 
     @Test
     void managerWithoutFilterSeesAllTravels() {
-        Travel anotherTravel = new Travel("Another tour", null,
-                LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 7),
-                10, new BigDecimal("100.00"), UUID.randomUUID());
+        Travel anotherTravel = new Travel("Another tour", null, LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 7), 10,
+                new BigDecimal("100.00"), UUID.randomUUID());
 
         when(travelRepository.findAll()).thenReturn(List.of(travel, anotherTravel));
 
