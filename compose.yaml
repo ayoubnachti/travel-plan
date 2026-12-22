@@ -210,7 +210,7 @@ services:
   # Not read-only: the image entrypoint writes environment settings into conf/neo4j.conf
   # on every start. Every other hardening rule applies (ADR-017, exceptions in docs/ops/).
   neo4j:
-    image: neo4j:2026.10.2-community
+    image: neo4j:2026.11.0-community
     restart: unless-stopped
     user: "7474:7474"
     environment:
@@ -242,7 +242,7 @@ services:
   # databases: only the services reach it. Users and vhost: scripts/rabbitmq-provision-dev.sh
   # (dev) / Ansible (server). Config overrides: rabbitmq/conf.d/30-travel-plan.conf.
   rabbitmq:
-    image: rabbitmq:4.4.1-management
+    image: rabbitmq:4.4.2-management
     # Data is stored under the node name rabbit@<hostname>: a fixed hostname keeps it
     # across container re-creation.
     hostname: rabbitmq
@@ -272,7 +272,7 @@ services:
     networks: [data]
 
   grafana:
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.0
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
@@ -310,7 +310,7 @@ services:
     networks: [obs]
 
   tempo:
-    image: grafana/tempo:3.1.1
+    image: grafana/tempo:3.1.2
     # Tempo 3 has no "compactor" config block: retention is set by flags (default 336h), on both
     # the backend scheduler and the backend worker so they agree on 7 days.
     command:
