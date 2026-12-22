@@ -13,6 +13,7 @@ import { AuthService } from './core/auth/auth.service';
 import { CurrentUser } from './core/auth/auth.models';
 import { guestGuard, homeGuard, roleGuard, roleMatchGuard } from './core/auth/guards/auth.guard';
 import { ComingSoonPage } from './features/coming-soon/coming-soon-page';
+import { MyTripsPage } from './features/my-trips/my-trips-page';
 import { TravelersPage } from './features/travelers/travelers-page';
 import { TravelsPage } from './features/travels/travels-page';
 
@@ -75,6 +76,10 @@ describe('app routes', () => {
     ['payment-methods', ['ADMIN']],
   ] as const)('should protect /%s with its minimum role', (path, roles) => {
     expect(child(path)?.data?.['roles']).toEqual(roles);
+  });
+
+  it('should serve /my-trips with the My trips page', () => {
+    expect(child('my-trips')?.component).toBe(MyTripsPage);
   });
 
   it.each(['travels', 'travelers'])(

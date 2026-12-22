@@ -58,7 +58,9 @@ export class TravelersPage {
     const travelerById = new Map(this.travelers().map((traveler) => [traveler.id, traveler]));
     return this.bookings().map((booking) => ({
       booking,
-      traveler: travelerById.get(booking.userId) ?? null,
+      // A null userId means the user was deleted (docs/contracts.md section 4).
+      deletedUser: booking.userId === null,
+      traveler: booking.userId === null ? null : (travelerById.get(booking.userId) ?? null),
     }));
   });
 

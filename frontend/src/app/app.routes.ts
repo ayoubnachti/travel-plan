@@ -4,6 +4,7 @@ import { guestGuard, homeGuard, roleGuard, roleMatchGuard } from './core/auth/gu
 import { Login } from './features/auth/login/login';
 import { Register } from './features/auth/register/register';
 import { ComingSoonPage } from './features/coming-soon/coming-soon-page';
+import { MyTripsPage } from './features/my-trips/my-trips-page';
 import { UsersPage } from './features/users/users-page';
 import { TravelersPage } from './features/travelers/travelers-page';
 import { TravelsPage } from './features/travels/travels-page';
@@ -78,7 +79,7 @@ export const routes: Routes = [
       roleRoute('payment-methods', PaymentMethodsPage, ['ADMIN']),
       comingSoonRoute('browse', 'Browse and search', ['TRAVELER']),
       comingSoonRoute('browse/:id', 'Travel details', ['TRAVELER']),
-      comingSoonRoute('my-trips', 'My trips', ['TRAVELER']),
+      roleRoute('my-trips', MyTripsPage, ['TRAVELER']),
       comingSoonRoute('profile', 'My profile', ['TRAVELER']),
       comingSoonRoute('managers/:id', 'Manager page', ['TRAVELER']),
       comingSoonRoute('dashboard', 'Dashboard', ['TRAVEL_MANAGER']),

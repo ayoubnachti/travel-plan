@@ -62,7 +62,8 @@ implemented in this phase also show "Coming soon".
 ## Available features
 
 - `/users` provides user search, role filtering, pagination, account CRUD, and travel-manager reassignment when deletion conflicts with assigned travels.
-- `/travelers` provides travel selection, traveler listing and capacity, adding TRAVELER accounts to a travel, and confirmed traveler removal.
+- `/my-trips` lists the signed-in user's upcoming, past and cancelled trips (`GET /api/bookings/me`) and cancels one after confirmation when the API's `canCancel` allows it. The 3-day rule is never computed in the browser.
+- `/travelers` provides travel selection, traveler listing and capacity (a deleted user shows as "Deleted user"), adding TRAVELER accounts to a travel, and confirmed traveler removal.
 - `/travels` provides travel list/details, CRUD, optimistic-locking updates, and management of destinations, activities, accommodations, and transports.
 - `/payment-methods` provides payment-method CRUD and HTTP 409 handling for in-use provider records.
 - Search on `/users` is performed in the browser against the currently loaded page because the users API exposes no search parameter.

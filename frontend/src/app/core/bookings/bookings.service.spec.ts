@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 
-import { Booking } from './booking.models';
+import { Booking, MyTrip } from './booking.models';
 import { BookingsService } from './bookings.service';
 
 describe('BookingsService', () => {
@@ -28,6 +28,11 @@ describe('BookingsService', () => {
         travelId: 'travel-1',
         userId: 'traveler-1',
         createdAt: '2026-12-17T00:00:00Z',
+        status: 'CONFIRMED',
+        amountPaid: 0,
+        paidWith: null,
+        paymentId: null,
+        cancelledAt: null,
       },
     ];
 
@@ -55,7 +60,43 @@ describe('BookingsService', () => {
       travelId: 'travel-1',
       userId: 'traveler-1',
       createdAt: '2026-12-17T00:00:00Z',
+      status: 'CONFIRMED',
+      amountPaid: 0,
+      paidWith: null,
+      paymentId: null,
+      cancelledAt: null,
     });
+  });
+
+  it('should load my trips', () => {
+    const trips: MyTrip[] = [
+      {
+        id: 'booking-1',
+        travelId: 'travel-1',
+        userId: 'traveler-1',
+        createdAt: '2026-12-17T00:00:00Z',
+        status: 'CONFIRMED',
+        amountPaid: 499,
+        paidWith: 'PAYPAL',
+        paymentId: 'payment-1',
+        cancelledAt: null,
+        canCancel: true,
+        travel: {
+          title: 'Desert week',
+          startDate: '2027-01-10',
+          endDate: '2027-01-16',
+          managerId: 'manager-1',
+        },
+      },
+    ];
+
+    service.myTrips().subscribe((response) => {
+      expect(response).toEqual(trips);
+    });
+
+    const request = httpTesting.expectOne('/api/bookings/me');
+    expect(request.request.method).toBe('GET');
+    request.flush(trips);
   });
 
   it('should remove a booking', () => {

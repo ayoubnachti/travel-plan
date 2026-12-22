@@ -1,0 +1,162 @@
+<section class="my-trips-page">
+  <div class="mb-4">
+    <h1 class="h3 fw-bold mb-1">My trips</h1>
+    <p class="text-secondary mb-0">Your upcoming, past and cancelled trips.</p>
+  </div>
+
+  @if (cancelError()) {
+    <div class="alert alert-danger" role="alert">{{ cancelError() }}</div>
+  }
+
+  @if (loadError()) {
+    <div class="alert alert-danger" role="alert">
+      {{ loadError() }}
+      <button class="btn btn-sm btn-outline-danger ms-2" type="button" (click)="load()">
+        Retry
+      </button>
+    </div>
+  } @else if (loading() && !loaded()) {
+    <output class="d-block text-center py-4">
+      <span class="spinner-border text-primary" aria-hidden="true"></span>
+      <span class="d-block text-secondary mt-2 mb-0">Loading your trips...</span>
+    </output>
+  } @else if (loaded() && !trips().length) {
+    <div class="alert alert-secondary mb-0">
+      You have no trips yet. <a routerLink="/browse">Browse travels</a> to find one.
+    </div>
+  } @else if (loaded()) {
+    <section class="mb-4" aria-labelledby="upcoming-heading">
+      <h2 id="upcoming-heading" class="h5 fw-bold mb-3">Upcoming</h2>
+      @for (trip of sections().upcoming; track trip.id) {
+        <ng-container
+          [ngTemplateOutlet]="tripCard"
+          [ngTemplateOutletContext]="{ $implicit: trip, section: 'upcoming' }"
+        />
+      } @empty {
+        <p class="text-secondary">You have no upcoming trips.</p>
+      }
+    </section>
+
+    <section class="mb-4" aria-labelledby="past-heading">
+      <h2 id="past-heading" class="h5 fw-bold mb-3">Past</h2>
+      @for (trip of sections().past; track trip.id) {
+        <ng-container
+          [ngTemplateOutlet]="tripCard"
+          [ngTemplateOutletContext]="{ $implicit: trip, section: 'past' }"
+        />
+      } @empty {
+        <p class="text-secondary">You have no past trips.</p>
+      }
+    </section>
+
+    <section aria-labelledby="cancelled-heading">
+      <h2 id="cancelled-heading" class="h5 fw-bold mb-3">Cancelled</h2>
+      @for (trip of sections().cancelled; track trip.id) {
+        <ng-container
+          [ngTemplateOutlet]="tripCard"
+          [ngTemplateOutletContext]="{ $implicit: trip, section: 'cancelled' }"
+        />
+      } @empty {
+        <p class="text-secondary">You have no cancelled trips.</p>
+      }
+    </section>
+  }
+</section>
+
+<ng-template #tripCard let-trip let-section="section">
+  <article class="card border-0 shadow-sm mb-3 trip" [attr.data-section]="section">
+    <div class="card-body">
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div class="trip-main">
+          <h3 class="h6 fw-bold mb-1 trip-title">
+            @if (!trip.travel) {
+              Travel details are not available.
+            } @else if (section === 'cancelled') {
+              {{ trip.travel.title }}
+            } @else {
+              <a [routerLink]="['/browse', trip.travelId]">{{ trip.travel.title }}</a>
+            }
+          </h3>
+          @if (trip.travel) {
+            <p class="text-secondary small mb-0 trip-dates">
+              {{ trip.travel.startDate | date: 'mediumDate' : 'UTC' }} –
+              {{ trip.travel.endDate | date: 'mediumDate' : 'UTC' }}
+            </p>
+          }
+          @if (trip.amountPaid > 0) {
+            <p class="small mb-0 trip-amount">Paid {{ trip.amountPaid | currency: 'EUR' }}</p>
+          }
+        </div>
+        <span
+          class="badge trip-status"
+          [class.text-bg-success]="trip.status === 'CONFIRMED'"
+          [class.text-bg-warning]="trip.status === 'PENDING'"
+          [class.text-bg-secondary]="trip.status === 'CANCELLED'"
+        >
+          @switch (trip.status) {
+            @case ('CONFIRMED') {
+              Confirmed
+            }
+            @case ('PENDING') {
+              Payment pending
+            }
+            @case ('CANCELLED') {
+              Cancelled
+              @if (trip.cancelledAt) {
+                on {{ trip.cancelledAt | date: 'mediumDate' : 'UTC' }}
+              }
+            }
+          }
+        </span>
+      </div>
+
+      @if (section === 'upcoming') {
+        @if (confirmingTrip()?.id === trip.id) {
+          <div class="alert alert-warning mt-3 mb-0" role="alert">
+            <strong>Confirm cancellation</strong>
+            <p class="mb-3 mt-1">Cancel your trip "{{ trip.travel?.title }}"?</p>
+            <div class="d-flex flex-wrap justify-content-end gap-2">
+              <button
+                class="btn btn-sm btn-outline-secondary"
+                type="button"
+                [disabled]="cancelling()"
+                (click)="keepTrip()"
+              >
+                Keep trip
+              </button>
+              <button
+                class="btn btn-sm btn-danger"
+                type="button"
+                [disabled]="cancelling()"
+                [attr.aria-label]="'Confirm cancelling ' + trip.travel?.title"
+                (click)="confirmCancel()"
+              >
+                @if (cancelling()) {
+                  Cancelling...
+                } @else {
+                  Cancel trip
+                }
+              </button>
+            </div>
+          </div>
+        } @else if (!trip.travel) {
+          <!-- No Cancel button: booking has no copy of the travel yet. -->
+        } @else if (trip.canCancel) {
+          <div class="mt-3 text-end">
+            <button
+              class="btn btn-sm btn-outline-danger"
+              type="button"
+              [disabled]="cancelling()"
+              [attr.aria-label]="'Cancel ' + trip.travel.title"
+              (click)="askCancel(trip)"
+            >
+              Cancel
+            </button>
+          </div>
+        } @else {
+          <p class="text-secondary small mt-3 mb-0 trip-closed">{{ closedReason(trip) }}</p>
+        }
+      }
+    </div>
+  </article>
+</ng-template>

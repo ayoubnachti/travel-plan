@@ -168,9 +168,13 @@
                   @for (item of bookedTravelers(); track item.booking.id) {
                     <tr>
                       <td class="fw-semibold">
-                        {{ item.traveler?.fullName ?? 'Unknown traveler' }}
+                        @if (item.deletedUser) {
+                          Deleted user
+                        } @else {
+                          {{ item.traveler?.fullName ?? 'Unknown traveler' }}
+                        }
                       </td>
-                      <td>{{ item.traveler?.username ?? item.booking.userId }}</td>
+                      <td>{{ item.traveler?.username ?? item.booking.userId ?? '—' }}</td>
                       <td>{{ item.traveler?.email ?? '—' }}</td>
                       <td class="text-end">
                         <button

@@ -10,6 +10,20 @@ import { User, UserPage } from '../../core/users/user.models';
 import { UsersService } from '../../core/users/users.service';
 import { TravelersPage } from './travelers-page';
 
+function booking(id: string, userId: string | null, travelId = 'travel-1'): Booking {
+  return {
+    id,
+    travelId,
+    userId,
+    createdAt: '2026-12-17T00:00:00Z',
+    status: 'CONFIRMED',
+    amountPaid: 0,
+    paidWith: null,
+    paymentId: null,
+    cancelledAt: null,
+  };
+}
+
 describe('TravelersPage', () => {
   let fixture: ComponentFixture<TravelersPage>;
   let travelsResponse$: Subject<Travel[]>;
@@ -201,14 +215,7 @@ describe('TravelersPage', () => {
   it('should load bookings for the selected travel', () => {
     const page = createPage();
     travelsResponse$.next([travel]);
-    bookingsResponse$.next([
-      {
-        id: 'booking-1',
-        travelId: 'travel-1',
-        userId: 'traveler-1',
-        createdAt: '2026-12-17T00:00:00Z',
-      },
-    ]);
+    bookingsResponse$.next([booking('booking-1', 'traveler-1')]);
 
     expect(page.bookings()).toHaveLength(1);
   });
@@ -226,12 +233,7 @@ describe('TravelersPage', () => {
     page.selectedTravelerId.set('traveler-1');
 
     page.addTraveler();
-    addResponse$.next({
-      id: 'booking-1',
-      travelId: 'travel-1',
-      userId: 'traveler-1',
-      createdAt: '2026-12-17T00:00:00Z',
-    });
+    addResponse$.next(booking('booking-1', 'traveler-1'));
 
     expect(page.adding()).toBe(false);
   });
@@ -256,9 +258,7 @@ describe('TravelersPage', () => {
 
   it('should show the server 409 when the travel filled up after the page loaded', () => {
     // The page sees 1 of 2 places taken, so it lets the admin try; the server says full.
-    const element = renderTravel([
-      { id: 'booking-2', travelId: 'travel-1', userId: 'traveler-2', createdAt: '' },
-    ]);
+    const element = renderTravel([booking('booking-2', 'traveler-2')]);
     fixture.componentInstance.selectedTravelerId.set('traveler-1');
     fixture.detectChanges();
 
@@ -283,8 +283,8 @@ describe('TravelersPage', () => {
 
   it('should block adding without a request when the loaded bookings fill the travel', () => {
     const element = renderTravel([
-      { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-2', createdAt: '' },
-      { id: 'booking-2', travelId: 'travel-1', userId: 'traveler-3', createdAt: '' },
+      booking('booking-1', 'traveler-2'),
+      booking('booking-2', 'traveler-3'),
     ]);
     const button = Array.from(element.querySelectorAll<HTMLButtonElement>('button')).find(
       (candidate) => candidate.textContent?.includes('Travel is full'),
@@ -304,16 +304,11 @@ describe('TravelersPage', () => {
   it('should remove a traveler after confirmation', () => {
     const page = createPage();
     travelsResponse$.next([travel]);
-    const booking: Booking = {
-      id: 'booking-1',
-      travelId: 'travel-1',
-      userId: 'traveler-1',
-      createdAt: '',
-    };
-    page.bookings.set([booking]);
+    const removed = booking('booking-1', 'traveler-1');
+    page.bookings.set([removed]);
 
-    page.openRemoveConfirmation(booking);
-    expect(page.deletingBooking()).toBe(booking);
+    page.openRemoveConfirmation(removed);
+    expect(page.deletingBooking()).toBe(removed);
 
     page.removeTraveler();
     removeResponse$.next();
@@ -330,10 +325,8 @@ describe('TravelersPage', () => {
     ]);
 
     page.selectTravel('travel-2');
-    page.bookings.set([{ id: 'stale', travelId: 'travel-1', userId: 'traveler-1', createdAt: '' }]);
-    bookingsResponse$.next([
-      { id: 'new', travelId: 'travel-2', userId: 'traveler-2', createdAt: '' },
-    ]);
+    page.bookings.set([booking('stale', 'traveler-1')]);
+    bookingsResponse$.next([booking('new', 'traveler-2', 'travel-2')]);
 
     expect(page.bookings()[0].travelId).toBe('travel-2');
   });
@@ -396,13 +389,7 @@ describe('TravelersPage', () => {
   it('should display removal failure', () => {
     const page = createPage();
     travelsResponse$.next([travel]);
-    const booking: Booking = {
-      id: 'booking-1',
-      travelId: 'travel-1',
-      userId: 'traveler-1',
-      createdAt: '',
-    };
-    page.deletingBooking.set(booking);
+    page.deletingBooking.set(booking('booking-1', 'traveler-1'));
 
     page.removeTraveler();
     removeResponse$.error(
@@ -506,9 +493,7 @@ describe('TravelersPage', () => {
       expect(outputs()).toEqual(['Loading bookings...']);
       expect(bookingRequests.map((request) => request.travelId)).toEqual(['travel-1', 'travel-1']);
 
-      bookingRequests[1].response$.next([
-        { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-1', createdAt: '' },
-      ]);
+      bookingRequests[1].response$.next([booking('booking-1', 'traveler-1')]);
       fixture.detectChanges();
 
       expect(element().querySelector('.alert-danger')).toBeNull();
@@ -516,16 +501,19 @@ describe('TravelersPage', () => {
     });
 
     it('should list booked travelers and mark a booking whose user no longer exists', () => {
-      renderTravel([
-        { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-1', createdAt: '' },
-        { id: 'booking-2', travelId: 'travel-1', userId: 'deleted-user', createdAt: '' },
-      ]);
+      renderTravel([booking('booking-1', 'traveler-1'), booking('booking-2', 'deleted-user')]);
 
       expect(rows()).toEqual([
         'Alice Smith alice alice@example.com Remove',
         'Unknown traveler deleted-user — Remove',
       ]);
       expect(element().textContent).toContain('2 / 2 occupied');
+    });
+
+    it('should show "Deleted user" and no id for a booking without a user', () => {
+      renderTravel([booking('booking-1', null)]);
+
+      expect(rows()).toEqual(['Deleted user — — Remove']);
     });
 
     it('should say so when nobody is booked on the travel', () => {
@@ -536,9 +524,7 @@ describe('TravelersPage', () => {
     });
 
     it('should clear the travel details when no travel is selected', () => {
-      renderTravel([
-        { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-1', createdAt: '' },
-      ]);
+      renderTravel([booking('booking-1', 'traveler-1')]);
 
       chooseTravel('');
 
@@ -566,9 +552,7 @@ describe('TravelersPage', () => {
     });
 
     it('should keep the traveler when the removal is cancelled', () => {
-      renderTravel([
-        { id: 'booking-1', travelId: 'travel-1', userId: 'traveler-1', createdAt: '' },
-      ]);
+      renderTravel([booking('booking-1', 'traveler-1')]);
 
       button('Remove')!.click();
       fixture.detectChanges();
