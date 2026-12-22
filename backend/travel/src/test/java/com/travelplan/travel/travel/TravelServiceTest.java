@@ -117,24 +117,30 @@ class TravelServiceTest {
     }
 
     @Test
-    void managerWithoutFilterSeesOnlyTheirTravels() {
-        when(travelRepository.findAllByManagerId(managerId)).thenReturn(List.of(travel));
+    void managerWithoutFilterSeesAllTravels() {
+        Travel anotherTravel = new Travel("Another tour", null,
+                LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 7),
+                10, new BigDecimal("100.00"), UUID.randomUUID());
+
+        when(travelRepository.findAll()).thenReturn(List.of(travel, anotherTravel));
 
         var responses = travelService.findAll(null, managerId, "TRAVEL_MANAGER");
 
-        assertThat(responses).hasSize(1);
-        assertThat(responses.get(0).managerId()).isEqualTo(managerId);
-        verify(travelRepository, never()).findAll();
+        assertThat(responses).hasSize(2);
+        verify(travelRepository).findAll();
+        verify(travelRepository, never()).findAllByManagerId(any());
     }
 
     @Test
-    void managerCannotFilterAnotherManagersTravels() {
+    void managerCanFilterTravelsByAnotherManager() {
         UUID anotherManagerId = UUID.randomUUID();
+        when(travelRepository.findAllByManagerId(anotherManagerId)).thenReturn(List.of(travel));
 
-        assertThatThrownBy(() -> travelService.findAll(anotherManagerId, managerId, "TRAVEL_MANAGER"))
-                .isInstanceOf(TravelAccessDeniedException.class);
+        var responses = travelService.findAll(anotherManagerId, managerId, "TRAVEL_MANAGER");
 
-        verifyNoInteractions(travelRepository);
+        assertThat(responses).hasSize(1);
+        verify(travelRepository).findAllByManagerId(anotherManagerId);
+        verify(travelRepository, never()).findAll();
     }
 
     @Test

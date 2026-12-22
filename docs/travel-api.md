@@ -13,7 +13,7 @@ Every endpoint requires `Authorization: Bearer <access token>`. Errors use
 
 | Method and path | Allowed roles | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /api/travels` | any | Optional `managerId` UUID | 200 list, including past travels | 400 invalid `managerId`; 403 a manager asks for another manager's list |
+| `GET /api/travels` | any | Optional `managerId` UUID | 200 list, including past travels | 400 invalid `managerId` |
 | `GET /api/travels/{id}` | any | UUID path parameter | 200 travel | 400 invalid id; 404 unknown travel |
 | `GET /api/travels/upcoming?page=&size=` | any | `page` defaults to 0; `size` defaults to 20 and is capped at 100 | 200 page, soonest start date first | 400 invalid page or size |
 | `POST /api/travels` | `TRAVEL_MANAGER`, `ADMIN` | Travel body | 201 travel | 400 invalid fields; 403 manager assignment mismatch; 404 manager not found; 409 assigned user is not a manager |
@@ -22,9 +22,9 @@ Every endpoint requires `Authorization: Bearer <access token>`. Errors use
 | `POST /api/travels/reassign` | `ADMIN` | `{"fromManagerId":"…","toManagerId":"…"}` | 200 `{"reassigned": n}` | 400 invalid or identical ids; 404 target manager not found; 409 target is not a manager |
 | `POST /api/travels/republish` | `ADMIN` | Empty body | 202 `{"published": n}` | ProblemDetail on failure |
 
-`TRAVEL_MANAGER` receives only their own travels from `GET /api/travels`, whether or not
-`managerId` is supplied. Asking for a different manager's list returns 403. `ADMIN` may list all
-travels or filter by manager. Other roles may browse all travels or filter the list.
+Any authenticated role may list all travels. The optional `managerId` parameter filters
+the results by manager, regardless of the caller's role. Travel managers may browse
+other managers' travels, but can only update or delete their own travels.
 
 The create and update body contains `title`, `description`, `startDate`, `endDate`, `capacity`,
 `price`, `managerId`, `destinations`, `activities`, `accommodations`, and `transports`. `price` is

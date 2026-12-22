@@ -77,17 +77,9 @@ public class TravelService {
 
     @Transactional(readOnly = true)
     public List<TravelDtos.TravelResponse> findAll(UUID managerId, UUID authenticatedUserId, String role) {
-        UUID effectiveManagerId = managerId;
-        if ("TRAVEL_MANAGER".equals(role)) {
-            if (managerId != null && !managerId.equals(authenticatedUserId)) {
-                throw new TravelAccessDeniedException("You don't have access to this travel.");
-            }
-            effectiveManagerId = authenticatedUserId;
-        }
-
-        List<Travel> travels = effectiveManagerId == null
+        List<Travel> travels = managerId == null
                 ? travelRepository.findAll()
-                : travelRepository.findAllByManagerId(effectiveManagerId);
+                : travelRepository.findAllByManagerId(managerId);
 
         return travels.stream().map(TravelDtos.TravelResponse::of).toList();
     }
