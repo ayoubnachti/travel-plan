@@ -2,6 +2,7 @@ package com.travelplan.booking.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -15,8 +16,9 @@ import org.springframework.security.web.SecurityFilterChain;
  * Access rules of the booking service (ADR-013). A resource server: it checks
  * the access token signed by the user service on every request, even when the
  * gateway already did, so a request that skips the gateway is still refused.
- * Every API still needs the ADMIN role. Subscribing and My trips open to the
- * other roles here with their own ticket (docs/contracts.md, section 9).
+ * Routes open to other roles as docs/contracts.md section 9 says, each with its
+ * ticket; everything else needs ADMIN. The minimum role is checked here, the
+ * ownership in the service.
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
@@ -29,7 +31,13 @@ public class SecurityConfig {
                 // header.
                 .csrf(csrf -> csrf.disable()).authorizeHttpRequests(auth -> auth
                         // Container health check. Actuator is not routed by Caddy or the gateway.
-                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll().anyRequest()
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // Before /api/bookings/{id}, which matches it too.
+                        .requestMatchers("/api/bookings/ping").hasRole("ADMIN")
+                        // Subscribe and cancel (TP-103): any role. Ownership is checked in
+                        // BookingService.
+                        .requestMatchers(HttpMethod.POST, "/api/bookings").hasRole("TRAVELER")
+                        .requestMatchers(HttpMethod.DELETE, "/api/bookings/{id}").hasRole("TRAVELER").anyRequest()
                         .hasRole("ADMIN"))
                 .oauth2ResourceServer(
                         oauth -> oauth.jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))

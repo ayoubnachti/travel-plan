@@ -266,7 +266,7 @@ erDiagram
 |---|---|
 | `travel_seats` | One row per travel that has bookings. Booking reads the travel's capacity from the travel service on each booking, not from a copy. Adding a traveler locks this row (`SELECT … FOR UPDATE`, ADR-007), so two requests can't take the last place at the same time. |
 | `bookings` | One row per traveler on a travel (ADR-002). `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. Since V2 a booking has a `status` and the payment's result (`amount_paid`, `paid_with`, `payment_id`), and can be kept after a cancel (`cancelled_at`) or after its user is deleted (`user_id` null). `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`, like `users.role`. |
-| `travel_copies` (V2) | A small copy of each travel, filled from `travel.saved` (L5): title, dates, price, capacity, manager and version. For reads only (My trips, statistics): the booking rules still read start date, capacity and manager from the travel service over HTTP. No foreign key from `bookings`: the copy can arrive after the booking. `deleted_at` remembers a deleted travel ("deleted wins", contracts section 7). Nothing writes to it yet (TP-103 step 2). |
+| `travel_copies` (V2) | A small copy of each travel: title, dates, price, capacity, manager and version. Saved when someone subscribes (`TravelCopyWriter`, in the booking's transaction), and from `travel.saved` once its reader exists (after #114). Same or higher version replaces the copy, lower is ignored, a deleted copy is never touched. For reads only (My trips, statistics): the booking rules still read start date, capacity and manager from the travel service over HTTP. No foreign key from `bookings`: the copy can arrive after the booking. `deleted_at` remembers a deleted travel ("deleted wins", contracts section 7). Nothing reads it yet (My trips, TP-103 part B). |
 | `processed_events` | Event ids already handled. RabbitMQ can deliver a message twice; the consumer writes the id in the same transaction as its work, so the second delivery does nothing (ADR-005). |
 
 Constraints on `bookings` (V2):
@@ -285,8 +285,8 @@ Constraints on `bookings` (V2):
 | Delete | Effect |
 |---|---|
 | a travel (`travel.deleted` event) | the consumer locks its `travel_seats` row, deletes that travel's bookings, then the row, in one transaction (the foreign key no longer cascades). Until TP-103 step 3, which keeps the bookings and marks the travel copy deleted. |
-| a traveler from a travel (API) | the booking row is still deleted, `booked` goes down by one. Until TP-103 step 2, which turns this into a cancel (`CANCELLED`, the row is kept). |
-| a user (`user.deleted` event) | the user's bookings are still deleted and their places freed. Until TP-103 step 3, which cancels the upcoming ones and keeps all of them with `user_id` null. |
+| a traveler from a travel (API, `DELETE /api/bookings/{id}`) | a cancel, not a delete (TP-103): the row stays as `CANCELLED` with `cancelled_at`, `booked` goes down by one, once. The traveler can subscribe again (a new row). |
+| a user (`user.deleted` event) | the user's active bookings are still deleted and their places freed; their cancelled bookings stay, with their `user_id`. Until TP-103 step 3, which cancels the upcoming ones and keeps all of them with `user_id` null. |
 
 ## Neo4j
 

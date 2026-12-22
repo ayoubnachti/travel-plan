@@ -3,6 +3,8 @@ package com.travelplan.booking.booking;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.travelplan.booking.client.TravelApi.TravelInfo;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -33,6 +35,7 @@ class BookingConcurrencyTest {
 
     private static final int CAPACITY = 5;
     private static final int REQUESTS = 20;
+    private static final LocalDate START = LocalDate.of(2027, 1, 10);
 
     @Container
     @ServiceConnection
@@ -84,7 +87,8 @@ class BookingConcurrencyTest {
                 results.add(pool.submit(() -> {
                     start.await();
                     try {
-                        writer.add(travel, traveler, CAPACITY);
+                        writer.add(new TravelInfo(travel, "Concurrency", START, START.plusDays(6), CAPACITY,
+                                UUID.randomUUID(), 0, null), traveler);
                         return true;
                     } catch (BookingConflictException _) {
                         return false;

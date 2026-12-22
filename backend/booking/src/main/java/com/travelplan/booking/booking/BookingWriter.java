@@ -1,11 +1,14 @@
 package com.travelplan.booking.booking;
 
+import com.travelplan.booking.client.TravelApi.TravelInfo;
+import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The database part of adding and removing a traveler, one transaction each.
+ * The database part of adding and cancelling a booking, one transaction each.
  * Separate from {@link BookingService} so the HTTP calls to travel and user
  * happen before the transaction: the row lock is held only for a few SQL
  * statements.
@@ -15,38 +18,50 @@ class BookingWriter {
 
     private final TravelSeatsRepository seats;
     private final BookingRepository bookings;
+    private final TravelCopyWriter copies;
 
-    BookingWriter(TravelSeatsRepository seats, BookingRepository bookings) {
+    BookingWriter(TravelSeatsRepository seats, BookingRepository bookings, TravelCopyWriter copies) {
         this.seats = seats;
         this.bookings = bookings;
+        this.copies = copies;
     }
 
+    /**
+     * Takes a place on the travel for this user: a {@code CONFIRMED} booking with 0
+     * paid (payment is L7). Saves the travel's copy in the same transaction.
+     */
     @Transactional
-    Booking add(UUID travelId, UUID userId, int capacity) {
+    Booking add(TravelInfo travel, UUID userId) {
+        UUID travelId = travel.id();
         seats.insertIfMissing(travelId);
         TravelSeats row = seats.findByIdForUpdate(travelId).orElseThrow();
         // Checked under the lock: every booking of this travel goes through the same
-        // row.
-        if (bookings.existsByTravelIdAndUserId(travelId, userId)) {
-            throw new BookingConflictException("This traveler is already booked on this travel.");
+        // row. Only active bookings count: a cancelled traveler can subscribe again.
+        if (bookings.existsActive(travelId, userId)) {
+            throw new BookingConflictException("This traveler is already subscribed to this travel.");
         }
-        if (!row.tryBook(capacity)) {
-            throw new BookingConflictException("This travel is full (capacity " + capacity + ").");
+        if (!row.tryBook(travel.capacity())) {
+            throw new BookingConflictException("This travel is full (capacity " + travel.capacity() + ").");
         }
-        return bookings.save(new Booking(travelId, userId));
+        Booking booking = bookings.save(new Booking(travelId, userId));
+        copies.save(new TravelCopy(travelId, travel.version(), travel.title(), travel.startDate(), travel.endDate(),
+                travel.priceOrZero(), travel.capacity(), travel.managerId()));
+        return booking;
     }
 
+    /**
+     * Cancels the booking if it is still active, and gives its place back only
+     * then: two cancels at once free one place, and neither fails. No seats row:
+     * the travel was deleted meanwhile, and its bookings with it. Nothing to do.
+     */
     @Transactional
-    void remove(UUID bookingId) {
-        Booking booking = bookings.findById(bookingId).orElseThrow(() -> new BookingNotFoundException(bookingId));
-        // No row: the travel was deleted meanwhile, and its bookings with it.
-        TravelSeats row = seats.findByIdForUpdate(booking.getTravelId())
-                .orElseThrow(() -> new BookingNotFoundException(bookingId));
-        // Two removes of the same booking at once: only the one that deletes the row
-        // gives the place back.
-        if (bookings.deleteNow(bookingId) == 0) {
-            throw new BookingNotFoundException(bookingId);
+    void cancel(UUID bookingId, UUID travelId) {
+        Optional<TravelSeats> row = seats.findByIdForUpdate(travelId);
+        if (row.isEmpty()) {
+            return;
         }
-        row.release();
+        if (bookings.cancelNow(bookingId, Instant.now()) == 1) {
+            row.get().release();
+        }
     }
 }

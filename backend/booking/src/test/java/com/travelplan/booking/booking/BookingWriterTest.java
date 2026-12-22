@@ -3,39 +3,68 @@ package com.travelplan.booking.booking;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import com.travelplan.booking.client.TravelApi.TravelInfo;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 /**
  * The rules applied under the row lock. The lock itself needs a real
- * PostgreSQL: see the concurrency test (step 4).
+ * PostgreSQL: see BookingConcurrencyTest and SubscriptionDatabaseTest.
  */
 class BookingWriterTest {
 
     private static final UUID TRAVEL = UUID.randomUUID();
     private static final UUID USER = UUID.randomUUID();
+    private static final UUID MANAGER = UUID.randomUUID();
+    private static final LocalDate START = LocalDate.of(2027, 1, 10);
 
     private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
     private final BookingRepository bookings = mock(BookingRepository.class);
-    private final BookingWriter writer = new BookingWriter(seats, bookings);
+    private final TravelCopyWriter copies = mock(TravelCopyWriter.class);
+    private final BookingWriter writer = new BookingWriter(seats, bookings, copies);
     private final TravelSeats row = new TravelSeats(TRAVEL);
 
     @Test
-    void addTakesOnePlaceUnderTheLock() {
+    void addTakesOnePlaceUnderTheLockConfirmedWithNothingPaidThenSavesTheCopy() {
         given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
         given(bookings.save(any(Booking.class))).willAnswer(call -> call.getArgument(0));
 
-        Booking booking = writer.add(TRAVEL, USER, 2);
+        Booking booking = writer.add(travel(2, null), USER);
 
         assertThat(booking.getUserId()).isEqualTo(USER);
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(booking.getAmountPaid()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(row.getBooked()).isEqualTo(1);
-        verify(seats).insertIfMissing(TRAVEL);
+        InOrder order = inOrder(seats, bookings, copies);
+        order.verify(seats).insertIfMissing(TRAVEL);
+        order.verify(seats).findByIdForUpdate(TRAVEL);
+        order.verify(bookings).save(any(Booking.class));
+        // Missing price (before L4): saved as 0.
+        order.verify(copies)
+                .save(new TravelCopy(TRAVEL, 7, "Desert week", START, START.plusDays(6), BigDecimal.ZERO, 2, MANAGER));
+    }
+
+    @Test
+    void addKeepsTheTravelsPriceInTheCopyButTheBookingStaysFree() {
+        given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
+        given(bookings.save(any(Booking.class))).willAnswer(call -> call.getArgument(0));
+
+        Booking booking = writer.add(travel(2, new BigDecimal("499.00")), USER);
+
+        assertThat(booking.getAmountPaid()).isEqualByComparingTo(BigDecimal.ZERO);
+        verify(copies).save(eq(new TravelCopy(TRAVEL, 7, "Desert week", START, START.plusDays(6),
+                new BigDecimal("499.00"), 2, MANAGER)));
     }
 
     @Test
@@ -43,52 +72,57 @@ class BookingWriterTest {
         row.tryBook(1);
         given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
 
-        assertThatThrownBy(() -> writer.add(TRAVEL, USER, 1)).isInstanceOf(BookingConflictException.class)
+        assertThatThrownBy(() -> writer.add(travel(1, null), USER)).isInstanceOf(BookingConflictException.class)
                 .hasMessage("This travel is full (capacity 1).");
         verify(bookings, never()).save(any());
+        verify(copies, never()).save(any());
     }
 
     @Test
-    void sameTravelerTwiceGives409() {
+    void alreadySubscribedGives409() {
         given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
-        given(bookings.existsByTravelIdAndUserId(TRAVEL, USER)).willReturn(true);
+        given(bookings.existsActive(TRAVEL, USER)).willReturn(true);
 
-        assertThatThrownBy(() -> writer.add(TRAVEL, USER, 5)).isInstanceOf(BookingConflictException.class)
-                .hasMessage("This traveler is already booked on this travel.");
+        assertThatThrownBy(() -> writer.add(travel(5, null), USER)).isInstanceOf(BookingConflictException.class)
+                .hasMessage("This traveler is already subscribed to this travel.");
         assertThat(row.getBooked()).isZero();
     }
 
     @Test
-    void removeGivesThePlaceBack() {
-        Booking booking = new Booking(TRAVEL, USER);
+    void cancelGivesThePlaceBackWhenItCancelledTheBooking() {
+        UUID id = UUID.randomUUID();
         row.tryBook(5);
-        given(bookings.findById(booking.getId())).willReturn(Optional.of(booking));
         given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
-        given(bookings.deleteNow(booking.getId())).willReturn(1);
+        given(bookings.cancelNow(eq(id), any())).willReturn(1);
 
-        writer.remove(booking.getId());
+        writer.cancel(id, TRAVEL);
 
         assertThat(row.getBooked()).isZero();
     }
 
     @Test
-    void removeAlreadyDeletedByAnotherRequestGives404AndKeepsTheCount() {
-        Booking booking = new Booking(TRAVEL, USER);
-        UUID id = booking.getId();
+    void cancelOfABookingNoLongerActiveKeepsTheCount() {
+        UUID id = UUID.randomUUID();
         row.tryBook(5);
-        given(bookings.findById(id)).willReturn(Optional.of(booking));
         given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
-        given(bookings.deleteNow(id)).willReturn(0);
+        given(bookings.cancelNow(eq(id), any())).willReturn(0);
 
-        assertThatThrownBy(() -> writer.remove(id)).isInstanceOf(BookingNotFoundException.class);
+        writer.cancel(id, TRAVEL);
+
         assertThat(row.getBooked()).isEqualTo(1);
     }
 
     @Test
-    void removeUnknownGives404() {
+    void cancelWithoutSeatsRowChangesNothing() {
         UUID id = UUID.randomUUID();
-        given(bookings.findById(id)).willReturn(Optional.empty());
+        given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> writer.remove(id)).isInstanceOf(BookingNotFoundException.class);
+        writer.cancel(id, TRAVEL);
+
+        verify(bookings, never()).cancelNow(any(), any());
+    }
+
+    private static TravelInfo travel(int capacity, BigDecimal price) {
+        return new TravelInfo(TRAVEL, "Desert week", START, START.plusDays(6), capacity, MANAGER, 7, price);
     }
 }

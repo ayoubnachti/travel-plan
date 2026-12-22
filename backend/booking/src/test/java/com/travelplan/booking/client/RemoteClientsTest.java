@@ -13,6 +13,7 @@ import com.travelplan.booking.client.TravelApi.TravelInfo;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
@@ -54,16 +55,33 @@ class RemoteClientsTest {
     }
 
     @Test
-    void readsCapacityAndStartDateIgnoresOtherFieldsAndForwardsTheToken() {
+    void readsTheFieldsBookingNeedsIgnoresOtherFieldsAndForwardsTheToken() {
+        UUID manager = UUID.fromString("c1a5d7f0-2b3c-4d5e-8f90-a1b2c3d4e5f6");
         server.expect(requestTo(URL)).andExpect(header("Authorization", "Bearer caller-token"))
                 .andRespond(withSuccess("""
                         {"id":"%s","title":"Alps","startDate":"2027-01-10","endDate":"2027-01-15",
-                         "durationDays":6,"capacity":5,"version":0,"destinations":[]}""".formatted(ID),
-                        MediaType.APPLICATION_JSON));
+                         "durationDays":6,"capacity":5,"managerId":"%s","version":3,"price":499.00,
+                         "destinations":[]}""".formatted(ID, manager), MediaType.APPLICATION_JSON));
 
         TravelInfo travel = travels.get(ID);
 
-        assertThat(travel).isEqualTo(new TravelInfo(ID, LocalDate.of(2027, 1, 10), 5));
+        assertThat(travel).isEqualTo(new TravelInfo(ID, "Alps", LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 15), 5,
+                manager, 3, new BigDecimal("499.00")));
+        server.verify();
+    }
+
+    /** Before L4, travel sends no price: booking treats the travel as free. */
+    @Test
+    void missingPriceIsZero() {
+        server.expect(requestTo(URL)).andRespond(withSuccess("""
+                {"id":"%s","title":"Alps","startDate":"2027-01-10","endDate":"2027-01-15","capacity":5,
+                 "managerId":"c1a5d7f0-2b3c-4d5e-8f90-a1b2c3d4e5f6","version":0}""".formatted(ID),
+                MediaType.APPLICATION_JSON));
+
+        TravelInfo travel = travels.get(ID);
+
+        assertThat(travel.price()).isNull();
+        assertThat(travel.priceOrZero()).isEqualByComparingTo(BigDecimal.ZERO);
         server.verify();
     }
 

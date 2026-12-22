@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,8 +21,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Travelers per travel (docs/booking-api.md). ADMIN only (SecurityConfig).
- * Errors: ApiExceptionHandler.
+ * Subscriptions (docs/booking-api.md, docs/contracts.md section 4). Minimum
+ * role per route in SecurityConfig; ownership in BookingService. Errors:
+ * ApiExceptionHandler.
  */
 @RestController
 @RequestMapping("/api/bookings")
@@ -33,8 +36,9 @@ class BookingController {
     }
 
     @PostMapping
-    ResponseEntity<BookingResponse> add(@Valid @RequestBody AddBookingRequest request) {
-        Booking booking = service.add(request.travelId(), request.userId());
+    ResponseEntity<BookingResponse> add(@AuthenticationPrincipal Jwt token,
+            @Valid @RequestBody AddBookingRequest request) {
+        Booking booking = service.add(Caller.of(token), request.travelId(), request.userId());
         return ResponseEntity.created(URI.create("/api/bookings/" + booking.getId())).body(BookingResponse.of(booking));
     }
 
@@ -51,7 +55,7 @@ class BookingController {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void remove(@PathVariable UUID id) {
-        service.remove(id);
+    void cancel(@AuthenticationPrincipal Jwt token, @PathVariable UUID id) {
+        service.cancel(Caller.of(token), id);
     }
 }

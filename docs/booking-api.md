@@ -1,55 +1,98 @@
 # Bookings API
 
-Travelers per travel for the admin dashboard (TP-18). A traveler is a `TRAVELER` user with a booking
-on a travel (ADR-002). Lives in the `booking` service, behind the gateway at
-`https://travel.ayoubnachti.dev/api/bookings` (dev: `http://127.0.0.1:8080/api/bookings`).
-Login and tokens: [auth.md](auth.md). Tables: [schema.md](schema.md#booking_db-tp-18). Error format:
-ADR-020. Cross-service consistency: ADR-005.
+Subscriptions to travels (TP-18, Let's Travel L5 in TP-103). A traveler subscribes to a travel,
+sees their trips and cancels; an `ADMIN` can still add a traveler as in phase 1 (ADR-002). Lives in
+the `booking` service, behind the gateway at `https://travel.ayoubnachti.dev/api/bookings` (dev:
+`http://127.0.0.1:8080/api/bookings`). Contract: [contracts.md](contracts.md) sections 4 and 9.
+Login and tokens: [auth.md](auth.md). Tables: [schema.md](schema.md#booking_db-tp-18-tp-103). Error
+format: ADR-020. Cross-service consistency: ADR-005.
 
 ## Explain it in the audit
 
-1. Every route needs an `ADMIN` access token (401 without, 403 with
-   another role).
-2. Adding a traveler asks two other services first, through Eureka and with the caller's token:
-   `user` (does the user exist, is it a `TRAVELER`?) and `travel` (does the travel exist, has it
-   started, what is its capacity?). If one of them is down, the answer is a 503 ProblemDetail, not
-   a 500.
-3. **No overbooking:** each travel has one row in `travel_seats`. Adding a traveler locks that row
-   (`SELECT … FOR UPDATE`, ADR-007), checks "already booked?" and "full?", then takes a place, all
-   in one short transaction. Two requests for the last place, even on the two replicas, run one
+1. **Who can call:** subscribe (`POST`) and cancel (`DELETE`) need any role; every other route still
+   needs `ADMIN` (the read routes open in TP-103 part B). 401 without a token. `SecurityConfig`
+   checks the minimum role; `BookingService` checks the ownership (403 "not yours").
+2. **Subscribe myself** reads the travel from `travel`, through Eureka and with the caller's token
+   (does it exist, who manages it, when does it start, what is its capacity?). It does not ask
+   `user`: the token says who you are. **Add a traveler** (`ADMIN`, with `userId`) also asks `user`
+   (does the user exist, is it a `TRAVELER`?). If one of them is down, the answer is a 503
+   ProblemDetail, not a 500, and nothing changes.
+3. **The 3-day rule** (contracts section 1): a traveler can subscribe or cancel while the start date
+   minus today (UTC) is 3 days or more. For a travel on January 10, the last day is January 7. It
+   is written once (`ThreeDayRule`) and tested at 4, 3, 2, 0 and -1 days with a fixed clock. The
+   travel's manager and an `ADMIN` can cancel until the travel starts.
+4. **No overbooking:** each travel has one row in `travel_seats`. Subscribing locks that row
+   (`SELECT … FOR UPDATE`, ADR-007), checks "already subscribed?" and "full?", then takes a place,
+   all in one short transaction. Two requests for the last place, even on the two replicas, run one
    after the other: the second gets 409. The HTTP calls happen before the lock, so the lock is held
    only for a few SQL statements. Proven by `BookingConcurrencyTest` against a real PostgreSQL:
    20 requests at once on 5 places → exactly 5 bookings.
-4. **Deleting a travel deletes its bookings (cascade across services):** `travel` publishes
-   `travel.deleted` to RabbitMQ; booking's consumer deletes the travel's `travel_seats` row, and
-   the database deletes its bookings with it (`ON DELETE CASCADE`).
-5. **Deleting a user deletes their bookings and frees their places** (TP-16): `user` publishes
-   `user.deleted`; booking's consumer, for each travel the user is booked on (in travel id order),
-   locks that travel's `travel_seats` row (the same lock as a new booking), deletes the booking and
-   gives the place back.
-6. **Each event is handled once:** RabbitMQ can deliver a message twice. The consumer writes the
-   event id in `processed_events` in the same transaction as the delete; the second delivery finds
+5. **Cancelled bookings stay:** a cancel sets `status = CANCELLED` and `cancelled_at`, and frees
+   the place. Only active bookings (`PENDING`, `CONFIRMED`) count as "already subscribed", so a
+   traveler can subscribe again: a new row. The cancel changes the row only if it is still active
+   and gives the place back only then, under the same lock: 20 cancels of one booking at once free
+   exactly one place (`SubscriptionDatabaseTest`), and all of them answer 204.
+6. **Deleting a travel deletes its bookings (cascade across services):** `travel` publishes
+   `travel.deleted` to RabbitMQ; booking's consumer locks the travel's `travel_seats` row, deletes
+   its bookings, then the row. The database no longer cascades (Flyway V2). TP-103 step 3 keeps the
+   bookings instead.
+7. **Deleting a user deletes their active bookings and frees their places** (TP-16): `user`
+   publishes `user.deleted`; booking's consumer, for each travel the user has an active booking on
+   (in travel id order), locks that travel's `travel_seats` row (the same lock as a new booking),
+   deletes the booking and gives the place back. TP-103 step 3 cancels and keeps them instead.
+8. **Each event is handled once:** RabbitMQ can deliver a message twice. The consumer writes the
+   event id in `processed_events` in the same transaction as its work; the second delivery finds
    it and does nothing. A message that keeps failing is retried 3 times, then moved to a
    dead-letter queue, never lost and never looping.
 
 ## Endpoints
 
-All need `Authorization: Bearer <ADMIN access token>`. Every error body is
-`application/problem+json`.
+All need `Authorization: Bearer <access token>`. Every error body is `application/problem+json`.
 
-| Method and path | Request | Success | Errors |
-|---|---|---|---|
-| `POST /api/bookings` | `{"travelId","userId"}` | 201, `Location: /api/bookings/{id}`, booking | 400 missing or invalid id; 404 no such travel / user; 409 not a `TRAVELER`, travel already started, already booked, travel full; 503 `travel` or `user` not available |
-| `GET /api/bookings?travelId=` | `travelId` required | 200 list, oldest first (no paging: never more than the capacity) | 400 missing or invalid `travelId` |
-| `GET /api/bookings/{id}` | | 200 booking | 400 id not a UUID, 404 |
-| `DELETE /api/bookings/{id}` | | 204 (the place is free again) | 400, 404 |
+| Method and path | Who | Request | Success | Errors |
+|---|---|---|---|---|
+| `POST /api/bookings` (subscribe myself) | any role | `{"travelId"}` | 201, `Location: /api/bookings/{id}`, booking | 400; 404 no such travel; 409 you manage this travel, fewer than 3 days left, already started, already subscribed, full; 503 `travel` not available |
+| `POST /api/bookings` (add a traveler) | `ADMIN` | `{"travelId","userId"}` | 201, as above | 400; 403 `userId` from someone who is not `ADMIN`; 404 no such user / travel; 409 already started, not a `TRAVELER`, already subscribed, full; 503 |
+| `DELETE /api/bookings/{id}` (cancel) | the subscriber, the travel's manager, `ADMIN` | | 204, also when already cancelled | 400 id not a UUID; 403 not yours; 404; 409 too late; 503 `travel` not available (nothing changed) |
+| `GET /api/bookings?travelId=` | `ADMIN` (part B opens it) | `travelId` required | 200 list, oldest first | 400 missing or invalid `travelId` |
+| `GET /api/bookings/{id}` | `ADMIN` (part B opens it) | | 200 booking | 400 id not a UUID, 404 |
 
-A booking in a response: `{"id","travelId","userId","createdAt"}`. Names and travel details come
-from `/api/users/{id}` and `/api/travels/{id}`.
+A booking in a response (contracts section 4):
+`{"id","travelId","userId","createdAt","status","amountPaid","paidWith","paymentId","cancelledAt"}`.
+In L5 every booking is `CONFIRMED` with `amountPaid` 0, `paidWith` and `paymentId` `null`, whatever
+the price: payment is L7.
 
-Checks on `POST`, in this order: user exists (404) → user is a `TRAVELER` (409) → travel exists (404)
-→ travel has not started, `startDate` before today UTC (409) → under the row lock: not already
-booked (409) → a place is left (409 `This travel is full (capacity N).`).
+Checks on `POST`, in this order:
+
+1. 400 invalid body.
+2. 403 `userId` sent by someone who is not `ADMIN`, even with their own id.
+3. 404: the user (add a traveler only), then the travel.
+4. 409, subscribe myself only: you manage this travel; fewer than 3 days left.
+5. 409: the travel has started (`startDate` before today UTC); the added user is not a `TRAVELER`
+   (add a traveler only); then, under the row lock, already subscribed (active bookings only); full
+   (`This travel is full (capacity N).`).
+
+When the booking is made, booking also saves its copy of the travel (title, dates, price, capacity,
+manager, version) in `travel_copies`, in the same transaction (`TravelCopyWriter`): a newer or same
+version replaces it, an older one is ignored, a deleted travel's copy is never touched. The copy is
+for reads (My trips, part B); the rules above always read the travel from `travel`. Until L4,
+`travel` sends no price: the copy gets 0.
+
+Checks on `DELETE`, in this order:
+
+1. 404 unknown booking.
+2. 403 if you are not the subscriber, the travel's manager or an `ADMIN`. A `TRAVELER` who is not
+   the subscriber gets it without a call to `travel`. If you are both subscriber and manager, the
+   manager's right applies.
+3. Already `CANCELLED`: 204, nothing changes.
+4. 409 too late: the subscriber needs 3 or more days left; the manager and an `ADMIN` can cancel
+   until the travel starts (a travel starting today has not started).
+5. Under the row lock: `CANCELLED` and `cancelled_at`, only if still active; the place comes back
+   only if the row changed. No seats row (the travel was deleted meanwhile): 204, nothing changed.
+
+If `travel` answers 404 (the travel is gone), the subscriber and an `ADMIN` can still cancel, and a
+manager gets 403. If `travel` does not answer: 503, nothing changes. L7 adds the refund before the
+cancel (a comment in `BookingService.cancel` marks the place).
 
 ## The `travel.deleted` consumer
 
@@ -63,8 +106,9 @@ Message body (from `travel`'s outbox, TP-17 part 2, [travel-events.md](travel-ev
 `{"eventId":"<uuid>","travelId":"<uuid>","occurredAt":"<ISO-8601>"}`.
 
 Handling, in one transaction: insert `eventId` in `processed_events` (`ON CONFLICT DO NOTHING`);
-nothing inserted → already handled, stop; else delete the `travel_seats` row (cascade deletes the
-bookings). Any error rolls both back; Spring retries 3 times (1 s, 2 s, 4 s), then rejects the
+nothing inserted → already handled, stop; else lock the `travel_seats` row; no row → the travel had
+no bookings, stop; else delete the travel's bookings (cancelled ones included), then the row. The
+foreign key no longer cascades (Flyway V2), so the order matters. Until TP-103 step 3. Any error rolls both back; Spring retries 3 times (1 s, 2 s, 4 s), then rejects the
 message without requeue → DLQ. Settings: `spring.rabbitmq.listener.simple.*` in `application.yml`.
 
 RabbitMQ is not part of booking's `/actuator/health` (`management.health.rabbit.enabled: false`,
@@ -83,10 +127,11 @@ Message body (from `user`'s outbox, TP-16, [user-events.md](user-events.md)):
 `{"eventId":"<uuid>","userId":"<uuid>","occurredAt":"<ISO-8601>"}`.
 
 Handling, in one transaction (`UserDeletedListener`): insert `eventId` in `processed_events`;
-nothing inserted → already handled, stop. Else, for each travel id the user is booked on, sorted:
+nothing inserted → already handled, stop. Else, for each travel id the user has an active booking
+on, sorted:
 lock the `travel_seats` row (`SELECT … FOR UPDATE`); no row → the travel was deleted meanwhile and
-its bookings with it, skip; else delete the `(travel, user)` booking and, only if a row was
-deleted, `booked - 1`. The sorted order means two `user.deleted` consumers sharing travels lock in
+its bookings with it, skip; else delete the user's active booking on it and, only if a row was
+deleted, `booked - 1`. Cancelled bookings are left alone (they hold no place). Until TP-103 step 3. The sorted order means two `user.deleted` consumers sharing travels lock in
 the same order and can't deadlock; adding or removing a traveler and `travel.deleted` hold a single
 seats lock. Errors, retries and DLQ: same as `travel.deleted`.
 
@@ -132,7 +177,12 @@ the deleted travel" returns `[]`.
 
 ## Known limits
 
-- **No booking history:** removing a traveler or deleting a travel deletes the booking rows.
+- **Cancelled bookings now stay** (TP-103): a cancel keeps the row as `CANCELLED`. Deleting a
+  travel or a user still deletes booking rows until TP-103 step 3.
+- **A deleted user's cancelled bookings keep their `user_id`** until TP-103 step 3: `user.deleted`
+  deletes only the active ones for now, and nothing sets `user_id` to `null` yet.
+- **The travel copy is only refreshed when someone subscribes**, until the `travel.saved` reader
+  (after #114). Nothing reads it yet (part B).
 - **Capacity lowered below the current bookings** (in `travel`): existing bookings stay; new ones
   get 409 until enough are removed.
 - **Booking acts with the caller's token** when it calls `travel` and `user`; it has no service
