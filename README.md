@@ -59,6 +59,16 @@ Frontend setup and commands: [Frontend README](frontend/README.md).
 - bash (Git Bash on Windows).
 - openssl (ships with Git Bash, macOS and Linux).
 - JDK 25 only if you build or test a service outside Docker (`./mvnw` in `backend/<service>`).
+- curl and jq only for the demo data script below (curl ships with Git Bash; Windows:
+  `winget install jqlang.jq`, then open a new Git Bash).
+
+Demo data (optional, stack running): `scripts/demo-data.sh` creates 2 travel managers, 4 travelers
+and 4 priced travels (2 past, 2 upcoming) through the gateway. Safe to re-run: existing ones are
+skipped. It needs `USER_ADMIN_PASSWORD` (from `.env`) and `DEMO_USER_PASSWORD` (the demo users'
+password, 12+ characters):
+```bash
+USER_ADMIN_PASSWORD=... DEMO_USER_PASSWORD=... ./scripts/demo-data.sh
+```
 
 ### Start
 ```bash

@@ -1,4 +1,15 @@
 #!/usr/bin/env bash
+# Seeds demo data on the dev stack through the gateway: 2 travel managers, 4 travelers and
+# 4 priced travels (2 past, 2 upcoming). Safe to re-run: existing users and travels are skipped.
+#
+# Needs: bash, curl, jq and GNU date (all but jq ship with Git Bash).
+#   Windows: winget install jqlang.jq   (then open a new Git Bash)
+# Env:
+#   USER_ADMIN_PASSWORD  seeded admin password, from your dev .env
+#   DEMO_USER_PASSWORD   password for the demo users, 12+ characters
+#   API_BASE             optional, default http://127.0.0.1:8080
+# Run:
+#   USER_ADMIN_PASSWORD=... DEMO_USER_PASSWORD=... ./scripts/demo-data.sh
 set -Eeuo pipefail
 
 API_BASE="${API_BASE:-http://127.0.0.1:8080}"
@@ -31,10 +42,11 @@ request() {
   fi
 
   if [[ -n "$data" ]]; then
-    args+=(-H "Content-Type: application/json" --data "$data")
+    # Body on stdin, not as an argument: Windows curl.exe mangles non-ASCII arguments (the em dash).
+    args+=(-H "Content-Type: application/json" --data-binary @-)
   fi
 
-  response="$(curl "${args[@]}" -w $'\n%{http_code}')" || {
+  response="$(printf '%s' "$data" | curl "${args[@]}" -w $'\n%{http_code}')" || {
     echo "ERROR: Request failed: $method $path" >&2
     return 1
   }
