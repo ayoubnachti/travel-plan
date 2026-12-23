@@ -10,6 +10,12 @@ export interface User {
   updatedAt: string;
 }
 
+export interface UserName {
+  id: string;
+  fullName: string;
+  role: UserRole;
+}
+
 export interface UserPage {
   content: User[];
   page: number;

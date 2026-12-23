@@ -1,10 +1,10 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import { submitAuthRequest } from '../../../core/auth/auth-form';
 import { AuthService } from '../../../core/auth/auth.service';
+import { isHttpStatus } from '../../../core/http/http-status';
 import { problemMessage } from '../../../core/http/problem-message';
 import { AuthCard } from '../auth-card';
 import { AuthField } from '../auth-field';
@@ -43,8 +43,8 @@ export class Login {
   }
 
   private getErrorMessage(error: unknown): string {
-    if (error instanceof HttpErrorResponse && error.status === 401) {
-      return 'Invalid username or password.';
+    if (isHttpStatus(error, 401)) {
+      return problemMessage(error, 'Invalid username or password.');
     }
 
     return problemMessage(error, 'Login failed. Please try again.');

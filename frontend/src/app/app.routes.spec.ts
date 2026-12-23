@@ -4,19 +4,23 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-
+import { Route, Router, RouterOutlet, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of, throwError } from 'rxjs';
-import { Route, provideRouter, Router, RouterOutlet } from '@angular/router';
-import { routes } from './app.routes';
+
 import { AuthService } from './core/auth/auth.service';
 import { CurrentUser } from './core/auth/auth.models';
 import { guestGuard, homeGuard, roleGuard, roleMatchGuard } from './core/auth/guards/auth.guard';
+import { ADMIN_DASHBOARD_ROLES, ALL_ROLES, TRAVEL_MANAGEMENT_ROLES } from './core/auth/roles';
+import { routes } from './app.routes';
 import { ComingSoonPage } from './features/coming-soon/coming-soon-page';
 import { TravelersPage } from './features/travelers/travelers-page';
 import { TravelsPage } from './features/travels/travels-page';
+import { TravelBrowsePage } from './features/travels/travel-browse-page';
+import { TravelDetailPage } from './features/travels/travel-detail-page';
+import { PaymentMethodsPage } from './features/payment-methods/payment-methods-page';
+import { UsersPage } from './features/users/users-page';
 
-// Lightweight components avoid loading external HTML/SCSS templates.
 @Component({
   standalone: true,
   template: '<router-outlet />',
@@ -39,7 +43,6 @@ describe('app routes', () => {
 
   it.each(['login', 'register'])('should keep /%s public and redirect signed-in users', (path) => {
     const page = routes.find((route) => route.path === path);
-
     expect(page?.canActivate).toEqual([guestGuard]);
   });
 
@@ -53,7 +56,6 @@ describe('app routes', () => {
 
   it('should map the root path through the role homepage guard', () => {
     const root = routes.find((route) => route.path === '' && route.pathMatch === 'full');
-
     expect(root?.canActivate).toEqual([homeGuard]);
   });
 
@@ -61,39 +63,50 @@ describe('app routes', () => {
     expect(shell.canActivateChild).toEqual([roleGuard]);
   });
 
+  it.each(['users', 'travelers', 'payment-methods'])('should restrict /%s to admins', (path) => {
+    expect(child(path)?.data?.['roles']).toEqual(ADMIN_DASHBOARD_ROLES);
+  });
+
+  it('should allow managers and admins to manage travels using the functional page', () => {
+    expect(child('travels')?.data?.['roles']).toEqual(TRAVEL_MANAGEMENT_ROLES);
+    expect(child('travels')?.component).toBe(TravelsPage);
+    expect(children('travels')).toHaveLength(1);
+  });
+
+  it('should allow every role to browse and view travel details', () => {
+    expect(child('browse')?.data?.['roles']).toEqual(ALL_ROLES);
+    expect(child('browse')?.component).toBe(TravelBrowsePage);
+    expect(child('browse/:id')?.data?.['roles']).toEqual(ALL_ROLES);
+    expect(child('browse/:id')?.component).toBe(TravelDetailPage);
+  });
+
   it.each([
-    ['browse', ['TRAVELER']],
-    ['browse/:id', ['TRAVELER']],
     ['my-trips', ['TRAVELER']],
     ['profile', ['TRAVELER']],
-    ['managers/:id', ['TRAVELER']],
+    ['managers/:id', ALL_ROLES],
     ['dashboard', ['TRAVEL_MANAGER']],
     ['travelers/:id', ['TRAVEL_MANAGER']],
     ['feedback', ['TRAVEL_MANAGER']],
     ['reports', ['ADMIN']],
-    ['users', ['ADMIN']],
-    ['payment-methods', ['ADMIN']],
-  ] as const)('should protect /%s with its minimum role', (path, roles) => {
+  ] as const)('should protect /%s with its configured roles', (path, roles) => {
     expect(child(path)?.data?.['roles']).toEqual(roles);
   });
 
-  it.each(['travels', 'travelers'])(
-    'should keep the functional /%s page for admins and use a coming-soon page for managers',
-    (path) => {
-      const matchingRoutes = children(path);
+  it('should keep the functional travelers page for admins and coming-soon page for managers', () => {
+    const matchingRoutes = children('travelers');
 
-      expect(matchingRoutes.map((route) => route.data?.['roles'])).toEqual([
-        ['ADMIN'],
-        ['TRAVEL_MANAGER'],
-      ]);
+    expect(matchingRoutes.map((route) => route.data?.['roles'])).toEqual([
+      ADMIN_DASHBOARD_ROLES,
+      ['TRAVEL_MANAGER'],
+    ]);
+    expect(matchingRoutes.every((route) => route.canMatch?.includes(roleMatchGuard))).toBe(true);
+    expect(matchingRoutes.map((route) => route.component)).toEqual([TravelersPage, ComingSoonPage]);
+  });
 
-      expect(matchingRoutes.every((route) => route.canMatch?.includes(roleMatchGuard))).toBe(true);
-
-      expect(matchingRoutes.map((route) => route.component)).toEqual(
-        path === 'travels' ? [TravelsPage, ComingSoonPage] : [TravelersPage, ComingSoonPage],
-      );
-    },
-  );
+  it('should use the functional admin pages for user and payment management', () => {
+    expect(child('users')?.component).toBe(UsersPage);
+    expect(child('payment-methods')?.component).toBe(PaymentMethodsPage);
+  });
 
   it('should send unknown paths to the role-aware root route', () => {
     expect(routes.find((route) => route.path === '**')?.redirectTo).toBe('/');
@@ -102,7 +115,6 @@ describe('app routes', () => {
 
 describe('role-based route redirects', () => {
   function replaceComponent(route: Route): Route {
-    // Redirect routes must remain unchanged.
     if (route.redirectTo !== undefined) {
       return { ...route };
     }
@@ -110,20 +122,14 @@ describe('role-based route redirects', () => {
     return {
       ...route,
       component: route.children ? TestShell : TestPage,
-      ...(route.children
-        ? {
-            children: route.children.map(replaceComponent),
-          }
-        : {}),
+      ...(route.children ? { children: route.children.map(replaceComponent) } : {}),
     };
   }
 
   async function navigateWithUser(url: string, user: CurrentUser | null): Promise<string> {
     const authService = {
       isAuthenticated: () => user !== null,
-
       getAccessToken: () => (user ? 'test-token' : null),
-
       refresh: () =>
         user
           ? of({
@@ -132,39 +138,17 @@ describe('role-based route redirects', () => {
               expiresIn: 900,
             })
           : throwError(() => new Error('Not authenticated')),
-
       getCurrentUser: () => (user ? of(user) : throwError(() => new Error('Not authenticated'))),
-
       clearSession: () => undefined,
     } as unknown as AuthService;
 
-    // Preserve the real guards and route configuration,
-    // replacing only components that would load external templates.
-    const testRoutes = routes.map((route) => {
-      const replaced = replaceComponent(route);
-
-      if (route.path === '' && route.children) {
-        return {
-          ...replaced,
-          component: TestShell,
-        };
-      }
-
-      return replaced;
-    });
+    const testRoutes = routes.map((route) => replaceComponent(route));
 
     TestBed.configureTestingModule({
-      providers: [
-        provideRouter(testRoutes),
-        {
-          provide: AuthService,
-          useValue: authService,
-        },
-      ],
+      providers: [provideRouter(testRoutes), { provide: AuthService, useValue: authService }],
     });
 
     const harness = await RouterTestingHarness.create();
-
     await harness.navigateByUrl(url);
 
     return TestBed.inject(Router).url;
@@ -174,7 +158,7 @@ describe('role-based route redirects', () => {
     TestBed.resetTestingModule();
   });
 
-  it('should redirect an authenticated TRAVELER from /travels to /browse', async () => {
+  it('should redirect a traveler from /travels to /browse', async () => {
     const traveler = {
       id: 'user-1',
       username: 'traveler',

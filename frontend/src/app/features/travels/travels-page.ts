@@ -3,6 +3,8 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { notBlank } from '../../core/forms/validators';
+import { CurrentUser } from '../../core/auth/auth.models';
+import { AuthService } from '../../core/auth/auth.service';
 import { isHttpStatus } from '../../core/http/http-status';
 import { problemMessage } from '../../core/http/problem-message';
 import { CreateTravelRequest, Travel, UpdateTravelRequest } from '../../core/travels/travel.models';
@@ -25,11 +27,14 @@ interface TravelNamedSection {
   templateUrl: './travels-page.html',
 })
 export class TravelsPage {
+  private readonly authService = inject(AuthService);
   private readonly travelsService = inject(TravelsService);
   private readonly usersService = inject(UsersService);
   private readonly formBuilder = inject(FormBuilder);
 
   readonly travels = signal<Travel[]>([]);
+  readonly currentUser = signal<CurrentUser | null>(null);
+  readonly isAdmin = computed(() => this.currentUser()?.role === 'ADMIN');
   readonly managers = signal<User[]>([]);
   private readonly managersById = computed(
     () => new Map(this.managers().map((manager) => [manager.id, manager])),
@@ -64,15 +69,31 @@ export class TravelsPage {
   readonly editForm = this.travelForm();
 
   constructor() {
-    this.load();
-    this.loadManagers();
+    this.authService.getCurrentUser().subscribe({
+      next: (user) => {
+        this.currentUser.set(user);
+        this.configureManagerFields();
+        this.load();
+        if (this.isAdmin()) {
+          this.loadManagers();
+        }
+      },
+      error: (error: unknown) =>
+        this.errorMessage.set(problemMessage(error, 'Unable to load travels.')),
+    });
   }
 
   load(): void {
     this.loading.set(true);
     this.errorMessage.set('');
 
-    this.travelsService.listAll().subscribe({
+    const user = this.currentUser();
+    const request =
+      user?.role === 'TRAVEL_MANAGER'
+        ? this.travelsService.listByManager(user.id)
+        : this.travelsService.listAll();
+
+    request.subscribe({
       next: (travels) => {
         this.travels.set(travels);
         this.loading.set(false);
@@ -124,7 +145,8 @@ export class TravelsPage {
       startDate: '',
       endDate: '',
       capacity: 1,
-      managerId: '',
+      price: 0,
+      managerId: this.isAdmin() ? '' : (this.currentUser()?.id ?? ''),
     });
     this.resetCreateChildren();
     this.showCreateForm.set(true);
@@ -157,7 +179,8 @@ export class TravelsPage {
       startDate: values.startDate,
       endDate: values.endDate,
       capacity: values.capacity,
-      managerId: values.managerId,
+      price: values.price,
+      ...(this.isAdmin() ? { managerId: values.managerId } : {}),
       destinations: values.destinations,
       activities: values.activities,
       accommodations: values.accommodations,
@@ -190,7 +213,8 @@ export class TravelsPage {
       startDate: travel.startDate,
       endDate: travel.endDate,
       capacity: travel.capacity,
-      managerId: travel.managerId,
+      price: travel.price,
+      managerId: this.isAdmin() ? travel.managerId : (this.currentUser()?.id ?? ''),
     });
     this.editForm.controls.destinations.clear();
     travel.destinations.forEach((item) =>
@@ -231,7 +255,8 @@ export class TravelsPage {
       startDate: values.startDate,
       endDate: values.endDate,
       capacity: values.capacity,
-      managerId: values.managerId,
+      price: values.price,
+      ...(this.isAdmin() ? { managerId: values.managerId } : {}),
       version: travel.version,
       destinations: values.destinations,
       activities: values.activities,
@@ -383,7 +408,16 @@ export class TravelsPage {
       startDate: ['', [Validators.required]],
       endDate: ['', [Validators.required]],
       capacity: [1, [Validators.required, Validators.min(1)]],
-      managerId: ['', [Validators.required]],
+      price: [
+        0,
+        [
+          Validators.required,
+          Validators.min(0),
+          Validators.max(100000),
+          Validators.pattern(/^\d+(\.\d{1,2})?$/),
+        ],
+      ],
+      managerId: [''],
       destinations: this.formBuilder.nonNullable.array([this.destinationGroup()]),
       activities: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
       accommodations: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>(
@@ -391,6 +425,14 @@ export class TravelsPage {
       ),
       transports: this.formBuilder.nonNullable.array<ReturnType<typeof this.namedTypeGroup>>([]),
     });
+  }
+
+  private configureManagerFields(): void {
+    const validators = this.isAdmin() ? [Validators.required] : [];
+    for (const form of [this.createForm, this.editForm]) {
+      form.controls.managerId.setValidators(validators);
+      form.controls.managerId.updateValueAndValidity({ emitEvent: false });
+    }
   }
 
   private destinationGroup(name = '') {

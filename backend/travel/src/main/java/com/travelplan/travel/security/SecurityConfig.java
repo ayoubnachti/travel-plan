@@ -16,9 +16,8 @@ import org.springframework.security.web.SecurityFilterChain;
  * Access rules of the travel service (ADR-013). A resource server: it checks
  * the access token signed by the user service on every request, even when the
  * gateway already did, so a request that skips the gateway is still refused.
- * Reading travels is open to the three roles (TP-99). Everything else needs the
- * ADMIN role, until managers get their own travels (docs/contracts.md, section
- * 9).
+ * Reads are open to every role; managers can manage their own travels, while
+ * administrative operations remain ADMIN-only (docs/contracts.md, section 9).
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
@@ -34,8 +33,13 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         // First, because /api/travels/{id} matches it too.
                         .requestMatchers("/api/travels/ping").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/travels", "/api/travels/{id}").hasRole("TRAVELER")
-                        .anyRequest().hasRole("ADMIN"))
+                        .requestMatchers(HttpMethod.GET, "/api/travels", "/api/travels/{id}", "/api/travels/upcoming")
+                        .hasRole("TRAVELER")
+                        .requestMatchers(HttpMethod.POST, "/api/travels/republish", "/api/travels/reassign")
+                        .hasRole("ADMIN").requestMatchers(HttpMethod.POST, "/api/travels").hasRole("TRAVEL_MANAGER")
+                        .requestMatchers(HttpMethod.PUT, "/api/travels/{id}").hasRole("TRAVEL_MANAGER")
+                        .requestMatchers(HttpMethod.DELETE, "/api/travels/{id}").hasRole("TRAVEL_MANAGER").anyRequest()
+                        .hasRole("ADMIN"))
                 .oauth2ResourceServer(
                         oauth -> oauth.jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))
                                 .authenticationEntryPoint(problems).accessDeniedHandler(problems))

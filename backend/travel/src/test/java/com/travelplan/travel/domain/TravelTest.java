@@ -3,6 +3,7 @@ package com.travelplan.travel.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,7 @@ class TravelTest {
 
     private Travel createTravel() {
         return new Travel("Morocco Tour", "A tour across Morocco", LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 7),
-                20, MANAGER_ID);
+                20, new BigDecimal("499.00"), MANAGER_ID);
     }
 
     @Test
@@ -26,6 +27,7 @@ class TravelTest {
         assertThat(travel.getStartDate()).isEqualTo(LocalDate.of(2027, 5, 1));
         assertThat(travel.getEndDate()).isEqualTo(LocalDate.of(2027, 5, 7));
         assertThat(travel.getCapacity()).isEqualTo(20);
+        assertThat(travel.getPrice()).isEqualByComparingTo("499.00");
         assertThat(travel.getManagerId()).isEqualTo(MANAGER_ID);
         assertThat(travel.getVersion()).isZero();
         assertThat(travel.getDurationDays()).isNull();
@@ -43,7 +45,7 @@ class TravelTest {
         UUID newManagerId = UUID.randomUUID();
 
         travel.update("Updated Tour", "Updated description", LocalDate.of(2027, 6, 1), LocalDate.of(2027, 6, 10), 30,
-                newManagerId);
+                new BigDecimal("600.25"), newManagerId);
 
         assertThat(travel.getId()).isEqualTo(id);
         assertThat(travel.getManagerId()).isEqualTo(newManagerId);
@@ -52,6 +54,7 @@ class TravelTest {
         assertThat(travel.getStartDate()).isEqualTo(LocalDate.of(2027, 6, 1));
         assertThat(travel.getEndDate()).isEqualTo(LocalDate.of(2027, 6, 10));
         assertThat(travel.getCapacity()).isEqualTo(30);
+        assertThat(travel.getPrice()).isEqualByComparingTo("600.25");
     }
 
     @Test

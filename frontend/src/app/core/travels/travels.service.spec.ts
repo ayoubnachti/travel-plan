@@ -22,6 +22,27 @@ describe('TravelsService', () => {
     httpTesting.verify();
   });
 
+  it('should fetch a page of upcoming travels', () => {
+    const response = {
+      content: [],
+      page: 2,
+      size: 12,
+      totalElements: 27,
+      totalPages: 3,
+    };
+
+    service.upcoming(2, 12).subscribe((page) => {
+      expect(page).toEqual(response);
+    });
+
+    const request = httpTesting.expectOne(
+      (req) => req.url === '/api/travels/upcoming' && req.params.get('page') === '2',
+    );
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('size')).toBe('12');
+    request.flush(response);
+  });
+
   it('should fetch travels assigned to a manager', () => {
     const travels: Travel[] = [
       {
@@ -32,6 +53,7 @@ describe('TravelsService', () => {
         endDate: '2027-01-15',
         durationDays: 5,
         capacity: 20,
+        price: 499.99,
         managerId: 'manager-1',
         version: 0,
         destinations: [{ id: 'destination-1', name: 'Marrakech' }],
@@ -81,6 +103,7 @@ describe('TravelsService', () => {
         endDate: '2027-01-15',
         durationDays: 5,
         capacity: 20,
+        price: 499.99,
         managerId: 'manager-1',
         version: 0,
         destinations: [],
@@ -108,6 +131,7 @@ describe('TravelsService', () => {
       endDate: '2027-01-15',
       durationDays: 6,
       capacity: 20,
+      price: 499.99,
       managerId: 'manager-1',
       version: 0,
       destinations: [],
@@ -132,6 +156,7 @@ describe('TravelsService', () => {
       startDate: '2027-01-10',
       endDate: '2027-01-15',
       capacity: 20,
+      price: 499.99,
       managerId: 'manager-1',
       destinations: [{ name: 'Marrakech' }],
       activities: [{ type: 'CULTURAL', name: 'Medina' }],
@@ -154,6 +179,7 @@ describe('TravelsService', () => {
       startDate: '2027-01-10',
       endDate: '2027-01-16',
       capacity: 25,
+      price: 499.99,
       managerId: 'manager-1',
       version: 3,
       destinations: [{ name: 'Fes' }],

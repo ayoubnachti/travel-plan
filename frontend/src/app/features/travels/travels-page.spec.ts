@@ -1,8 +1,10 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import type { Mock } from 'vitest';
 
+import { AuthService } from '../../core/auth/auth.service';
+import { CurrentUser } from '../../core/auth/auth.models';
 import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { User } from '../../core/users/user.models';
@@ -17,8 +19,10 @@ describe('TravelsPage', () => {
   let updateResponse$: Subject<Travel>;
   let deleteResponse$: Subject<void>;
   let getResponse$: Subject<Travel>;
+  let currentUser: CurrentUser;
   let travelsServiceMock: {
     listAll: Mock<TravelsService['listAll']>;
+    listByManager: Mock<TravelsService['listByManager']>;
     get: Mock<TravelsService['get']>;
     create: Mock<TravelsService['create']>;
     update: Mock<TravelsService['update']>;
@@ -33,6 +37,7 @@ describe('TravelsPage', () => {
     endDate: '2027-01-15',
     durationDays: 6,
     capacity: 20,
+    price: 499.99,
     managerId: 'manager-1',
     version: 0,
     destinations: [{ id: 'destination-1', name: 'Marrakech' }],
@@ -54,8 +59,10 @@ describe('TravelsPage', () => {
     updateResponse$ = new Subject<Travel>();
     deleteResponse$ = new Subject<void>();
     getResponse$ = new Subject<Travel>();
+    currentUser = { id: 'admin-1', username: 'admin', role: 'ADMIN' };
     travelsServiceMock = {
       listAll: vi.fn<TravelsService['listAll']>(() => travelsResponse$.asObservable()),
+      listByManager: vi.fn<TravelsService['listByManager']>(() => travelsResponse$.asObservable()),
       get: vi.fn<TravelsService['get']>(() => getResponse$.asObservable()),
       create: vi.fn<TravelsService['create']>(() => createResponse$.asObservable()),
       update: vi.fn<TravelsService['update']>(() => updateResponse$.asObservable()),
@@ -68,6 +75,10 @@ describe('TravelsPage', () => {
         {
           provide: TravelsService,
           useValue: travelsServiceMock,
+        },
+        {
+          provide: AuthService,
+          useValue: { getCurrentUser: () => of(currentUser) },
         },
         {
           provide: UsersService,
@@ -267,6 +278,7 @@ describe('TravelsPage', () => {
         startDate: '2027-01-10',
         endDate: '2027-01-15',
         capacity: 20,
+        price: 0,
         managerId: 'manager-1',
         destinations: [{ name: 'Marrakech' }],
         activities: [{ type: 'CULTURAL', name: 'Medina' }],
@@ -402,6 +414,7 @@ describe('TravelsPage', () => {
         startDate: '2027-01-10',
         endDate: '2027-01-15',
         capacity: 25,
+        price: 499.99,
         managerId: 'manager-1',
         version: 0,
         destinations: [{ name: 'Marrakech' }],

@@ -20,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class OutboxEventService {
 
     static final String TRAVEL_DELETED = "travel.deleted";
+    static final String TRAVEL_SAVED = "travel.saved";
     private static final String TRACEPARENT = "traceparent";
 
     private final OutboxEventRepository outboxEventRepository;
@@ -42,6 +43,33 @@ public class OutboxEventService {
 
         outboxEventRepository
                 .save(new OutboxEvent(eventId, travel.getId(), TRAVEL_DELETED, payload, currentTraceparent()));
+    }
+
+    public void recordTravelSaved(Travel travel) {
+        recordTravelSaved(travel, travel.getVersion());
+    }
+
+    public void recordTravelSaved(Travel travel, long version) {
+        UUID eventId = UUID.randomUUID();
+        TravelSavedEvent event = new TravelSavedEvent(eventId, Instant.now(), travel.getId(), version,
+                travel.getTitle(), travel.getDescription(), travel.getStartDate(), travel.getEndDate(),
+                travel.getDurationDays(), travel.getCapacity(), travel.getPrice(), travel.getManagerId(),
+                travel.getDestinations().stream()
+                        .map(destination -> new TravelSavedEvent.Destination(destination.getName())).toList(),
+                travel.getActivities().stream()
+                        .map(activity -> new TravelSavedEvent.NamedItem(activity.getType(), activity.getName()))
+                        .toList(),
+                travel.getAccommodations().stream()
+                        .map(accommodation -> new TravelSavedEvent.NamedItem(accommodation.getType(),
+                                accommodation.getName()))
+                        .toList(),
+                travel.getTransports().stream()
+                        .map(transport -> new TravelSavedEvent.NamedItem(transport.getType(), transport.getName()))
+                        .toList());
+        String payload = json.writeValueAsString(event);
+
+        outboxEventRepository
+                .save(new OutboxEvent(eventId, travel.getId(), TRAVEL_SAVED, payload, currentTraceparent()));
     }
 
     /**

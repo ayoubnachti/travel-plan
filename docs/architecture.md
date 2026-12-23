@@ -1,6 +1,6 @@
 # Architecture
 
-Travel-Plan is an admin dashboard on top of Spring Boot microservices. One API gateway is the
+Travel-Plan is a web application on top of Spring Boot microservices. One API gateway is the
 entry point for the API, Eureka is the registry, each business service owns a PostgreSQL
 database, and RabbitMQ carries delete events between services. Everything runs with Docker
 Compose on one OCI server, deployed by Ansible. The decisions behind it are in the
@@ -68,7 +68,7 @@ flowchart LR
     U -- HTTP --> T
     T -- HTTP --> U
     U -- user.deleted --> R[(RabbitMQ)]
-    T -- travel.deleted --> R
+    T -- travel.saved / travel.deleted --> R
     R --> BK
     U & T & BK & P --> PG[(PostgreSQL<br/>one database per service)]
     N[(Neo4j<br/>no data in phase 1)]
@@ -102,7 +102,7 @@ either store's health: with Elasticsearch stopped, both replicas stay healthy.
 | `gateway` | Routing, token and role check, retries, replica health check | none | every business service | |
 | `discovery` | Eureka registry, two peers (`discovery`, `discovery-2`) | none | | |
 | `user` | Users, roles, passwords, tokens, the JWKS key | `user_db` | `travel`: does a manager still have travels? | publishes `user.deleted` |
-| `travel` | Travels with destinations, activities, accommodations, transports, and the manager id | `travel_db` | `user`: is the manager a `TRAVEL_MANAGER`? | publishes `travel.deleted` |
+| `travel` | Travels with destinations, activities, accommodations, transports, price, and manager ownership | `travel_db` | `user`: is the manager a `TRAVEL_MANAGER`? | publishes `travel.saved`, `travel.deleted` |
 | `booking` | Travelers on a travel, places taken | `booking_db` | `travel` (capacity, dates), `user` (is it a `TRAVELER`?) | consumes both |
 | `payment` | Payment methods | `payment_db` | | |
 | `catalog` | Search (Elasticsearch) and recommendations (Neo4j), phase 2 (TP-101); no feature code yet | none (Elasticsearch, Neo4j) | | will read `travel.events`, `user.events`, `booking.events` (L6, L9) |
@@ -119,8 +119,8 @@ Gateway routes, from `backend/gateway/src/main/resources/application.yml`:
 | `/api/search/**` (L6), `/api/recommendations/**` (L9) | `catalog` (routes added in TP-101, endpoints in those tickets) |
 | `/api/payment-methods/**`, `/api/payments/**` | `payment` (no endpoint exists under `/api/payments`) |
 
-API details: [auth.md](auth.md), [users-api.md](users-api.md), [booking-api.md](booking-api.md),
-[payment-api.md](payment-api.md). The travel CRUD routes have no API page yet. Tables:
+API details: [auth.md](auth.md), [users-api.md](users-api.md), [travel-api.md](travel-api.md),
+[booking-api.md](booking-api.md), [payment-api.md](payment-api.md). Tables:
 [schema.md](schema.md).
 
 ## One request, step by step
