@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 
 import { UsersService } from './users.service';
-import { CreateUserRequest, UpdateUserRequest, User, UserPage } from './user.models';
+import { CreateUserRequest, UpdateUserRequest, User, UserName, UserPage } from './user.models';
 
 describe('UsersService', () => {
   let service: UsersService;
@@ -142,6 +142,22 @@ describe('UsersService', () => {
     request.flush(user);
 
     expect(result).toEqual(user);
+  });
+
+  it('should fetch names for travel manager IDs', () => {
+    const names: UserName[] = [
+      { id: 'manager-1', fullName: 'Manager One', role: 'TRAVEL_MANAGER' },
+      { id: 'manager-2', fullName: 'Manager Two', role: 'TRAVEL_MANAGER' },
+    ];
+
+    service.findNames(['manager-1', 'manager-2']).subscribe((response) => {
+      expect(response).toEqual(names);
+    });
+
+    const request = httpTesting.expectOne((req) => req.url === '/api/users/names');
+
+    expect(request.request.params.getAll('ids')).toEqual(['manager-1', 'manager-2']);
+    request.flush(names);
   });
 
   it('should create a user', () => {

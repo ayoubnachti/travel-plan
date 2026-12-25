@@ -15,6 +15,8 @@ import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import java.util.Map;
 import java.util.UUID;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,16 +44,18 @@ class OutboxEventServiceTest {
 
     private OutboxEventService service;
 
-    private final UUID travelId = UUID.randomUUID();
-
     @BeforeEach
     void setUp() {
         service = new OutboxEventService(repository, json, tracer, propagator);
     }
 
     private Travel travel() {
-        Travel travel = mock(Travel.class);
-        when(travel.getId()).thenReturn(travelId);
+        Travel travel = new Travel("Morocco Tour", "A trip around Morocco", LocalDate.of(2027, 5, 1),
+                LocalDate.of(2027, 5, 7), 20, new BigDecimal("499.00"), UUID.randomUUID());
+        travel.addDestination("Marrakech");
+        travel.addActivity("CULTURE", "Museum visit");
+        travel.addAccommodation("CAMP", "Desert camp");
+        travel.addTransport("BUS", "Coach");
         return travel;
     }
 
@@ -69,12 +73,36 @@ class OutboxEventServiceTest {
         JsonNode body = json.readTree(event.getPayload());
 
         assertThat(event.getEventType()).isEqualTo("travel.deleted");
-        assertThat(event.getAggregateId()).isEqualTo(travelId);
+        assertThat(event.getAggregateId()).isEqualTo(UUID.fromString(body.get("travelId").asString()));
         assertThat(body.propertyNames()).containsExactlyInAnyOrder("eventId", "travelId", "occurredAt");
         assertThat(body.get("eventId").asString()).isEqualTo(event.getId().toString());
-        assertThat(body.get("travelId").asString()).isEqualTo(travelId.toString());
         // ISO-8601 text, not a number
         assertThat(body.get("occurredAt").isString()).isTrue();
+    }
+
+    @Test
+    void savedEventContainsTheFullTravelSnapshotWithoutChildIds() {
+        Travel travel = travel();
+
+        service.recordTravelSaved(travel);
+
+        OutboxEvent event = savedEvent();
+        JsonNode body = json.readTree(event.getPayload());
+
+        assertThat(event.getEventType()).isEqualTo("travel.saved");
+        assertThat(event.getAggregateId()).isEqualTo(travel.getId());
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("eventId", "occurredAt", "travelId", "version",
+                "title", "description", "startDate", "endDate", "durationDays", "capacity", "price", "managerId",
+                "destinations", "activities", "accommodations", "transports");
+        assertThat(body.get("eventId").asString()).isEqualTo(event.getId().toString());
+        assertThat(body.get("travelId").asString()).isEqualTo(travel.getId().toString());
+        assertThat(body.get("title").asString()).isEqualTo("Morocco Tour");
+        assertThat(body.get("price").decimalValue()).isEqualByComparingTo("499.00");
+        assertThat(body.get("destinations").get(0).propertyNames()).containsExactly("name");
+        assertThat(body.get("destinations").get(0).get("name").asString()).isEqualTo("Marrakech");
+        assertThat(body.get("activities").get(0).propertyNames()).containsExactlyInAnyOrder("type", "name");
+        assertThat(body.get("accommodations").get(0).get("name").asString()).isEqualTo("Desert camp");
+        assertThat(body.get("transports").get(0).get("type").asString()).isEqualTo("BUS");
     }
 
     @Test

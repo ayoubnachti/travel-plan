@@ -2,6 +2,13 @@ import { CurrentUser } from './auth.models';
 
 export type Role = CurrentUser['role'];
 
+/** Roles allowed to access the admin-only pages. */
+export const ADMIN_DASHBOARD_ROLES: readonly Role[] = ['ADMIN'];
+
+export const TRAVEL_MANAGEMENT_ROLES: readonly Role[] = ['TRAVEL_MANAGER', 'ADMIN'];
+
+export const ALL_ROLES: readonly Role[] = ['TRAVELER', 'TRAVEL_MANAGER', 'ADMIN'];
+
 export const ROLE_HOME_PATH: Record<Role, string> = {
   TRAVELER: '/browse',
   TRAVEL_MANAGER: '/travels',

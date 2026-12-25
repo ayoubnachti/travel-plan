@@ -7,6 +7,7 @@ import {
   UpdateUserRequest,
   User,
   UserListParams,
+  UserName,
   UserPage,
 } from './user.models';
 
@@ -56,6 +57,15 @@ export class UsersService {
 
   get(id: string): Observable<User> {
     return this.http.get<User>(`${this.usersUrl}/${id}`);
+  }
+
+  findNames(ids: readonly string[]): Observable<UserName[]> {
+    let params = new HttpParams();
+    for (const id of ids) {
+      params = params.append('ids', id);
+    }
+
+    return this.http.get<UserName[]>(`${this.usersUrl}/names`, { params });
   }
 
   create(request: CreateUserRequest): Observable<User> {

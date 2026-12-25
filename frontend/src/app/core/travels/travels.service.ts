@@ -6,6 +6,7 @@ import {
   CreateTravelRequest,
   ReassignTravelsResponse,
   Travel,
+  TravelPage,
   UpdateTravelRequest,
 } from './travel.models';
 
@@ -31,6 +32,12 @@ export class TravelsService {
 
   listAll(): Observable<Travel[]> {
     return this.http.get<Travel[]>(this.travelsUrl);
+  }
+
+  upcoming(page = 0, size = 20): Observable<TravelPage> {
+    const params = new HttpParams().set('page', page).set('size', size);
+
+    return this.http.get<TravelPage>(`${this.travelsUrl}/upcoming`, { params });
   }
 
   get(id: string): Observable<Travel> {

@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import {
   ActivatedRouteSnapshot,
@@ -8,8 +9,8 @@ import {
 } from '@angular/router';
 import { Observable, firstValueFrom, of, throwError } from 'rxjs';
 
-import { AuthService } from '../auth.service';
 import { CurrentUser, TokenResponse } from '../auth.models';
+import { AuthService } from '../auth.service';
 import { Role } from '../roles';
 import { guestGuard, homeGuard, roleGuard, roleMatchGuard } from './auth.guard';
 
@@ -106,7 +107,7 @@ describe('roleGuard', () => {
     expect(result).toBe(true);
   });
 
-  it('should redirect an unauthorized user to their own homepage', async () => {
+  it('should redirect an unauthorized user to their role homepage', async () => {
     currentUser = { id: 'user-2', username: 'traveler', role: 'TRAVELER' };
 
     const result = await runGuard({ roles: ['ADMIN'] });

@@ -44,6 +44,7 @@ describe('TravelersPage', () => {
     endDate: '2027-01-15',
     durationDays: 5,
     capacity: 2,
+    price: 499.99,
     managerId: 'manager-1',
     version: 0,
     destinations: [],

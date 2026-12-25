@@ -1,0 +1,11 @@
+.travel-detail-page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1.5rem 0;
+}
+
+@media (max-width: 576px) {
+  .travel-detail-page {
+    padding-top: 1rem;
+  }
+}

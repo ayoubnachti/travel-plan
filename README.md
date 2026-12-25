@@ -59,6 +59,16 @@ Frontend setup and commands: [Frontend README](frontend/README.md).
 - bash (Git Bash on Windows).
 - openssl (ships with Git Bash, macOS and Linux).
 - JDK 25 only if you build or test a service outside Docker (`./mvnw` in `backend/<service>`).
+- curl and jq only for the demo data script below (curl ships with Git Bash; Windows:
+  `winget install jqlang.jq`, then open a new Git Bash).
+
+Demo data (optional, stack running): `scripts/demo-data.sh` creates 2 travel managers, 4 travelers
+and 4 priced travels (2 past, 2 upcoming) through the gateway. Safe to re-run: existing ones are
+skipped. It needs `USER_ADMIN_PASSWORD` (from `.env`) and `DEMO_USER_PASSWORD` (the demo users'
+password, 12+ characters):
+```bash
+USER_ADMIN_PASSWORD=... DEMO_USER_PASSWORD=... ./scripts/demo-data.sh
+```
 
 ### Start
 ```bash
@@ -136,7 +146,8 @@ curl -s http://127.0.0.1:8080/api/auth/register -H 'Content-Type: application/js
 ```
 
 Endpoints, tokens, cookie and known limits: [docs/auth.md](docs/auth.md). Users CRUD:
-[docs/users-api.md](docs/users-api.md). Travelers per travel (bookings, capacity, `travel.deleted`):
+[docs/users-api.md](docs/users-api.md). Travel offers, ownership, browse and detail:
+[docs/travel-api.md](docs/travel-api.md). Travelers per travel (bookings, capacity, `travel.deleted`):
 [docs/booking-api.md](docs/booking-api.md). How `travel` publishes `travel.deleted` (outbox, relay, contract):
 [docs/travel-events.md](docs/travel-events.md). How `user` publishes `user.deleted` and booking frees the
 places: [docs/user-events.md](docs/user-events.md). Payment methods CRUD (Stripe marked unavailable, 409 on
