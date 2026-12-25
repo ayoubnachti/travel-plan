@@ -1,18 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import {
-  ActivatedRouteSnapshot,
-  CanActivateFn,
-  CanMatchFn,
-  Router,
-  UrlTree,
-} from '@angular/router';
+import { ActivatedRouteSnapshot, CanActivateFn, Router, UrlTree } from '@angular/router';
 import { Observable, firstValueFrom, of, throwError } from 'rxjs';
 
 import { CurrentUser, TokenResponse } from '../auth.models';
 import { AuthService } from '../auth.service';
 import { Role } from '../roles';
-import { guestGuard, homeGuard, roleGuard, roleMatchGuard } from './auth.guard';
+import { guestGuard, homeGuard, roleGuard } from './auth.guard';
 
 describe('roleGuard', () => {
   let isAuthenticated: boolean;
@@ -62,14 +56,6 @@ describe('roleGuard', () => {
       TestBed.runInInjectionContext(() => guard({} as never, {} as never)) as Observable<
         boolean | UrlTree
       >,
-    );
-  }
-
-  function runMatchGuard(roles: readonly Role[]): Promise<boolean | UrlTree> {
-    return firstValueFrom(
-      TestBed.runInInjectionContext(() =>
-        (roleMatchGuard as CanMatchFn)({ data: { roles } } as never, [], {} as never),
-      ) as Observable<boolean | UrlTree>,
     );
   }
 
@@ -129,16 +115,6 @@ describe('roleGuard', () => {
 
     currentUser = { id: 'user-1', username: 'admin', role: 'ADMIN' };
     expect(await runGuard({ roles: ['TRAVEL_MANAGER'] })).toBe(true);
-  });
-
-  it('should select a page variant only when its required role is met', async () => {
-    currentUser = { id: 'user-3', username: 'manager', role: 'TRAVEL_MANAGER' };
-    expect(await runMatchGuard(['ADMIN'])).toBe(false);
-    expect(await runMatchGuard(['TRAVEL_MANAGER'])).toBe(true);
-
-    currentUser = { id: 'user-1', username: 'admin', role: 'ADMIN' };
-    expect(await runMatchGuard(['ADMIN'])).toBe(true);
-    expect(await runMatchGuard(['TRAVEL_MANAGER'])).toBe(true);
   });
 
   it('should allow any signed-in user when no route roles are specified', async () => {

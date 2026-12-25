@@ -1,12 +1,28 @@
 <section class="travelers-page">
   <div class="mb-4">
-    <h1 class="h3 fw-bold mb-1">Travelers</h1>
-    <p class="text-secondary mb-0">Manage travelers assigned to a travel.</p>
+    <h1 class="h3 fw-bold mb-1">Subscribers</h1>
+    <p class="text-secondary mb-0">See who subscribed to a travel and remove someone.</p>
   </div>
 
   <div class="card border-0 shadow-sm">
     <div class="card-body p-4">
-      @if (loadingTravels()) {
+      @if (loadingUser()) {
+        <output class="d-block text-center py-4">
+          <span class="spinner-border text-primary" aria-hidden="true"></span>
+          <span class="d-block text-secondary mt-2 mb-0">Loading your account...</span>
+        </output>
+      } @else if (userError()) {
+        <div class="alert alert-danger" role="alert">
+          {{ userError() }}
+          <button
+            class="btn btn-sm btn-outline-danger ms-2"
+            type="button"
+            (click)="loadCurrentUser()"
+          >
+            Retry
+          </button>
+        </div>
+      } @else if (loadingTravels()) {
         <output class="d-block text-center py-4">
           <span class="spinner-border text-primary" aria-hidden="true"></span>
           <span class="d-block text-secondary mt-2 mb-0">Loading travels...</span>
@@ -18,7 +34,7 @@
             Retry
           </button>
         </div>
-      } @else {
+      } @else if (currentUser()) {
         <div class="mb-4">
           <label for="travel-select" class="form-label">Travel</label>
           <select
@@ -55,57 +71,59 @@
             <div class="alert alert-danger" role="alert">{{ actionError() }}</div>
           }
 
-          @if (loadingTravelers()) {
-            <output class="d-block text-secondary mb-3">Loading available travelers...</output>
-          } @else if (travelersError()) {
-            <div class="alert alert-danger" role="alert">
-              {{ travelersError() }}
-              <button
-                class="btn btn-sm btn-outline-danger ms-2"
-                type="button"
-                (click)="loadTravelers()"
-              >
-                Retry
-              </button>
-            </div>
-          } @else {
-            <div class="row g-3 align-items-end mb-4">
-              <div class="col-12 col-md-8">
-                <label for="traveler-select" class="form-label">Add traveler</label>
-                <select
-                  id="traveler-select"
-                  class="form-select"
-                  [ngModel]="selectedTravelerId()"
-                  (ngModelChange)="selectedTravelerId.set($event)"
-                  [disabled]="adding() || bookings().length >= travel.capacity"
-                >
-                  <option value="">Select a TRAVELER</option>
-                  @for (traveler of availableTravelers(); track traveler.id) {
-                    <option [value]="traveler.id">
-                      {{ traveler.fullName }} ({{ traveler.username }})
-                    </option>
-                  }
-                </select>
-              </div>
-              <div class="col-12 col-md-4 d-grid d-md-block">
+          @if (isAdmin()) {
+            @if (loadingTravelers()) {
+              <output class="d-block text-secondary mb-3">Loading available travelers...</output>
+            } @else if (travelersError()) {
+              <div class="alert alert-danger" role="alert">
+                {{ travelersError() }}
                 <button
-                  class="btn btn-primary"
+                  class="btn btn-sm btn-outline-danger ms-2"
                   type="button"
-                  [disabled]="
-                    !selectedTravelerId() || adding() || bookings().length >= travel.capacity
-                  "
-                  (click)="addTraveler()"
+                  (click)="loadTravelers()"
                 >
-                  @if (adding()) {
-                    Adding...
-                  } @else if (bookings().length >= travel.capacity) {
-                    Travel is full
-                  } @else {
-                    Add traveler
-                  }
+                  Retry
                 </button>
               </div>
-            </div>
+            } @else {
+              <div class="row g-3 align-items-end mb-4">
+                <div class="col-12 col-md-8">
+                  <label for="traveler-select" class="form-label">Add traveler</label>
+                  <select
+                    id="traveler-select"
+                    class="form-select"
+                    [ngModel]="selectedTravelerId()"
+                    (ngModelChange)="selectedTravelerId.set($event)"
+                    [disabled]="adding() || bookings().length >= travel.capacity"
+                  >
+                    <option value="">Select a TRAVELER</option>
+                    @for (traveler of availableTravelers(); track traveler.id) {
+                      <option [value]="traveler.id">
+                        {{ traveler.fullName }} ({{ traveler.username }})
+                      </option>
+                    }
+                  </select>
+                </div>
+                <div class="col-12 col-md-4 d-grid d-md-block">
+                  <button
+                    class="btn btn-primary"
+                    type="button"
+                    [disabled]="
+                      !selectedTravelerId() || adding() || bookings().length >= travel.capacity
+                    "
+                    (click)="addTraveler()"
+                  >
+                    @if (adding()) {
+                      Adding...
+                    } @else if (bookings().length >= travel.capacity) {
+                      Travel is full
+                    } @else {
+                      Add traveler
+                    }
+                  </button>
+                </div>
+              </div>
+            }
           }
 
           @if (deletingBooking(); as booking) {
@@ -154,28 +172,44 @@
               </button>
             </div>
           } @else {
+            @if (namesError()) {
+              <div class="alert alert-warning names-error" role="alert">
+                Names could not be loaded: {{ namesError() }}
+                <button
+                  class="btn btn-sm btn-outline-secondary ms-2"
+                  type="button"
+                  (click)="loadNames()"
+                >
+                  Retry
+                </button>
+              </div>
+            }
             <div class="table-responsive">
               <table class="table table-hover align-middle mb-0">
                 <thead class="table-light">
                   <tr>
                     <th scope="col">Traveler</th>
-                    <th scope="col">Username</th>
-                    <th scope="col">Email</th>
+                    @if (isAdmin()) {
+                      <th scope="col">Username</th>
+                      <th scope="col">Email</th>
+                    }
                     <th scope="col" class="text-end">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (item of bookedTravelers(); track item.booking.id) {
+                  @for (item of subscribers(); track item.booking.id) {
                     <tr>
                       <td class="fw-semibold">
-                        @if (item.deletedUser) {
-                          Deleted user
+                        @if (item.name === null) {
+                          <span class="text-secondary fw-normal">Loading name...</span>
                         } @else {
-                          {{ item.traveler?.fullName ?? 'Unknown traveler' }}
+                          {{ item.name }}
                         }
                       </td>
-                      <td>{{ item.traveler?.username ?? item.booking.userId ?? '—' }}</td>
-                      <td>{{ item.traveler?.email ?? '—' }}</td>
+                      @if (isAdmin()) {
+                        <td>{{ item.traveler?.username ?? '—' }}</td>
+                        <td>{{ item.traveler?.email ?? '—' }}</td>
+                      }
                       <td class="text-end">
                         <button
                           class="btn btn-sm btn-outline-danger"
@@ -189,7 +223,10 @@
                     </tr>
                   } @empty {
                     <tr>
-                      <td colspan="4" class="text-center text-secondary py-5">
+                      <td
+                        [attr.colspan]="isAdmin() ? 4 : 2"
+                        class="text-center text-secondary py-5"
+                      >
                         No travelers are booked on this travel.
                       </td>
                     </tr>

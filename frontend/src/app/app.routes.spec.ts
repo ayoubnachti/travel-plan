@@ -10,7 +10,7 @@ import { of, throwError } from 'rxjs';
 
 import { AuthService } from './core/auth/auth.service';
 import { CurrentUser } from './core/auth/auth.models';
-import { guestGuard, homeGuard, roleGuard, roleMatchGuard } from './core/auth/guards/auth.guard';
+import { guestGuard, homeGuard, roleGuard } from './core/auth/guards/auth.guard';
 import { ADMIN_DASHBOARD_ROLES, ALL_ROLES, TRAVEL_MANAGEMENT_ROLES } from './core/auth/roles';
 import { routes } from './app.routes';
 import { ComingSoonPage } from './features/coming-soon/coming-soon-page';
@@ -64,7 +64,7 @@ describe('app routes', () => {
     expect(shell.canActivateChild).toEqual([roleGuard]);
   });
 
-  it.each(['users', 'travelers', 'payment-methods'])('should restrict /%s to admins', (path) => {
+  it.each(['users', 'payment-methods'])('should restrict /%s to admins', (path) => {
     expect(child(path)?.data?.['roles']).toEqual(ADMIN_DASHBOARD_ROLES);
   });
 
@@ -97,15 +97,11 @@ describe('app routes', () => {
     expect(child('my-trips')?.component).toBe(MyTripsPage);
   });
 
-  it('should keep the functional travelers page for admins and coming-soon page for managers', () => {
-    const matchingRoutes = children('travelers');
-
-    expect(matchingRoutes.map((route) => route.data?.['roles'])).toEqual([
-      ADMIN_DASHBOARD_ROLES,
-      ['TRAVEL_MANAGER'],
-    ]);
-    expect(matchingRoutes.every((route) => route.canMatch?.includes(roleMatchGuard))).toBe(true);
-    expect(matchingRoutes.map((route) => route.component)).toEqual([TravelersPage, ComingSoonPage]);
+  it('should serve /travelers with one subscribers page for managers and admins', () => {
+    expect(children('travelers')).toHaveLength(1);
+    expect(child('travelers')?.component).toBe(TravelersPage);
+    expect(child('travelers')?.data?.['roles']).toEqual(TRAVEL_MANAGEMENT_ROLES);
+    expect(child('travelers')?.canMatch).toBeUndefined();
   });
 
   it('should use the functional admin pages for user and payment management', () => {
@@ -171,6 +167,16 @@ describe('role-based route redirects', () => {
     } as CurrentUser;
 
     await expect(navigateWithUser('/travels', traveler)).resolves.toBe('/browse');
+  });
+
+  it.each([
+    ['TRAVEL_MANAGER', '/travelers'],
+    ['ADMIN', '/travelers'],
+    ['TRAVELER', '/browse'],
+  ] as const)('should send a %s who opens /travelers to %s', async (role, expected) => {
+    const user = { id: 'user-1', username: 'someone', role } as CurrentUser;
+
+    await expect(navigateWithUser('/travelers', user)).resolves.toBe(expected);
   });
 
   it('should redirect a logged-out user from /browse to /login', async () => {

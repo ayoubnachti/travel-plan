@@ -71,9 +71,12 @@ The contract routes are protected independently of menu visibility.
 - `/my-trips` lists the signed-in user's upcoming, past and cancelled trips (`GET /api/bookings/me`)
   and cancels one after confirmation when the API's `canCancel` allows it. The 3-day rule is never
   computed in the browser.
-- `/travelers` provides travel selection, traveler listing and capacity (a deleted user shows as
-  "Deleted user"), adding TRAVELER accounts to a travel, and confirmed traveler removal. This
-  functional page is admin-only.
+- `/travelers` is the Subscribers page for `TRAVEL_MANAGER` and `ADMIN`: pick a travel, see who
+  subscribed and its capacity, and remove someone after confirmation. A manager sees only their own
+  travels. Names come from `GET /api/users/names` (at most 50 ids per call); a deleted user shows as
+  "Deleted user" and a name the API leaves out as "Unknown traveler". If the names call fails, the
+  list and Remove still work and Retry loads the names again. Only the admin sees usernames, emails
+  and "Add traveler" (TRAVELER accounts from `GET /api/users`, which a manager never calls).
 - `/payment-methods` provides payment-method CRUD and HTTP 409 handling for in-use provider records.
 
 Other pages not implemented in this phase show "Coming soon". The `/travelers/:id` manager page,

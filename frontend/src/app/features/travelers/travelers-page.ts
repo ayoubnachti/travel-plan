@@ -3,6 +3,8 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 
+import { CurrentUser } from '../../core/auth/auth.models';
+import { AuthService } from '../../core/auth/auth.service';
 import { Booking } from '../../core/bookings/booking.models';
 import { BookingsService } from '../../core/bookings/bookings.service';
 import { problemMessage } from '../../core/http/problem-message';
@@ -11,6 +13,21 @@ import { TravelsService } from '../../core/travels/travels.service';
 import { User } from '../../core/users/user.models';
 import { UsersService } from '../../core/users/users.service';
 
+/** `GET /api/users/names` takes 1 to 50 ids (docs/contracts.md section 2). */
+const NAMES_BATCH_SIZE = 50;
+
+export interface SubscriberRow {
+  booking: Booking;
+  /** The name to show, or `null` while the names are still loading. */
+  name: string | null;
+  /** Admin only: the loaded account, for username and email. */
+  traveler: User | null;
+}
+
+/**
+ * Subscribers of a travel (docs/contracts.md section 10). A manager sees their own travels and
+ * the names only; the admin sees every travel, usernames and emails, and can add a traveler.
+ */
 @Component({
   selector: 'app-travelers-page',
   imports: [CommonModule, FormsModule],
@@ -18,27 +35,38 @@ import { UsersService } from '../../core/users/users.service';
   templateUrl: './travelers-page.html',
 })
 export class TravelersPage {
+  private readonly authService = inject(AuthService);
   private readonly travelsService = inject(TravelsService);
   private readonly bookingsService = inject(BookingsService);
   private readonly usersService = inject(UsersService);
   private bookingRequestSequence = 0;
+  private namesRequestSequence = 0;
+
+  readonly currentUser = signal<CurrentUser | null>(null);
+  readonly isAdmin = computed(() => this.currentUser()?.role === 'ADMIN');
 
   readonly travels = signal<Travel[]>([]);
   readonly travelers = signal<User[]>([]);
   readonly bookings = signal<Booking[]>([]);
+  /** Full names by user id, from `GET /api/users/names`. */
+  readonly namesById = signal<ReadonlyMap<string, string>>(new Map());
   readonly selectedTravelId = signal('');
   readonly selectedTravelerId = signal('');
   readonly deletingBooking = signal<Booking | null>(null);
 
+  readonly loadingUser = signal(false);
   readonly loadingTravels = signal(false);
   readonly loadingTravelers = signal(false);
   readonly loadingBookings = signal(false);
+  readonly loadingNames = signal(false);
   readonly adding = signal(false);
   readonly removing = signal(false);
 
+  readonly userError = signal('');
   readonly travelsError = signal('');
   readonly travelersError = signal('');
   readonly bookingsError = signal('');
+  readonly namesError = signal('');
   readonly actionError = signal('');
 
   readonly selectedTravel = computed(
@@ -54,26 +82,62 @@ export class TravelersPage {
     return this.travelers().filter((traveler) => !bookedIds.has(traveler.id));
   });
 
-  readonly bookedTravelers = computed(() => {
+  readonly subscribers = computed<SubscriberRow[]>(() => {
     const travelerById = new Map(this.travelers().map((traveler) => [traveler.id, traveler]));
-    return this.bookings().map((booking) => ({
-      booking,
-      // A null userId means the user was deleted (docs/contracts.md section 4).
-      deletedUser: booking.userId === null,
-      traveler: booking.userId === null ? null : (travelerById.get(booking.userId) ?? null),
-    }));
+    const names = this.namesById();
+    const loadingNames = this.loadingNames();
+
+    return this.bookings().map((booking) => {
+      const userId = booking.userId;
+      if (userId === null) {
+        // A null userId means the user was deleted (docs/contracts.md section 4).
+        return { booking, name: 'Deleted user', traveler: null };
+      }
+      const name = names.get(userId) ?? (loadingNames ? null : 'Unknown traveler');
+      return { booking, name, traveler: travelerById.get(userId) ?? null };
+    });
   });
 
   constructor() {
-    this.loadTravels();
-    this.loadTravelers();
+    this.loadCurrentUser();
+  }
+
+  /** Nothing else loads until the role is known: it decides which travels and calls are allowed. */
+  loadCurrentUser(): void {
+    this.loadingUser.set(true);
+    this.userError.set('');
+
+    this.authService.getCurrentUser().subscribe({
+      next: (user) => {
+        this.currentUser.set(user);
+        this.loadingUser.set(false);
+        this.loadTravels();
+        // GET /api/users is ADMIN only: a manager gets 403.
+        if (this.isAdmin()) {
+          this.loadTravelers();
+        }
+      },
+      error: (error: unknown) => {
+        this.userError.set(problemMessage(error, 'Unable to load your account.'));
+        this.loadingUser.set(false);
+      },
+    });
   }
 
   loadTravels(): void {
+    const user = this.currentUser();
+    if (!user) {
+      return;
+    }
+
     this.loadingTravels.set(true);
     this.travelsError.set('');
 
-    this.travelsService.listAll().subscribe({
+    const request = this.isAdmin()
+      ? this.travelsService.listAll()
+      : this.travelsService.listByManager(user.id);
+
+    request.subscribe({
       next: (travels) => {
         this.travels.set(travels);
         this.loadingTravels.set(false);
@@ -85,6 +149,7 @@ export class TravelersPage {
           } else {
             this.selectedTravelId.set('');
             this.bookings.set([]);
+            this.clearNames();
           }
         }
       },
@@ -96,6 +161,10 @@ export class TravelersPage {
   }
 
   loadTravelers(): void {
+    if (!this.isAdmin()) {
+      return;
+    }
+
     this.loadingTravelers.set(true);
     this.travelersError.set('');
 
@@ -138,6 +207,9 @@ export class TravelersPage {
   }
 
   loadBookings(travelId = this.selectedTravelId(), sequence = ++this.bookingRequestSequence): void {
+    // The names of the previous list must never show next to the new one.
+    this.clearNames();
+
     if (!travelId) {
       this.bookings.set([]);
       return;
@@ -153,6 +225,7 @@ export class TravelersPage {
         }
         this.bookings.set(bookings);
         this.loadingBookings.set(false);
+        this.loadNames();
       },
       error: (error: unknown) => {
         if (sequence !== this.bookingRequestSequence || travelId !== this.selectedTravelId()) {
@@ -164,11 +237,57 @@ export class TravelersPage {
     });
   }
 
+  /**
+   * Names of the loaded subscribers, for both roles. At most 50 ids per call, no call without
+   * ids. If it fails, the list stays usable and shows "Unknown traveler".
+   */
+  loadNames(): void {
+    const sequence = ++this.namesRequestSequence;
+    const ids = [
+      ...new Set(
+        this.bookings()
+          .map((booking) => booking.userId)
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+
+    this.namesById.set(new Map());
+    this.namesError.set('');
+
+    if (!ids.length) {
+      this.loadingNames.set(false);
+      return;
+    }
+
+    const batches: string[][] = [];
+    for (let start = 0; start < ids.length; start += NAMES_BATCH_SIZE) {
+      batches.push(ids.slice(start, start + NAMES_BATCH_SIZE));
+    }
+
+    this.loadingNames.set(true);
+    forkJoin(batches.map((batch) => this.usersService.findNames(batch))).subscribe({
+      next: (answers) => {
+        if (sequence !== this.namesRequestSequence) {
+          return;
+        }
+        this.namesById.set(new Map(answers.flat().map((user) => [user.id, user.fullName])));
+        this.loadingNames.set(false);
+      },
+      error: (error: unknown) => {
+        if (sequence !== this.namesRequestSequence) {
+          return;
+        }
+        this.namesError.set(problemMessage(error, 'Unable to load the names.'));
+        this.loadingNames.set(false);
+      },
+    });
+  }
+
   addTraveler(): void {
     const travel = this.selectedTravel();
     const travelerId = this.selectedTravelerId();
 
-    if (!travel || !travelerId || this.adding()) {
+    if (!this.isAdmin() || !travel || !travelerId || this.adding()) {
       return;
     }
 
@@ -228,5 +347,13 @@ export class TravelersPage {
         this.removing.set(false);
       },
     });
+  }
+
+  /** Drops the names and makes any names answer still on its way be ignored. */
+  private clearNames(): void {
+    this.namesRequestSequence++;
+    this.namesById.set(new Map());
+    this.namesError.set('');
+    this.loadingNames.set(false);
   }
 }
