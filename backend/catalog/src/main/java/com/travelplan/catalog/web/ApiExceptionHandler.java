@@ -19,6 +19,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
+    @ExceptionHandler(SearchUnavailableException.class)
+    ProblemDetail unavailable(SearchUnavailableException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Search is temporarily unavailable.");
+    }
+
     /** A real bug: logged with its stack trace, answered without it. */
     @ExceptionHandler(Exception.class)
     ProblemDetail unexpected(Exception e) {

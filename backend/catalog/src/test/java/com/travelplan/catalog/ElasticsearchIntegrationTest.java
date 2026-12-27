@@ -1,7 +1,13 @@
-package com.travelplan.catalog;
+package com.travelplan.catalog.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.travelplan.catalog.CatalogApplication;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,8 +52,43 @@ class ElasticsearchIntegrationTest {
     @Autowired
     private ElasticsearchClient elasticsearchClient;
 
+    @Autowired
+    private SearchIndex searchIndex;
+
     @Test
     void shouldConnectToElasticsearch() throws Exception {
         assertThat(elasticsearchClient.ping().value()).isTrue();
+    }
+
+    @Test
+    void searchesMappedTravelsAndIgnoresLowerVersions() {
+        searchIndex.ensureIndex();
+        UUID travelId = UUID.randomUUID();
+        LocalDate start = LocalDate.now(ZoneOffset.UTC).plusDays(30);
+        TravelSavedEvent current = event(UUID.randomUUID(), travelId, 3, "Sahara sunrise update", start);
+        searchIndex.saved(current);
+        searchIndex.saved(event(UUID.randomUUID(), travelId, 2, "Sahara sunrise old", start));
+
+        SearchPage result = searchIndex.search("Sahara", 0, 20);
+        assertThat(result.content()).hasSize(1);
+        assertThat(result.content().getFirst().title()).isEqualTo("Sahara sunrise update");
+        assertThat(searchIndex.suggest("Sa")).extracting(Suggestion::text).contains("Sahara sunrise update");
+    }
+
+    @Test
+    void tombstonePreventsLateSavedEventsFromRestoringTravel() {
+        searchIndex.ensureIndex();
+        UUID travelId = UUID.randomUUID();
+        LocalDate start = LocalDate.now(ZoneOffset.UTC).plusDays(30);
+        searchIndex.deleted(new TravelDeletedEvent(UUID.randomUUID(), travelId));
+        searchIndex.saved(event(UUID.randomUUID(), travelId, 1, "Tombstoned Merzouga", start));
+
+        assertThat(searchIndex.search("Tombstoned", 0, 20).content()).isEmpty();
+    }
+
+    private static TravelSavedEvent event(UUID eventId, UUID travelId, long version, String title, LocalDate start) {
+        return new TravelSavedEvent(eventId, travelId, version, title, "Desert trip", start, start.plusDays(4), 5,
+                12, new BigDecimal("499.00"), UUID.randomUUID(), List.of(new NamedValue(null, "Merzouga")),
+                List.of(), List.of(), List.of());
     }
 }

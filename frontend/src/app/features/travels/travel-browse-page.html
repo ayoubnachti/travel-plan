@@ -4,6 +4,62 @@
     <p class="text-secondary mb-0">Find your next trip.</p>
   </header>
 
+  <div class="position-relative mb-3">
+    <label class="form-label" for="travel-search">Search travels and destinations</label>
+    <div class="input-group">
+      <input
+        id="travel-search"
+        class="form-control"
+        type="search"
+        autocomplete="off"
+        [value]="query()"
+        (input)="onQuery($any($event.target).value)"
+        (keydown)="onSearchKeydown($event)"
+        [attr.aria-expanded]="suggestions().length > 0"
+        aria-controls="travel-suggestions"
+        role="combobox"
+        aria-autocomplete="list"
+      />
+      <button class="btn btn-primary" type="button" (click)="search()">Search</button>
+    </div>
+    @if (suggestions().length) {
+      <ul
+        id="travel-suggestions"
+        class="list-group position-absolute w-100 shadow"
+        role="listbox"
+        style="z-index: 5"
+      >
+        @for (
+          suggestion of suggestions();
+          track suggestion.type + suggestion.text;
+          let i = $index
+        ) {
+          <li
+            class="list-group-item p-0"
+            role="option"
+            [attr.aria-selected]="activeSuggestion() === i"
+          >
+            <button
+              class="btn btn-link text-start text-decoration-none w-100 px-3 py-2"
+              type="button"
+              [class.active]="activeSuggestion() === i"
+              (click)="chooseSuggestion(suggestion)"
+            >
+              <span class="badge text-bg-secondary me-2">{{
+                suggestion.type === 'TRAVEL' ? 'Travel' : 'Destination'
+              }}</span>
+              {{ suggestion.text }}
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+
+  @if (fallbackMessage()) {
+    <div class="alert alert-warning" role="status">{{ fallbackMessage() }}</div>
+  }
+
   @if (loading()) {
     <output class="d-block text-center py-5" aria-live="polite">
       <span class="spinner-border text-primary" aria-hidden="true"></span>
@@ -17,7 +73,9 @@
       </button>
     </div>
   } @else if (travels().length === 0) {
-    <output class="alert alert-info mb-0 d-block"> No upcoming travels found. </output>
+    <output class="alert alert-info mb-0 d-block">
+      {{ activeSearch() ? 'No matching upcoming travels found.' : 'No upcoming travels found.' }}
+    </output>
   } @else {
     <div class="row g-3">
       @for (travel of travels(); track travel.id) {

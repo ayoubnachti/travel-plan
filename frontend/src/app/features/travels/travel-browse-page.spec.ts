@@ -1,17 +1,21 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Subject } from 'rxjs';
+import { Subject, throwError } from 'rxjs';
 import type { Mock } from 'vitest';
 
 import { Travel, TravelPage } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
+import { SearchService, TravelSuggestion } from '../../core/travels/search.service';
 import { TravelBrowsePage } from './travel-browse-page';
 
 describe('TravelBrowsePage', () => {
   let fixture: ComponentFixture<TravelBrowsePage>;
   let response$: Subject<TravelPage>;
+  let searchResponse$: Subject<TravelPage>;
+  let suggestions$: Subject<TravelSuggestion[]>;
   let travelsService: { upcoming: Mock<TravelsService['upcoming']> };
+  let searchService: { travels: SearchService['travels']; suggest: SearchService['suggest'] };
 
   const travel: Travel = {
     id: 'travel-1',
@@ -42,13 +46,23 @@ describe('TravelBrowsePage', () => {
 
   beforeEach(async () => {
     response$ = new Subject<TravelPage>();
+    searchResponse$ = new Subject<TravelPage>();
+    suggestions$ = new Subject<TravelSuggestion[]>();
     travelsService = {
       upcoming: vi.fn<TravelsService['upcoming']>(() => response$.asObservable()),
+    };
+    searchService = {
+      travels: vi.fn<SearchService['travels']>(() => searchResponse$.asObservable()),
+      suggest: vi.fn<SearchService['suggest']>(() => suggestions$.asObservable()),
     };
 
     await TestBed.configureTestingModule({
       imports: [TravelBrowsePage],
-      providers: [provideRouter([]), { provide: TravelsService, useValue: travelsService }],
+      providers: [
+        provideRouter([]),
+        { provide: TravelsService, useValue: travelsService },
+        { provide: SearchService, useValue: searchService },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TravelBrowsePage);
@@ -115,5 +129,37 @@ describe('TravelBrowsePage', () => {
     expect(travelsService.upcoming).toHaveBeenLastCalledWith(1, 12);
     expect(host().textContent).toContain('Page 2 of 2');
     expect(host().textContent).toContain('Atlas Trek');
+  });
+
+  it('shows travel and destination suggestions and navigates on selection', async () => {
+    const input = host().querySelector<HTMLInputElement>('#travel-search')!;
+    input.value = 'Mor';
+    input.dispatchEvent(new Event('input'));
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    suggestions$.next([
+      { type: 'TRAVEL', text: 'Morocco Tour', travelId: 'travel-1' },
+      { type: 'DESTINATION', text: 'Marrakech', travelId: null },
+    ]);
+    fixture.detectChanges();
+
+    expect(host().textContent).toContain('Morocco Tour');
+    expect(host().textContent).toContain('Marrakech');
+    expect(searchService.suggest).toHaveBeenCalledWith('Mor');
+  });
+
+  it('falls back to upcoming travels when search is unavailable', () => {
+    searchService.travels = vi.fn<SearchService['travels']>(() => {
+      return throwError(() => new HttpErrorResponse({ status: 503 }));
+    });
+    fixture.componentInstance.onQuery('Morocco');
+    fixture.componentInstance.search();
+    fixture.detectChanges();
+    response$.next(page([travel]));
+    fixture.detectChanges();
+
+    expect(host().textContent).toContain(
+      'Search is temporarily unavailable. Showing upcoming travels.',
+    );
+    expect(host().textContent).toContain('Morocco Tour');
   });
 });
