@@ -99,6 +99,42 @@ describe('BookingsService', () => {
     request.flush(trips);
   });
 
+  it('should load the places left on a travel', () => {
+    const places = { travelId: 'travel-1', capacity: 12, placesLeft: 4 };
+
+    service.places('travel-1').subscribe((response) => {
+      expect(response).toEqual(places);
+    });
+
+    const request = httpTesting.expectOne(
+      (req) => req.url === '/api/bookings/places' && req.params.get('travelId') === 'travel-1',
+    );
+    expect(request.request.method).toBe('GET');
+    request.flush(places);
+  });
+
+  it('should subscribe myself with only the travel id', () => {
+    service.subscribe('travel-1').subscribe();
+
+    const request = httpTesting.expectOne('/api/bookings');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ travelId: 'travel-1' });
+    request.flush(
+      {
+        id: 'booking-1',
+        travelId: 'travel-1',
+        userId: 'traveler-1',
+        createdAt: '2026-12-17T00:00:00Z',
+        status: 'CONFIRMED',
+        amountPaid: 0,
+        paidWith: null,
+        paymentId: null,
+        cancelledAt: null,
+      },
+      { status: 201, statusText: 'Created' },
+    );
+  });
+
   it('should remove a booking', () => {
     service.remove('booking-1').subscribe();
 

@@ -61,7 +61,16 @@ The contract routes are protected independently of menu visibility.
 ## Available features
 
 - `/browse` displays upcoming travels with destinations, dates, capacity and price.
-- `/browse/:id` displays the details of a selected travel.
+- `/browse/:id` displays the details of a selected travel, then how many places are left
+  (`GET /api/bookings/places`) and one line about subscribing, the first that is true: you manage
+  this travel; you are subscribed (an active booking in `GET /api/bookings/me`, with a link to My
+  trips); subscriptions are closed (fewer than 3 days left, `startDate` minus today in UTC, also once
+  the travel has started); the travel is full; otherwise the Subscribe button
+  (`POST /api/bookings` with only `travelId`, confirmed at once until payment arrives in L7). The
+  3-day rule is computed in the browser only to show it: the API still decides. After an error the
+  page shows the API's `detail` and reloads `/me` and the places; after a 503, a 504 or a network
+  error an active booking in `/me` wins over the error. If the places fail, the button stays; if
+  `/me` or the current user fails, Retry replaces the button.
 - `/travels` provides travel list/details, CRUD, price editing, optimistic-locking updates, and
   management of destinations, activities, accommodations and transports. It is available to
   `TRAVEL_MANAGER` and `ADMIN`. Managers can manage only their own travels; the backend derives

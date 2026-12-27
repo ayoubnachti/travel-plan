@@ -36,3 +36,15 @@ export interface AddBookingRequest {
   travelId: string;
   userId: string;
 }
+
+/** `POST /api/bookings` to subscribe myself. `paymentId` comes in L7. */
+export interface SubscribeRequest {
+  travelId: string;
+}
+
+/** `GET /api/bookings/places`. `placesLeft` is a hint, never below 0. */
+export interface PlacesLeft {
+  travelId: string;
+  capacity: number;
+  placesLeft: number;
+}

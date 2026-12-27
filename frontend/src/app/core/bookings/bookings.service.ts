@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
-import { AddBookingRequest, Booking, MyTrip } from './booking.models';
+import { AddBookingRequest, Booking, MyTrip, PlacesLeft, SubscribeRequest } from './booking.models';
 
 @Injectable({
   providedIn: 'root',
@@ -21,6 +21,19 @@ export class BookingsService {
     return this.http.get<MyTrip[]>(`${this.bookingsUrl}/me`);
   }
 
+  /** Places left on a travel, for the detail page. */
+  places(travelId: string): Observable<PlacesLeft> {
+    const params = new HttpParams().set('travelId', travelId);
+    return this.http.get<PlacesLeft>(`${this.bookingsUrl}/places`, { params });
+  }
+
+  /** Subscribe myself. In L5 the booking is confirmed at once (201). */
+  subscribe(travelId: string): Observable<Booking> {
+    const request: SubscribeRequest = { travelId };
+    return this.http.post<Booking>(this.bookingsUrl, request);
+  }
+
+  /** Admin only: add a traveler to a travel. */
   add(request: AddBookingRequest): Observable<Booking> {
     return this.http.post<Booking>(this.bookingsUrl, request);
   }
