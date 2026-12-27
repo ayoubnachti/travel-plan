@@ -21,8 +21,9 @@ import org.springframework.context.annotation.Configuration;
  * {@code travel.deleted}. A message rejected after its retries goes to
  * {@code booking.dlx} → {@code booking.travel-deleted.dlq}, where it waits to
  * be looked at.</li>
- * <li>{@code booking.travel-saved}: durable queue for {@code travel.saved}; L4
- * declares it before the L5 consumer is added.</li>
+ * <li>{@code booking.travel-saved}: booking's queue for {@code travel.saved},
+ * read by TravelSavedListener, dead-lettered the same way to
+ * {@code booking.travel-saved.dlq}.</li>
  * <li>{@code user.events}: user's exchange, declared here with the same
  * arguments as in user (TP-16).</li>
  * <li>{@code booking.user-deleted}: booking's queue for {@code user.deleted},

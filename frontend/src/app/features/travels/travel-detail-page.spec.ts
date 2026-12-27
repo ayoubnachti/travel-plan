@@ -1,9 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { Subject, of } from 'rxjs';
+import { NEVER, Subject, of } from 'rxjs';
 import type { Mock } from 'vitest';
 
+import { AuthService } from '../../core/auth/auth.service';
+import { BookingsService } from '../../core/bookings/bookings.service';
 import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { UserName } from '../../core/users/user.models';
@@ -56,6 +58,9 @@ describe('TravelDetailPage', () => {
         },
         { provide: TravelsService, useValue: travelsService },
         { provide: UsersService, useValue: usersService },
+        // The subscribe panel has its own tests: here it only has to be placed.
+        { provide: AuthService, useValue: { getCurrentUser: () => NEVER } },
+        { provide: BookingsService, useValue: { myTrips: () => NEVER, places: () => NEVER } },
       ],
     }).compileComponents();
 
@@ -79,6 +84,15 @@ describe('TravelDetailPage', () => {
     expect(host().querySelector('a[href="/managers/manager-1"]')?.textContent?.trim()).toBe(
       'Manager One',
     );
+  });
+
+  it('places the subscribe panel under the travel details', () => {
+    travelResponse$.next(travel);
+    fixture.detectChanges();
+
+    const panel = host().querySelector('article app-subscribe-panel');
+    expect(panel).not.toBeNull();
+    expect(panel?.previousElementSibling?.tagName).toBe('UL');
   });
 
   it('shows not-found and server-error messages', () => {

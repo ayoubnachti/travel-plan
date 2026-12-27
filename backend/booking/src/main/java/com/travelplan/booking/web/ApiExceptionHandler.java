@@ -1,6 +1,7 @@
 package com.travelplan.booking.web;
 
 import com.travelplan.booking.booking.BookingConflictException;
+import com.travelplan.booking.booking.BookingForbiddenException;
 import com.travelplan.booking.booking.BookingNotFoundException;
 import com.travelplan.booking.client.DependencyUnavailableException;
 import com.travelplan.booking.client.RemoteNotFoundException;
@@ -28,19 +29,25 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
     }
 
+    @ExceptionHandler(BookingForbiddenException.class)
+    ProblemDetail forbidden(BookingForbiddenException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
+    }
+
     @ExceptionHandler(BookingConflictException.class)
     ProblemDetail conflict(BookingConflictException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 
     /**
-     * The unique (travel_id, user_id) constraint, if the check under the lock is
-     * ever bypassed.
+     * The unique index on active bookings (Flyway V2), if the check under the lock
+     * is ever bypassed.
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     ProblemDetail dataConflict(DataIntegrityViolationException e) {
         log.info("Constraint violation answered with 409: {}", e.getMostSpecificCause().getMessage());
-        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "This traveler is already booked on this travel.");
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "This traveler is already subscribed to this travel.");
     }
 
     /**

@@ -61,19 +61,35 @@ The contract routes are protected independently of menu visibility.
 ## Available features
 
 - `/browse` displays upcoming travels with destinations, dates, capacity and price.
-- `/browse/:id` displays the details of a selected travel.
+- `/browse/:id` displays the details of a selected travel, then how many places are left
+  (`GET /api/bookings/places`) and one line about subscribing, the first that is true: you manage
+  this travel; you are subscribed (an active booking in `GET /api/bookings/me`, with a link to My
+  trips); subscriptions are closed (fewer than 3 days left, `startDate` minus today in UTC, also once
+  the travel has started); the travel is full; otherwise the Subscribe button
+  (`POST /api/bookings` with only `travelId`, confirmed at once until payment arrives in L7). The
+  3-day rule is computed in the browser only to show it: the API still decides. After an error the
+  page shows the API's `detail` and reloads `/me` and the places; after a 503, a 504 or a network
+  error an active booking in `/me` wins over the error. If the places fail, the button stays; if
+  `/me` or the current user fails, Retry replaces the button.
 - `/travels` provides travel list/details, CRUD, price editing, optimistic-locking updates, and
   management of destinations, activities, accommodations and transports. It is available to
   `TRAVEL_MANAGER` and `ADMIN`. Managers can manage only their own travels; the backend derives
   ownership from the signed-in identity.
 - `/users` provides user search, role filtering, pagination, account CRUD and travel-manager
   reassignment when deletion conflicts with assigned travels.
-- `/travelers` provides travel selection, traveler listing and capacity, adding TRAVELER accounts
-  to a travel, and confirmed traveler removal. This functional page is admin-only.
+- `/my-trips` lists the signed-in user's upcoming, past and cancelled trips (`GET /api/bookings/me`)
+  and cancels one after confirmation when the API's `canCancel` allows it. The 3-day rule is never
+  computed in the browser.
+- `/travelers` is the Subscribers page for `TRAVEL_MANAGER` and `ADMIN`: pick a travel, see who
+  subscribed and its capacity, and remove someone after confirmation. A manager sees only their own
+  travels. Names come from `GET /api/users/names` (at most 50 ids per call); a deleted user shows as
+  "Deleted user" and a name the API leaves out as "Unknown traveler". If the names call fails, the
+  list and Remove still work and Retry loads the names again. Only the admin sees usernames, emails
+  and "Add traveler" (TRAVELER accounts from `GET /api/users`, which a manager never calls).
 - `/payment-methods` provides payment-method CRUD and HTTP 409 handling for in-use provider records.
 
 Other pages not implemented in this phase show "Coming soon". The `/travelers/:id` manager page,
-My trips, profile, dashboard, feedback and reports are examples.
+profile, dashboard, feedback and reports are examples.
 
 Search on `/users` is performed in the browser against the currently loaded page because the users
 API exposes no search parameter.

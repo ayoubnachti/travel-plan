@@ -43,3 +43,19 @@ Deleting a traveler is simple: their bookings must be cancelled. Deleting a mana
 - Deleting a user needs `travel` to be up (for managers) and RabbitMQ to deliver the event (for travelers).
 - A deleted user is gone, and so are their bookings.
 - A manager's travels are moved with one call, which also raises each travel's version, so an edit built on an older copy gets 409.
+
+## Amendment (TP-103, 2026-12-22): a deleted user's bookings stay
+
+The Decision says that `booking` deletes a deleted user's bookings. This changes.
+
+**Before.** `booking` deleted the user's bookings.
+
+**Now.** `booking` keeps them.
+
+- An upcoming booking is cancelled, without a refund. Its place is free again.
+- A trip that already started stays confirmed.
+- Every booking of the user, cancelled ones included, loses its `user_id`. The web app shows "Deleted user".
+
+**Why.** Trips, ratings and income need the history. The user is still deleted for real in `user`. Only an anonymous booking stays.
+
+Details: `docs/booking-api.md` and `docs/user-events.md`.

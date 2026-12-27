@@ -352,6 +352,9 @@ My trips. Any role. All my bookings, whatever the status, latest departure first
 
 `canCancel` already applies the 3-day rule. The web app does not compute it again.
 
+`travel` is `null` and `canCancel` is `false` when booking has no copy of the travel yet. A republish
+fills it.
+
 ### GET /api/bookings?travelId= (L5)
 
 The subscriber list. The travel's manager, or `ADMIN`.

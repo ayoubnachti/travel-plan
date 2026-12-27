@@ -18,7 +18,7 @@ Every endpoint requires `Authorization: Bearer <access token>`. Errors use
 | `GET /api/travels/upcoming?page=&size=` | any | `page` defaults to 0; `size` defaults to 20 and is capped at 100 | 200 page, soonest start date first | 400 invalid page or size |
 | `POST /api/travels` | `TRAVEL_MANAGER`, `ADMIN` | Travel body | 201 travel | 400 invalid fields; 403 manager assignment mismatch; 404 manager not found; 409 assigned user is not a manager |
 | `PUT /api/travels/{id}` | travel manager, `ADMIN` | Travel body plus `version` | 200 updated travel | 400 invalid fields; 403 manager does not own it; 404 unknown travel; 409 stale version or invalid manager role |
-| `DELETE /api/travels/{id}` | travel manager, `ADMIN` | UUID path parameter | 204 | 403 manager does not own it; 404 unknown travel |
+| `DELETE /api/travels/{id}` | travel manager, `ADMIN` | UUID path parameter | 204 | 403 manager does not own it; 404 unknown travel; 409 the travel has an active booking; 503 `booking` did not answer, nothing deleted |
 | `POST /api/travels/reassign` | `ADMIN` | `{"fromManagerId":"…","toManagerId":"…"}` | 200 `{"reassigned": n}` | 400 invalid or identical ids; 404 target manager not found; 409 target is not a manager |
 | `POST /api/travels/republish` | `ADMIN` | Empty body | 202 `{"published": n}` | ProblemDetail on failure |
 
@@ -48,5 +48,33 @@ The upcoming endpoint returns:
 }
 ```
 
-Only travels starting today or later are included. Travel details are available to all roles. The
-booking-conflict check for deletion belongs to L5 and is not implemented here.
+Only travels starting today or later are included. Travel details are available to all roles.
+
+## Deleting a travel (TP-103)
+
+`TravelService.delete` checks in this order, and writes nothing before booking's answer:
+
+1. 404 unknown travel, then 403 not your travel. Neither calls `booking`.
+2. Ask `booking`: `GET /internal/bookings/active?travelId=` (`BookingApi`), through Eureka with the
+   caller's token, 1 s to connect and 2 s to read, like the `user` client. URL property
+   `travelplan.clients.booking-url`, default `http://booking`.
+3. **409** "This travel has active bookings. Remove them before deleting it." when `active` is above
+   0. A `PENDING` booking counts, because money may have moved (contracts section 3).
+4. **503** when the answer is unknown: no answer, a timeout, an error status, a 404 (booking answers
+   0 for an unknown travel, so a 404 means the route is missing), an empty body, or a body without
+   `active`. `active` is read as a boxed number, so a missing value is never taken for 0. Nothing is
+   deleted.
+5. Only with a known 0: the `travel.deleted` outbox row, then the delete, in one transaction.
+
+- **Known race, accepted:** someone can subscribe between booking's answer and the delete. Booking's
+  `travel.deleted` reader then cancels that booking and frees the place
+  ([booking-api.md](booking-api.md#the-traveldeleted-consumer)), so no active booking stays on a
+  deleted travel.
+- **A database connection is held during the call:** `TravelService` is `@Transactional` on the
+  whole class, so `delete` keeps its connection while it waits for booking (at most about 3 s). No
+  row is locked or written before the answer.
+
+Proof: `TravelServiceTest` (order of the checks, 409, 503 for no answer, a 404, an empty body and a
+missing `active`, no call to `booking` for 404 and 403), `TravelPersistenceIntegrationTest` (after
+409 and 503 the travel and its children are still there and no outbox row exists) and
+`RemoteClientsTest` (URL, parameter, token, timeout, empty body and missing `active`).

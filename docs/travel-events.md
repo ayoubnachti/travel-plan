@@ -1,9 +1,9 @@
 # Travel events (outbox → RabbitMQ)
 
-How `travel` publishes saved and deleted travel changes (TP-17, TP-102, ADR-005). The delete
-consumer is in [booking-api.md](booking-api.md#the-traveldeleted-consumer); the saved-event queue is
-declared ahead of its L5 reader. Table: [schema.md](schema.md#travel_db-tp-20). RabbitMQ rights:
-[data-stores.md](ops/data-stores.md).
+How `travel` publishes saved and deleted travel changes (TP-17, TP-102, ADR-005). Booking's readers
+are in [booking-api.md](booking-api.md): [`travel.deleted`](booking-api.md#the-traveldeleted-consumer)
+and, since TP-103, [`travel.saved`](booking-api.md#the-travelsaved-reader). Table:
+[schema.md](schema.md#travel_db-tp-20). RabbitMQ rights: [data-stores.md](ops/data-stores.md).
 
 ## Explain it in the audit
 
@@ -80,9 +80,11 @@ their stored lists from the snapshot.
 
 `description` can be `null`; all four child lists are present, including when empty. The routing
 key and body follow [contracts.md](contracts.md#travel-saved-from-travel-l4). The durable
-`booking.travel-saved` queue is declared and bound by booking, but has no consumer until L5.
-Messages wait there. `booking_svc` already has the configure, read, and write permissions needed
-to declare and bind this queue.
+`booking.travel-saved` queue is declared and bound by booking, and booking reads it (TP-103,
+`TravelSavedListener`): it keeps booking's travel copy in step for My trips, with the version rule
+and "deleted wins" ([booking-api.md](booking-api.md#the-travelsaved-reader)). The events sent in L4,
+before the reader existed, waited in the queue and are read when it starts. `booking_svc` has the
+configure, read, and write permissions needed to declare, bind and read this queue.
 
 `OutboxEventService.recordTravelSaved` serializes the snapshot, event ID, event type and request
 trace context into the same outbox table used for deletes. The existing relay publishes it to

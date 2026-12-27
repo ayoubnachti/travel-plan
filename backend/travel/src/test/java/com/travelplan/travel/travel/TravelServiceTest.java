@@ -8,6 +8,8 @@ import static org.mockito.Mockito.when;
 
 import com.travelplan.travel.client.DependencyUnavailableException;
 import com.travelplan.travel.client.RemoteNotFoundException;
+import com.travelplan.travel.client.BookingApi;
+import com.travelplan.travel.client.BookingApi.ActiveCount;
 import com.travelplan.travel.client.UserApi;
 import com.travelplan.travel.client.UserApi.UserInfo;
 import com.travelplan.travel.domain.Travel;
@@ -23,6 +25,9 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -49,6 +54,9 @@ class TravelServiceTest {
 
     @Mock
     private UserApi userApi;
+
+    @Mock
+    private BookingApi bookingApi;
 
     @InjectMocks
     private TravelService travelService;
@@ -259,14 +267,93 @@ class TravelServiceTest {
     }
 
     @Test
-    void deleteRemovesExistingTravel() {
+    void deleteAsksBookingThenRecordsTheEventThenDeletes() {
         when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+        when(bookingApi.active(travelId)).thenReturn(new ActiveCount(0));
 
         travelService.delete(travelId, UUID.randomUUID(), "ADMIN");
 
-        var order = inOrder(outboxEventService, travelRepository);
+        var order = inOrder(bookingApi, outboxEventService, travelRepository);
+        order.verify(bookingApi).active(travelId);
         order.verify(outboxEventService).recordTravelDeleted(travel);
         order.verify(travelRepository).delete(travel);
+    }
+
+    @Test
+    void ownerManagerCanDeleteWithoutActiveBookings() {
+        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+        when(bookingApi.active(travelId)).thenReturn(new ActiveCount(0));
+
+        travelService.delete(travelId, managerId, "TRAVEL_MANAGER");
+
+        verify(travelRepository).delete(travel);
+    }
+
+    @Test
+    void deleteWithAnActiveBookingIs409AndWritesNothing() {
+        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+        when(bookingApi.active(travelId)).thenReturn(new ActiveCount(1));
+
+        UUID adminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(travelId, adminId, "ADMIN"))
+                .isInstanceOf(TravelConflictException.class)
+                .hasMessage("This travel has active bookings. Remove them before deleting it.");
+
+        verifyNoInteractions(outboxEventService);
+        verify(travelRepository, never()).delete(any(Travel.class));
+    }
+
+    @Test
+    void deleteWhenBookingDoesNotAnswerIs503AndWritesNothing() {
+        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+        when(bookingApi.active(travelId)).thenThrow(new DependencyUnavailableException("booking", null));
+
+        UUID adminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(travelId, adminId, "ADMIN"))
+                .isInstanceOf(DependencyUnavailableException.class);
+
+        verifyNoInteractions(outboxEventService);
+        verify(travelRepository, never()).delete(any(Travel.class));
+    }
+
+    /**
+     * Booking answers 0 for an unknown travel: its 404 means the count is unknown,
+     * so 503.
+     */
+    @Test
+    void deleteWhenBookingAnswers404Is503AndWritesNothing() {
+        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+        when(bookingApi.active(travelId)).thenThrow(new RemoteNotFoundException("booking", "active"));
+
+        UUID adminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(travelId, adminId, "ADMIN"))
+                .isInstanceOf(DependencyUnavailableException.class)
+                .hasMessageStartingWith("The booking service is not available");
+
+        verifyNoInteractions(outboxEventService);
+        verify(travelRepository, never()).delete(any(Travel.class));
+    }
+
+    /**
+     * An empty body (null) or an answer without "active": unknown, never read as 0.
+     */
+    @ParameterizedTest
+    @NullSource
+    @MethodSource("answersWithoutActive")
+    void deleteWithoutAKnownCountIs503AndWritesNothing(ActiveCount answer) {
+        when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
+        when(bookingApi.active(travelId)).thenReturn(answer);
+
+        UUID adminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(travelId, adminId, "ADMIN"))
+                .isInstanceOf(DependencyUnavailableException.class);
+
+        verifyNoInteractions(outboxEventService);
+        verify(travelRepository, never()).delete(any(Travel.class));
+    }
+
+    static java.util.stream.Stream<ActiveCount> answersWithoutActive() {
+        return java.util.stream.Stream.of(new ActiveCount(null));
     }
 
     @Test
@@ -276,7 +363,7 @@ class TravelServiceTest {
         assertThatThrownBy(() -> travelService.delete(travelId, UUID.randomUUID(), "ADMIN"))
                 .isInstanceOf(TravelNotFoundException.class);
 
-        verifyNoInteractions(outboxEventService);
+        verifyNoInteractions(outboxEventService, bookingApi);
     }
 
     @Test
@@ -285,7 +372,7 @@ class TravelServiceTest {
 
         assertThatThrownBy(() -> travelService.delete(travelId, UUID.randomUUID(), "TRAVEL_MANAGER"))
                 .isInstanceOf(TravelAccessDeniedException.class);
-        verifyNoInteractions(outboxEventService);
+        verifyNoInteractions(outboxEventService, bookingApi);
         verify(travelRepository, never()).delete(any(Travel.class));
     }
 

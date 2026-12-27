@@ -20,7 +20,8 @@ Compose on one OCI server, deployed by Ansible. The decisions behind it are in t
 3. **Do the services work independently?** Each one has its own Maven project, image and
    database, and never reads another service's database. They talk through HTTP calls or events.
    The direct calls are the limit: adding a traveler needs `travel` and `user` up (`booking`
-   answers 503 if not), and deleting a manager needs `travel` up.
+   answers 503 if not), deleting a manager needs `travel` up, and deleting a travel needs `booking`
+   up (`travel` answers 503 if not).
 4. **Can one service be deployed, updated or scaled alone?** In design, yes: one image and one
    Compose service each. In practice, not yet: a deploy of a new commit recreates every Spring
    container at once, which gives about 40 s of errors ([ops/failover.md](ops/failover.md),
@@ -102,8 +103,8 @@ either store's health: with Elasticsearch stopped, both replicas stay healthy.
 | `gateway` | Routing, token and role check, retries, replica health check | none | every business service | |
 | `discovery` | Eureka registry, two peers (`discovery`, `discovery-2`) | none | | |
 | `user` | Users, roles, passwords, tokens, the JWKS key | `user_db` | `travel`: does a manager still have travels? | publishes `user.deleted` |
-| `travel` | Travels with destinations, activities, accommodations, transports, price, and manager ownership | `travel_db` | `user`: is the manager a `TRAVEL_MANAGER`? | publishes `travel.saved`, `travel.deleted` |
-| `booking` | Travelers on a travel, places taken | `booking_db` | `travel` (capacity, dates), `user` (is it a `TRAVELER`?) | consumes both |
+| `travel` | Travels with destinations, activities, accommodations, transports, price, and manager ownership | `travel_db` | `user`: is the manager a `TRAVEL_MANAGER`? `booking`: does the travel still have active bookings (before a delete)? | publishes `travel.saved`, `travel.deleted` |
+| `booking` | Travelers on a travel, places taken, a copy of each travel for My trips | `booking_db` | `travel` (capacity, dates), `user` (is it a `TRAVELER`?) | consumes `travel.saved`, `travel.deleted`, `user.deleted` |
 | `payment` | Payment methods | `payment_db` | | |
 | `catalog` | Search (Elasticsearch) and recommendations (Neo4j), phase 2 (TP-101); no feature code yet | none (Elasticsearch, Neo4j) | | will read `travel.events`, `user.events`, `booking.events` (L6, L9) |
 | `web` | The built admin dashboard, served by a small Caddy container | none | | |

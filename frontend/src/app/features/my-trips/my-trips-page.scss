@@ -1,0 +1,16 @@
+.my-trips-page {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 1.5rem 0;
+}
+
+.trip-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 576px) {
+  .my-trips-page {
+    padding-top: 1rem;
+  }
+}

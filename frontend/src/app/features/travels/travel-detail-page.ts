@@ -9,12 +9,13 @@ import { problemMessage } from '../../core/http/problem-message';
 import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { UsersService } from '../../core/users/users.service';
+import { SubscribePanel } from './subscribe-panel';
 
 type TravelLoadResult = { travel: Travel } | { error: unknown };
 
 @Component({
   selector: 'app-travel-detail-page',
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, SubscribePanel],
   styleUrl: './travel-detail-page.scss',
   templateUrl: './travel-detail-page.html',
 })

@@ -13,7 +13,8 @@ import lombok.NoArgsConstructor;
  * Places taken on one travel (ADR-007). Table {@code travel_seats}, Flyway V1.
  * The row is locked while a traveler is added, so the count can't go over the
  * travel's capacity. No setters: {@code booked} changes only through
- * {@link #tryBook(int)} and {@link #release()}.
+ * {@link #tryBook(int)}, {@link #release()} and {@link #releaseAll()}. The row
+ * is never deleted: a deleted travel keeps it, with 0 booked.
  */
 @Entity
 @Table(name = "travel_seats")
@@ -51,5 +52,13 @@ public class TravelSeats {
         if (booked > 0) {
             booked--;
         }
+    }
+
+    /**
+     * Gives every place back: the travel was deleted and its bookings cancelled.
+     * Call it on a locked row only.
+     */
+    public void releaseAll() {
+        booked = 0;
     }
 }
