@@ -20,10 +20,11 @@ import org.springframework.web.service.invoker.HttpServiceProxyFactory;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * Client for the user service (copied from booking's RemoteClientsConfig):
- * Spring HTTP Service Client on a load-balanced RestClient. {@code http://user}
- * goes to one live replica found in Eureka. Every call carries the caller's
- * token. Short timeouts: the gateway gives up after 5 s (ADR-020).
+ * Clients for the user and booking services (copied from booking's
+ * RemoteClientsConfig): Spring HTTP Service Client on a load-balanced
+ * RestClient. {@code http://user} and {@code http://booking} go to one live
+ * replica found in Eureka. Every call carries the caller's token. Short
+ * timeouts: the gateway gives up after 5 s (ADR-020).
  */
 @Configuration(proxyBeanMethods = false)
 class RemoteClientsConfig {
@@ -41,8 +42,8 @@ class RemoteClientsConfig {
      * Runs before the load balancer's interceptor (registered first), so the URL
      * host is still the service name.
      * <ul>
-     * <li>Sends the caller's token on: user checks it too (ADR-013). Known limit
-     * (docs/auth.md): travel has no service identity of its own.</li>
+     * <li>Sends the caller's token on: user and booking check it too (ADR-013).
+     * Known limit (docs/auth.md): travel has no service identity of its own.</li>
      * <li>No answer at all (connection refused, timeout, no live replica in Eureka)
      * becomes {@link DependencyUnavailableException} → 503.</li>
      * </ul>
@@ -65,6 +66,12 @@ class RemoteClientsConfig {
     UserApi userApi(@LoadBalanced RestClient.Builder builder,
             @Value("${travelplan.clients.user-url:http://user}") String url) {
         return client(builder, url, "user", UserApi.class);
+    }
+
+    @Bean
+    BookingApi bookingApi(@LoadBalanced RestClient.Builder builder,
+            @Value("${travelplan.clients.booking-url:http://booking}") String url) {
+        return client(builder, url, "booking", BookingApi.class);
     }
 
     /** 404 → {@link RemoteNotFoundException}; any other error status → 503. */

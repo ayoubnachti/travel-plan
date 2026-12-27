@@ -34,12 +34,16 @@ format: ADR-020. Cross-service consistency: ADR-005.
    traveler can subscribe again: a new row. The cancel changes the row only if it is still active
    and gives the place back only then, under the same lock: 20 cancels of one booking at once free
    exactly one place (`SubscriptionDatabaseTest`), and all of them answer 204.
-6. **Deleting a travel keeps its bookings** (TP-103): `travel` publishes `travel.deleted` to
-   RabbitMQ. Booking's consumer creates and locks the travel's `travel_seats` row (the same lock as
+6. **Deleting a travel keeps its bookings** (TP-103): `travel` first asks
+   `GET /internal/bookings/active` and refuses the delete with 409 while the travel has an active
+   booking (503 if booking does not answer, [travel-api.md](travel-api.md)). Then it publishes
+   `travel.deleted` to RabbitMQ. Booking's consumer creates and locks the travel's `travel_seats` row (the same lock as
    subscribing), cancels every active booking, sets `booked` to 0 and marks the travel copy
    deleted. Nothing is deleted: trips, ratings and income need the history. A subscribe that waited
    on the lock then sees the deleted copy and gets 404, so no active booking is left on a deleted
-   travel (`DeletedEventsDatabaseTest` runs both at once 40 times).
+   travel (`DeletedEventsDatabaseTest` runs both at once 40 times). Normally there is nothing left
+   to cancel; the consumer still does it for a subscribe that slips in between travel's check and
+   its delete.
 7. **Deleting a user cancels their upcoming bookings and makes all of them anonymous** (TP-16,
    TP-103): `user` publishes `user.deleted`. Booking's consumer, for each travel the user has an
    active booking on (in travel id order), locks that travel's `travel_seats` row. If the travel
@@ -51,6 +55,10 @@ format: ADR-020. Cross-service consistency: ADR-005.
    event id in `processed_events` in the same transaction as its work; the second delivery finds
    it and does nothing. A message that keeps failing is retried 3 times, then moved to a
    dead-letter queue, never lost and never looping.
+9. **The travel copy follows `travel.saved`** (TP-103): every create, update, reassign and
+   republish in `travel` sends the whole travel. Booking's reader replaces its copy when the version
+   is the same or higher, ignores an older one, and never touches a deleted travel. My trips shows
+   the new title and dates within seconds, and `canCancel` follows the new start date.
 
 ## Endpoints
 
@@ -86,8 +94,9 @@ Checks on `POST`, in this order:
 
 When the booking is made, booking also saves its copy of the travel (title, dates, price, capacity,
 manager, version) in `travel_copies`, in the same transaction (`TravelCopyWriter`): a newer or same
-version replaces it, an older one is ignored, a deleted travel's copy is never touched. The copy is
-for reads (My trips); the rules above always read the travel from `travel`. Until L4,
+version replaces it, an older one is ignored, a deleted travel's copy is never touched. The
+[`travel.saved` reader](#the-travelsaved-reader) writes it the same way between subscriptions. The
+copy is for reads (My trips); the rules above always read the travel from `travel`. Until L4,
 `travel` sends no price: the copy gets 0.
 
 How the read routes decide:
@@ -208,16 +217,36 @@ twice) and `BookingApplicationTests`. End to end: [user-events.md](user-events.m
 `booking_svc` rights on the vhost: configure and read `travel.events` + `user.events` + `booking.*`,
 write `booking.*` ([data-stores.md](ops/data-stores.md)).
 
-## The `travel.saved` queue (L4)
+## The `travel.saved` reader
 
 | RabbitMQ object | Declared by | What it is |
 |---|---|---|
 | queue `booking.travel-saved` (durable) | `booking` | bound to `travel.events` with key `travel.saved`; dead-letters to `booking.dlx` using key `booking.travel-saved.dlq` |
 | queue `booking.travel-saved.dlq` (durable) | `booking` | bound to `booking.dlx` with key `booking.travel-saved.dlq`; holds messages rejected after retries |
 
-The queue has no listener yet. Messages are retained until the L5 consumer is implemented. Its
-snapshot schema and transactional outbox behavior are documented in
-[travel-events.md](travel-events.md#travelsaved-l4).
+`TravelSavedListener` (TP-103) reads the queue. The queue was declared in L4, so the events sent
+before the reader existed waited there and are read when it starts. The event body and the outbox
+are in [travel-events.md](travel-events.md#travelsaved-l4). In one transaction:
+
+1. Continue the trace from the message's `traceparent` (as the delete readers do).
+2. Read only what the copy needs: `eventId`, `travelId`, `version`, `title`, `startDate`, `endDate`,
+   `price`, `capacity`, `managerId`. Other fields (description, the four lists, `occurredAt`,
+   fields added later) are ignored.
+3. One of these nine missing or `null`: a broken message. It throws, is retried 3 times, then goes to
+   `booking.travel-saved.dlq`. Nothing gets a default: `version` and `capacity` are read as boxed
+   numbers, so a missing one is `null`, never 0. A price or a version of 0 is valid.
+4. Insert the event id in `processed_events`: already there → done.
+5. `TravelCopyWriter.save`, one SQL statement on one row: no copy → insert; same or higher version
+   → replace the whole copy ("same" lets a republish repair a wrong copy); lower version → kept;
+   deleted travel → kept ("deleted wins"). A kept copy is not an error: one log line with the event
+   id, the travel id and the event's version, and the message is done.
+
+No `travel_seats` lock: the reader writes one row in one statement, and a subscribe takes the seats
+lock before it writes the copy. Proof: `TravelSavedListenerTest` (valid message, each of the nine
+fields missing or `null`, 0 as price and version, repeated event, tracing) and
+`TravelSavedDatabaseTest` against a real PostgreSQL (new copy, higher version, same version repairs
+a wrong copy, lower version ignored, deleted travel ignored, My trips shows the new title and date
+and `canCancel` follows the date).
 
 ## Proof (dev stack, 2026-12-15)
 
@@ -278,10 +307,9 @@ read right after the delete can still show the old state.
 
 - **Booking rows are never deleted** (TP-103): a cancel, a deleted travel and a deleted user all
   keep the row. Throwaway bookings made on the dev stack stay in `booking_db` too.
-- **The travel copy is only refreshed when someone subscribes**, until the `travel.saved` reader
-  (after #114). My trips reads it, so its title, dates and `canCancel` can be stale: a travel moved
-  closer can still show Cancel, and `DELETE` (which reads the live date) answers 409. This goes away
-  with the `travel.saved` reader.
+- **The travel copy lags `travel` by a few seconds** (outbox relay every second, then the reader).
+  In that window My trips can still show the old title, dates or `canCancel`; `DELETE` reads the
+  live date from `travel`, so a travel just moved closer can answer 409 while Cancel still shows.
 - **Capacity lowered below the current bookings** (in `travel`): existing bookings stay; new ones
   get 409 until enough are removed.
 - **Booking acts with the caller's token** when it calls `travel` and `user`; it has no service

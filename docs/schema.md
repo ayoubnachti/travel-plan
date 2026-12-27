@@ -10,10 +10,13 @@ phase 2 recommendations. How they run and how to connect: [ops/data-stores.md](o
    save memory. Each one has its own user, and `CONNECT` is removed from `PUBLIC`, so a service
    can't open another service's database (ADR-007).
 2. **How do deletes cascade?** Inside one database, with foreign keys `ON DELETE CASCADE`: a
-   travel's destinations, activities, accommodations and transports; a user's refresh tokens; a
-   travel's bookings in `booking_db`. Across services, with events: `user.deleted` and
-   `travel.saved` and `travel.deleted` are written to an outbox table in the same transaction as
-   the travel change, and `booking` handles the matching events (ADR-005).
+   travel's destinations, activities, accommodations and transports; a user's refresh tokens.
+   Bookings no longer cascade (TP-103): `booking` keeps them for My trips and the statistics. A
+   travel with an active booking can't be deleted (409); after a delete, `booking` cancels any
+   active booking left and marks its travel copy deleted. After a user delete, `booking` cancels
+   the user's upcoming bookings and removes the user id from all of them. Across services, with
+   events: `user.deleted` and `travel.saved` and `travel.deleted` are written to an outbox table in
+   the same transaction as the change, and `booking` handles the matching events (ADR-005).
 3. **Why do `bookings.user_id` and `travels.manager_id` have no foreign key?** The user and the
    travel live in other databases. A foreign key can't cross databases. Events keep them in step
    instead (answer 2).

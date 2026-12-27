@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
 /**
  * Writes {@code travel_copies} in one SQL statement, inside the caller's
  * transaction. Used when a booking is made, by the {@code travel.deleted}
- * consumer, and (after #114) by the {@code travel.saved} reader. Also the two
- * small reads the writers and consumers need under the seats lock.
+ * consumer, and by the {@code travel.saved} reader (TravelSavedListener). Also
+ * the two small reads the writers and consumers need under the seats lock.
  * <ul>
  * <li>No copy yet: insert it.</li>
  * <li>Same or higher version: replace the whole copy. "Same" matters: a
