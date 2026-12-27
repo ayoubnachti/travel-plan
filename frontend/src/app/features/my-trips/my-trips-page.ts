@@ -2,7 +2,7 @@ import { CurrencyPipe, DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, InjectionToken, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { MyTrip } from '../../core/bookings/booking.models';
+import { MyTrip, MyTripTravel } from '../../core/bookings/booking.models';
 import { BookingsService } from '../../core/bookings/bookings.service';
 import { problemMessage } from '../../core/http/problem-message';
 
@@ -11,6 +11,13 @@ export const MY_TRIPS_NOW = new InjectionToken<() => Date>('MY_TRIPS_NOW', {
   providedIn: 'root',
   factory: () => () => new Date(),
 });
+
+/** A trip whose travel copy has arrived, so it has dates to sort on. */
+type DatedTrip = MyTrip & { travel: MyTripTravel };
+
+function hasTravel(trip: MyTrip): trip is DatedTrip {
+  return !!trip.travel;
+}
 
 interface SortedTrips {
   upcoming: MyTrip[];
@@ -40,15 +47,15 @@ export class MyTripsPage {
   /** Recomputed on every load, so "today" moves forward with a reload. */
   readonly sections = computed<SortedTrips>(() => {
     const today = this.todayUtc();
-    const upcoming: MyTrip[] = [];
+    const upcoming: DatedTrip[] = [];
     const withoutDetails: MyTrip[] = [];
-    const past: MyTrip[] = [];
+    const past: DatedTrip[] = [];
     const cancelled: MyTrip[] = [];
 
     for (const trip of this.trips()) {
       if (trip.status === 'CANCELLED') {
         cancelled.push(trip);
-      } else if (!trip.travel) {
+      } else if (!hasTravel(trip)) {
         withoutDetails.push(trip);
       } else if (trip.travel.endDate >= today) {
         upcoming.push(trip);
@@ -58,8 +65,8 @@ export class MyTripsPage {
     }
 
     // ISO dates compare as strings.
-    upcoming.sort((a, b) => compare(a.travel!.startDate, b.travel!.startDate));
-    past.sort((a, b) => compare(b.travel!.endDate, a.travel!.endDate));
+    upcoming.sort((a, b) => compare(a.travel.startDate, b.travel.startDate));
+    past.sort((a, b) => compare(b.travel.endDate, a.travel.endDate));
 
     return { upcoming: [...upcoming, ...withoutDetails], past, cancelled };
   });
@@ -139,5 +146,8 @@ export class MyTripsPage {
 }
 
 function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
+  if (a < b) {
+    return -1;
+  }
+  return a > b ? 1 : 0;
 }

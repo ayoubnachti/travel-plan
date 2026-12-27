@@ -10,8 +10,6 @@ import com.travelplan.travel.client.DependencyUnavailableException;
 import com.travelplan.travel.client.RemoteNotFoundException;
 import com.travelplan.travel.client.BookingApi;
 import com.travelplan.travel.client.BookingApi.ActiveCount;
-import com.travelplan.travel.client.DependencyUnavailableException;
-import com.travelplan.travel.client.RemoteNotFoundException;
 import com.travelplan.travel.client.UserApi;
 import com.travelplan.travel.client.UserApi.UserInfo;
 import com.travelplan.travel.domain.Travel;
@@ -296,7 +294,8 @@ class TravelServiceTest {
         when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
         when(bookingApi.active(travelId)).thenReturn(new ActiveCount(1));
 
-        assertThatThrownBy(() -> travelService.delete(travelId, UUID.randomUUID(), "ADMIN"))
+        UUID adminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(travelId, adminId, "ADMIN"))
                 .isInstanceOf(TravelConflictException.class)
                 .hasMessage("This travel has active bookings. Remove them before deleting it.");
 
@@ -309,7 +308,8 @@ class TravelServiceTest {
         when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
         when(bookingApi.active(travelId)).thenThrow(new DependencyUnavailableException("booking", null));
 
-        assertThatThrownBy(() -> travelService.delete(travelId, UUID.randomUUID(), "ADMIN"))
+        UUID adminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(travelId, adminId, "ADMIN"))
                 .isInstanceOf(DependencyUnavailableException.class);
 
         verifyNoInteractions(outboxEventService);
@@ -325,7 +325,8 @@ class TravelServiceTest {
         when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
         when(bookingApi.active(travelId)).thenThrow(new RemoteNotFoundException("booking", "active"));
 
-        assertThatThrownBy(() -> travelService.delete(travelId, UUID.randomUUID(), "ADMIN"))
+        UUID adminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(travelId, adminId, "ADMIN"))
                 .isInstanceOf(DependencyUnavailableException.class)
                 .hasMessageStartingWith("The booking service is not available");
 
@@ -343,7 +344,8 @@ class TravelServiceTest {
         when(travelRepository.findById(travelId)).thenReturn(Optional.of(travel));
         when(bookingApi.active(travelId)).thenReturn(answer);
 
-        assertThatThrownBy(() -> travelService.delete(travelId, UUID.randomUUID(), "ADMIN"))
+        UUID adminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(travelId, adminId, "ADMIN"))
                 .isInstanceOf(DependencyUnavailableException.class);
 
         verifyNoInteractions(outboxEventService);

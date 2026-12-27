@@ -34,6 +34,16 @@ export type SubscribeStatus =
 
 type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
+/** The error of the first failed attempt, in the order given, or `null` when none failed. */
+function firstError(...results: Attempt<unknown>[]): { error: unknown } | null {
+  for (const result of results) {
+    if (!result.ok) {
+      return { error: result.error };
+    }
+  }
+  return null;
+}
+
 type Action = 'load' | 'subscribe';
 
 function attempt<T>(source: Observable<T>): Observable<Attempt<T>> {
@@ -153,7 +163,7 @@ export class SubscribePanel {
         if (user.ok) {
           this.user.set(user.value);
         }
-        const failed = !user.ok ? user : !trips.ok ? trips : null;
+        const failed = firstError(user, trips);
         this.loadError.set(
           failed ? problemMessage(failed.error, 'Unable to load your subscription.') : '',
         );

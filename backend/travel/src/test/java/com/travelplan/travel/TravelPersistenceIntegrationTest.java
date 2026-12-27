@@ -195,9 +195,11 @@ class TravelPersistenceIntegrationTest {
         given(bookingApi.active(withBooking)).willReturn(new ActiveCount(1));
         given(bookingApi.active(bookingDown)).willThrow(new DependencyUnavailableException("booking", null));
 
-        assertThatThrownBy(() -> travelService.delete(withBooking, UUID.randomUUID(), "ADMIN"))
+        UUID adminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(withBooking, adminId, "ADMIN"))
                 .isInstanceOf(TravelConflictException.class);
-        assertThatThrownBy(() -> travelService.delete(bookingDown, UUID.randomUUID(), "ADMIN"))
+        UUID otherAdminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(bookingDown, otherAdminId, "ADMIN"))
                 .isInstanceOf(DependencyUnavailableException.class);
 
         for (UUID travelId : List.of(withBooking, bookingDown)) {
