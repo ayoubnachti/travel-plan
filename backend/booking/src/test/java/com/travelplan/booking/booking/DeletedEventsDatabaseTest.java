@@ -151,8 +151,10 @@ class DeletedEventsDatabaseTest {
         UUID travelId = UUID.randomUUID();
         travelDeleted.onTravelDeleted(message(deletedTravelEvent(travelId)));
 
-        assertThatThrownBy(() -> writer.add(travelOn(travelId, TODAY.plusDays(20)), UUID.randomUUID()))
-                .isInstanceOf(RemoteNotFoundException.class).hasMessage("No travel with id " + travelId + ".");
+        TravelInfo deletedTravel = travelOn(travelId, TODAY.plusDays(20));
+        UUID subscriber = UUID.randomUUID();
+        assertThatThrownBy(() -> writer.add(deletedTravel, subscriber)).isInstanceOf(RemoteNotFoundException.class)
+                .hasMessage("No travel with id " + travelId + ".");
         assertThat(bookingsOf(travelId)).isZero();
         assertThat(booked(travelId)).isZero();
 
@@ -160,7 +162,9 @@ class DeletedEventsDatabaseTest {
         // back.
         UUID noSeats = UUID.randomUUID();
         jdbc.update("INSERT INTO travel_copies (travel_id, deleted_at) VALUES (?, now())", noSeats);
-        assertThatThrownBy(() -> writer.add(travelOn(noSeats, TODAY.plusDays(20)), UUID.randomUUID()))
+        TravelInfo noSeatsTravel = travelOn(noSeats, TODAY.plusDays(20));
+        UUID otherSubscriber = UUID.randomUUID();
+        assertThatThrownBy(() -> writer.add(noSeatsTravel, otherSubscriber))
                 .isInstanceOf(RemoteNotFoundException.class);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM travel_seats WHERE travel_id = ?", Integer.class, noSeats))
                 .isZero();

@@ -97,8 +97,9 @@ class BookingApplicationTests {
     @Test
     void cancelledWithoutCancelledAtIsRefused() {
         UUID travelId = seatsRow();
+        UUID user = UUID.randomUUID();
 
-        assertThatThrownBy(() -> insertBooking(travelId, UUID.randomUUID(), "CANCELLED", null))
+        assertThatThrownBy(() -> insertBooking(travelId, user, "CANCELLED", null))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("bookings_cancelled_at_check");
     }
@@ -109,8 +110,10 @@ class BookingApplicationTests {
         UUID payment = UUID.randomUUID();
         String sql = "INSERT INTO bookings (id, travel_id, user_id, created_at, payment_id) VALUES (?, ?, ?, now(), ?)";
         jdbc.update(sql, UUID.randomUUID(), travelId, UUID.randomUUID(), payment);
+        UUID secondId = UUID.randomUUID();
+        UUID secondUser = UUID.randomUUID();
 
-        assertThatThrownBy(() -> jdbc.update(sql, UUID.randomUUID(), travelId, UUID.randomUUID(), payment))
+        assertThatThrownBy(() -> jdbc.update(sql, secondId, travelId, secondUser, payment))
                 .isInstanceOf(DuplicateKeyException.class).hasMessageContaining("bookings_payment_id_key");
     }
 
@@ -128,9 +131,11 @@ class BookingApplicationTests {
     @Test
     void travelCopyWithMissingDetailsIsRefusedUnlessDeleted() {
         UUID incomplete = UUID.randomUUID();
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO travel_copies (travel_id, version, title, start_date,"
-                + " end_date, price, manager_id) VALUES (?, 1, 'Desert week', DATE '2027-01-10', DATE '2027-01-16',"
-                + " 499.00, ?)", incomplete, UUID.randomUUID())) // no capacity
+        UUID incompleteManager = UUID.randomUUID();
+        // The insert leaves out the capacity.
+        String withoutCapacity = "INSERT INTO travel_copies (travel_id, version, title, start_date, end_date,"
+                + " price, manager_id) VALUES (?, 1, 'Desert week', DATE '2027-01-10', DATE '2027-01-16', 499.00, ?)";
+        assertThatThrownBy(() -> jdbc.update(withoutCapacity, incomplete, incompleteManager))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("travel_copies_complete_check");
 

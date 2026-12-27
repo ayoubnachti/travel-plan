@@ -204,8 +204,8 @@ class BookingServiceTest {
         Booking booking = bookingOf(TRAVELER);
         travelIn(daysLeft);
 
-        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, booking.getId()))
-                .isInstanceOf(BookingConflictException.class)
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, bookingId)).isInstanceOf(BookingConflictException.class)
                 .hasMessage("Too late to cancel: the travel starts in less than 3 days.");
         verifyNoInteractions(writer);
     }
@@ -229,8 +229,9 @@ class BookingServiceTest {
         Booking booking = bookingOf(TRAVELER);
         travelIn(-1);
 
-        assertThatThrownBy(() -> service.cancel(AS_MANAGER, booking.getId()))
-                .isInstanceOf(BookingConflictException.class).hasMessage("This travel has already started.");
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.cancel(AS_MANAGER, bookingId)).isInstanceOf(BookingConflictException.class)
+                .hasMessage("This travel has already started.");
         verifyNoInteractions(writer);
     }
 
@@ -239,7 +240,8 @@ class BookingServiceTest {
         Booking booking = bookingOf(TRAVELER);
         travelIn(10);
 
-        assertThatThrownBy(() -> service.cancel(AS_OTHER_MANAGER, booking.getId()))
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.cancel(AS_OTHER_MANAGER, bookingId))
                 .isInstanceOf(BookingForbiddenException.class);
         verifyNoInteractions(writer);
     }
@@ -260,8 +262,8 @@ class BookingServiceTest {
         Booking booking = bookingOf(TRAVELER);
         travelIn(-1);
 
-        assertThatThrownBy(() -> service.cancel(AS_ADMIN, booking.getId()))
-                .isInstanceOf(BookingConflictException.class);
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.cancel(AS_ADMIN, bookingId)).isInstanceOf(BookingConflictException.class);
         verifyNoInteractions(writer);
     }
 
@@ -269,8 +271,9 @@ class BookingServiceTest {
     void travelerWhoIsNotTheSubscriberGets403WithoutAskingTravel() {
         Booking booking = bookingOf(UUID.randomUUID());
 
-        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, booking.getId()))
-                .isInstanceOf(BookingForbiddenException.class).hasMessage("This booking is not yours.");
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, bookingId)).isInstanceOf(BookingForbiddenException.class)
+                .hasMessage("This booking is not yours.");
         verifyNoInteractions(travels, writer);
     }
 
@@ -314,7 +317,8 @@ class BookingServiceTest {
         Booking booking = cancelled(bookingOf(TRAVELER));
         travelIn(10);
 
-        assertThatThrownBy(() -> service.cancel(AS_OTHER_MANAGER, booking.getId()))
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.cancel(AS_OTHER_MANAGER, bookingId))
                 .isInstanceOf(BookingForbiddenException.class);
     }
 
@@ -343,8 +347,8 @@ class BookingServiceTest {
         Booking booking = bookingOf(TRAVELER);
         travelGone();
 
-        assertThatThrownBy(() -> service.cancel(AS_MANAGER, booking.getId()))
-                .isInstanceOf(BookingForbiddenException.class);
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.cancel(AS_MANAGER, bookingId)).isInstanceOf(BookingForbiddenException.class);
         verifyNoInteractions(writer);
     }
 
@@ -353,7 +357,8 @@ class BookingServiceTest {
         Booking booking = bookingOf(TRAVELER);
         given(travels.get(TRAVEL)).willThrow(new DependencyUnavailableException("travel", null));
 
-        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, booking.getId()))
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, bookingId))
                 .isInstanceOf(DependencyUnavailableException.class);
         verifyNoInteractions(writer);
     }
@@ -363,8 +368,8 @@ class BookingServiceTest {
     void bookingWithoutAUserCanNotBeCancelledByATraveler() {
         Booking booking = bookingOf(null);
 
-        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, booking.getId()))
-                .isInstanceOf(BookingForbiddenException.class);
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, bookingId)).isInstanceOf(BookingForbiddenException.class);
         verifyNoInteractions(travels, writer);
     }
 
@@ -373,7 +378,8 @@ class BookingServiceTest {
         Booking booking = bookingOf(null);
         travelIn(10);
 
-        assertThatThrownBy(() -> service.cancel(AS_OTHER_MANAGER, booking.getId()))
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.cancel(AS_OTHER_MANAGER, bookingId))
                 .isInstanceOf(BookingForbiddenException.class);
         service.cancel(AS_MANAGER, booking.getId());
 

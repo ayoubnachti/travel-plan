@@ -64,8 +64,8 @@ class BookingWriterTest {
         Booking booking = writer.add(travel(2, new BigDecimal("499.00")), USER);
 
         assertThat(booking.getAmountPaid()).isEqualByComparingTo(BigDecimal.ZERO);
-        verify(copies).save(eq(new TravelCopy(TRAVEL, 7, "Desert week", START, START.plusDays(6),
-                new BigDecimal("499.00"), 2, MANAGER)));
+        verify(copies).save(new TravelCopy(TRAVEL, 7, "Desert week", START, START.plusDays(6), new BigDecimal("499.00"),
+                2, MANAGER));
     }
 
     @Test
@@ -73,7 +73,9 @@ class BookingWriterTest {
         row.tryBook(1);
         given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
 
-        assertThatThrownBy(() -> writer.add(travel(1, null), USER)).isInstanceOf(BookingConflictException.class)
+        TravelInfo travel = travel(1, null);
+
+        assertThatThrownBy(() -> writer.add(travel, USER)).isInstanceOf(BookingConflictException.class)
                 .hasMessage("This travel is full (capacity 1).");
         verify(bookings, never()).save(any());
         verify(copies, never()).save(any());
@@ -84,7 +86,9 @@ class BookingWriterTest {
         given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
         given(bookings.existsActive(TRAVEL, USER)).willReturn(true);
 
-        assertThatThrownBy(() -> writer.add(travel(5, null), USER)).isInstanceOf(BookingConflictException.class)
+        TravelInfo travel = travel(5, null);
+
+        assertThatThrownBy(() -> writer.add(travel, USER)).isInstanceOf(BookingConflictException.class)
                 .hasMessage("This traveler is already subscribed to this travel.");
         assertThat(row.getBooked()).isZero();
     }
@@ -97,7 +101,9 @@ class BookingWriterTest {
         given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
         given(copies.isDeleted(TRAVEL)).willReturn(true);
 
-        assertThatThrownBy(() -> writer.add(travel(5, null), USER)).isInstanceOf(RemoteNotFoundException.class)
+        TravelInfo travel = travel(5, null);
+
+        assertThatThrownBy(() -> writer.add(travel, USER)).isInstanceOf(RemoteNotFoundException.class)
                 .hasMessage("No travel with id " + TRAVEL + ".");
         InOrder order = inOrder(seats, copies);
         order.verify(seats).findByIdForUpdate(TRAVEL);

@@ -48,7 +48,7 @@ class BookingReadServiceTest {
     private final BookingService service = new BookingService(mock(UserApi.class), travels, mock(BookingWriter.class),
             bookings, seats, trips, Clock.fixed(Instant.parse("2026-12-14T23:59:00Z"), ZoneOffset.UTC));
 
-    // --- GET /api/bookings/{id}
+    // --- Reading one booking by its id (GET on the bookings route with an id)
 
     @Test
     void getUnknownGives404() {
@@ -78,7 +78,8 @@ class BookingReadServiceTest {
     void otherTravelerGets403WithoutAskingTravel() {
         Booking booking = bookingOf(TRAVELER);
 
-        assertThatThrownBy(() -> service.get(AS_OTHER_TRAVELER, booking.getId()))
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.get(AS_OTHER_TRAVELER, bookingId))
                 .isInstanceOf(BookingForbiddenException.class);
         verifyNoInteractions(travels);
     }
@@ -96,7 +97,8 @@ class BookingReadServiceTest {
         Booking booking = bookingOf(TRAVELER);
         travel(10, 5);
 
-        assertThatThrownBy(() -> service.get(AS_OTHER_MANAGER, booking.getId()))
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.get(AS_OTHER_MANAGER, bookingId))
                 .isInstanceOf(BookingForbiddenException.class);
     }
 
@@ -113,8 +115,8 @@ class BookingReadServiceTest {
         Booking booking = bookingOf(TRAVELER);
         given(travels.get(TRAVEL)).willThrow(new RemoteNotFoundException("travel", TRAVEL.toString()));
 
-        assertThatThrownBy(() -> service.get(AS_MANAGER, booking.getId()))
-                .isInstanceOf(BookingForbiddenException.class);
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.get(AS_MANAGER, bookingId)).isInstanceOf(BookingForbiddenException.class);
     }
 
     /** A deleted user's booking belongs to nobody: only the manager and ADMIN. */
@@ -122,8 +124,8 @@ class BookingReadServiceTest {
     void bookingWithoutAUserGives403ToATravelerWithoutAskingTravel() {
         Booking booking = bookingOf(null);
 
-        assertThatThrownBy(() -> service.get(AS_TRAVELER, booking.getId()))
-                .isInstanceOf(BookingForbiddenException.class);
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.get(AS_TRAVELER, bookingId)).isInstanceOf(BookingForbiddenException.class);
         verifyNoInteractions(travels);
     }
 
@@ -134,7 +136,8 @@ class BookingReadServiceTest {
 
         assertThat(service.get(AS_MANAGER, booking.getId())).isSameAs(booking);
         assertThat(service.get(AS_ADMIN, booking.getId())).isSameAs(booking);
-        assertThatThrownBy(() -> service.get(AS_OTHER_MANAGER, booking.getId()))
+        UUID bookingId = booking.getId();
+        assertThatThrownBy(() -> service.get(AS_OTHER_MANAGER, bookingId))
                 .isInstanceOf(BookingForbiddenException.class);
     }
 

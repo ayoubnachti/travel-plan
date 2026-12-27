@@ -69,12 +69,12 @@ class SubscriptionDatabaseTest {
         assertThat(jdbc.queryForList(
                 "SELECT id, status, cancelled_at FROM bookings WHERE travel_id = ?" + " ORDER BY created_at", travelId))
                 .satisfiesExactly(row -> {
-                    assertThat(row.get("id")).isEqualTo(first.getId());
-                    assertThat(row.get("status")).isEqualTo("CANCELLED");
+                    assertThat(row).containsEntry("id", first.getId());
+                    assertThat(row).containsEntry("status", "CANCELLED");
                     assertThat(row.get("cancelled_at")).isNotNull();
                 }, row -> {
-                    assertThat(row.get("id")).isEqualTo(second.getId());
-                    assertThat(row.get("status")).isEqualTo("CONFIRMED");
+                    assertThat(row).containsEntry("id", second.getId());
+                    assertThat(row).containsEntry("status", "CONFIRMED");
                     assertThat(row.get("cancelled_at")).isNull();
                 });
         assertThat(booked(travelId)).isEqualTo(1);

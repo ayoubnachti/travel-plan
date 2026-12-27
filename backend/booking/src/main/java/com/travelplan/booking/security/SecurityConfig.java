@@ -23,6 +23,9 @@ import org.springframework.security.web.SecurityFilterChain;
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
 
+    /** The lowest role: with the hierarchy, every signed-in user has it. */
+    private static final String TRAVELER = "TRAVELER";
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder jwtDecoder) {
         ProblemDetailSecurityHandlers problems = new ProblemDetailSecurityHandlers();
@@ -36,13 +39,13 @@ public class SecurityConfig {
                         .requestMatchers("/api/bookings/ping").hasRole("ADMIN")
                         // Subscribe and cancel (TP-103): any role. Ownership is checked in
                         // BookingService.
-                        .requestMatchers(HttpMethod.POST, "/api/bookings").hasRole("TRAVELER")
-                        .requestMatchers(HttpMethod.DELETE, "/api/bookings/{id}").hasRole("TRAVELER")
+                        .requestMatchers(HttpMethod.POST, "/api/bookings").hasRole(TRAVELER)
+                        .requestMatchers(HttpMethod.DELETE, "/api/bookings/{id}").hasRole(TRAVELER)
                         // My trips, places left, one booking (TP-103): any role, ownership in
                         // BookingService. /me and /places match {id} too: same rule.
                         .requestMatchers(HttpMethod.GET, "/api/bookings/me", "/api/bookings/places",
                                 "/api/bookings/{id}")
-                        .hasRole("TRAVELER")
+                        .hasRole(TRAVELER)
                         // The subscriber list: managers (their own travels) and ADMIN.
                         .requestMatchers(HttpMethod.GET, "/api/bookings").hasRole("TRAVEL_MANAGER")
                         // travel asks before a delete, with the token of the person deleting. Never
