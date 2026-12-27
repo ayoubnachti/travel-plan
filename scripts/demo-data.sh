@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
-# Seeds demo data on the dev stack through the gateway: 2 travel managers, 4 travelers and
-# 4 priced travels (2 past, 2 upcoming). Safe to re-run: existing users and travels are skipped.
+# Seeds demo data on the dev stack through the gateway: 2 travel managers, 4 travelers,
+# 5 priced travels (2 past, 2 upcoming, 1 starting in 2 days) and their bookings:
+#
+#   Atlas Mountains (past)      confirmed: travelers one, two, three
+#   Fes Discovery (past)        confirmed: travelers one, four
+#   Sahara Adventure (upcoming) confirmed: travelers one, two   cancelled: traveler three
+#   Coastal Escape (upcoming)   confirmed: traveler four
+#   Last Minute (in 2 days)     confirmed: traveler four, added by the admin
+#
+# Past trips: the API refuses a booking on a travel that has started. So when a past travel
+# misses a booking, the script moves its dates to the future, adds the travelers as admin, then
+# puts the past dates back. A trap puts them back also when a step fails in between.
+# Last Minute always starts today + 2 days: a later run moves its dates back (UPDATED). It shows
+# the 3-day rule: traveler one can't subscribe, traveler four can't cancel (both 409).
+#
+# Safe to re-run: existing users, travels and bookings are skipped (EXISTS lines).
 #
 # Needs: bash, curl, jq and GNU date (all but jq ship with Git Bash).
 #   Windows: winget install jqlang.jq   (then open a new Git Bash)
@@ -25,6 +39,12 @@ fi
 
 command -v curl >/dev/null || { echo "ERROR: curl is required." >&2; exit 1; }
 command -v jq >/dev/null || { echo "ERROR: jq is required." >&2; exit 1; }
+
+# jq on Windows ends its lines with CRLF: strip the CR so ids and dates compare in bash.
+# With pipefail, jq's own exit status (jq -e) is kept.
+jq() {
+  command jq "$@" | tr -d '\r'
+}
 
 HTTP_STATUS=""
 HTTP_BODY=""
@@ -132,7 +152,19 @@ get_or_create_user() {
   printf '%s' "$id"
 }
 
-create_travel_if_missing() {
+# Prints the id of the travel with this title, or nothing.
+find_travel_id() {
+  local title="$1"
+
+  request GET "/api/travels" "$ADMIN_TOKEN"
+  expect_status 200 "List travels"
+
+  jq -r --arg title "$title" '.[] | select(.title == $title) | .id' \
+    <<<"$HTTP_BODY" | head -n 1
+}
+
+# Creates the travel as its manager and prints its id.
+create_travel() {
   local manager_token="$1"
   local title="$2"
   local description="$3"
@@ -141,19 +173,6 @@ create_travel_if_missing() {
   local price="$6"
   local destination="$7"
   local payload
-  local existing_id
-
-  request GET "/api/travels" "$manager_token"
-  expect_status 200 "List travels"
-
-  existing_id="$(jq -r --arg title "$title" \
-    '.[] | select(.title == $title) | .id' \
-    <<<"$HTTP_BODY" | head -n 1)"
-
-  if [[ -n "$existing_id" ]]; then
-    echo "EXISTS: $title" >&2
-    return
-  fi
 
   payload="$(jq -n \
     --arg title "$title" \
@@ -179,6 +198,278 @@ create_travel_if_missing() {
   expect_status 201 "Create travel $title"
 
   echo "CREATED: $title — €$price — $start_date" >&2
+  jq -er '.id' <<<"$HTTP_BODY"
+}
+
+# Prints the travel's id, creating it if it is missing.
+get_or_create_travel() {
+  local id
+
+  id="$(find_travel_id "$2")"
+  if [[ -n "$id" ]]; then
+    echo "EXISTS: $2" >&2
+    printf '%s' "$id"
+    return
+  fi
+
+  create_travel "$@"
+}
+
+# Reads one travel into HTTP_BODY. Returns 1 instead of exiting: the trap uses it too.
+fetch_travel() {
+  local travel_id="$1"
+
+  request GET "/api/travels/${travel_id}" "$ADMIN_TOKEN" || return 1
+  if [[ "$HTTP_STATUS" != 200 ]]; then
+    echo "ERROR: Read travel $travel_id returned HTTP $HTTP_STATUS (expected 200)." >&2
+    return 1
+  fi
+}
+
+# Changes only the dates of a travel, as admin, with its current version. Returns 1 instead of
+# exiting, so the trap can retry it.
+put_travel_dates() {
+  local travel_id="$1"
+  local start_date="$2"
+  local end_date="$3"
+  local payload
+
+  fetch_travel "$travel_id" || return 1
+
+  payload="$(jq --arg startDate "$start_date" --arg endDate "$end_date" '{
+      title, description, startDate: $startDate, endDate: $endDate, capacity, price,
+      managerId, version,
+      destinations: [.destinations[] | {name}],
+      activities: [.activities[] | {type, name}],
+      accommodations: [.accommodations[] | {type, name}],
+      transports: [.transports[] | {type, name}]
+    }' <<<"$HTTP_BODY")" || return 1
+
+  request PUT "/api/travels/${travel_id}" "$ADMIN_TOKEN" "$payload" || return 1
+  if [[ "$HTTP_STATUS" != 200 ]]; then
+    echo "ERROR: Change dates of travel $travel_id returned HTTP $HTTP_STATUS (expected 200)." >&2
+    return 1
+  fi
+}
+
+# Set while a past travel has future dates. The EXIT trap puts the past dates back.
+RESTORE_ID=""
+RESTORE_TITLE=""
+RESTORE_START=""
+RESTORE_END=""
+
+restore_past_dates() {
+  local attempt
+
+  for attempt in 1 2 3; do
+    if put_travel_dates "$RESTORE_ID" "$RESTORE_START" "$RESTORE_END"; then
+      echo "Past dates of $RESTORE_TITLE are back: $RESTORE_START to $RESTORE_END." >&2
+      RESTORE_ID=""
+      return 0
+    fi
+    echo "Putting back the past dates of $RESTORE_TITLE failed (attempt $attempt of 3)." >&2
+    sleep 2
+  done
+
+  echo "ERROR: $RESTORE_TITLE (travel $RESTORE_ID) still has future dates." >&2
+  echo "       Set them back to $RESTORE_START to $RESTORE_END, or run this script again." >&2
+  return 1
+}
+
+on_exit() {
+  local status=$?
+
+  if [[ -n "$RESTORE_ID" ]]; then
+    echo "Stopped while $RESTORE_TITLE had future dates: putting the past dates back..." >&2
+    restore_past_dates || status=1
+  fi
+
+  exit "$status"
+}
+
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Prints the user ids with an active booking (PENDING or CONFIRMED) on the travel.
+active_booking_users() {
+  local travel_id="$1"
+
+  request GET "/api/bookings?travelId=${travel_id}" "$ADMIN_TOKEN"
+  expect_status 200 "List bookings of travel $travel_id"
+
+  jq -r '.[] | select(.status == "PENDING" or .status == "CONFIRMED") | .userId' <<<"$HTTP_BODY"
+}
+
+add_booking_as_admin() {
+  local travel_id="$1"
+  local title="$2"
+  local username="$3"
+  local user_id="$4"
+  local payload
+
+  payload="$(jq -n --arg travelId "$travel_id" --arg userId "$user_id" \
+    '{travelId: $travelId, userId: $userId}')"
+
+  request POST "/api/bookings" "$ADMIN_TOKEN" "$payload"
+  expect_status 201 "Add $username to $title"
+
+  echo "CREATED: booking $username on $title (added by admin)" >&2
+}
+
+# A past travel: adds the missing travelers as admin. The API refuses a booking on a travel that
+# has started, so the travel gets future dates while they are added, then its past dates back.
+# Arguments after the title: username=userId pairs.
+ensure_past_bookings() {
+  local travel_id="$1"
+  local title="$2"
+  shift 2
+  local active
+  local entry
+  local start_date
+  local end_date
+  local days
+  local -a missing=()
+
+  active="$(active_booking_users "$travel_id")"
+
+  for entry in "$@"; do
+    if grep -qxF "${entry#*=}" <<<"$active"; then
+      echo "EXISTS: booking ${entry%%=*} on $title" >&2
+    else
+      missing+=("$entry")
+    fi
+  done
+
+  (( ${#missing[@]} > 0 )) || return 0
+
+  fetch_travel "$travel_id" || exit 1
+  start_date="$(jq -er '.startDate' <<<"$HTTP_BODY")"
+  end_date="$(jq -er '.endDate' <<<"$HTTP_BODY")"
+  days=$(( ($(date -u -d "$end_date" +%s) - $(date -u -d "$start_date" +%s)) / 86400 ))
+
+  echo "Moving $title to the future while its travelers are added..."
+  RESTORE_ID="$travel_id"
+  RESTORE_TITLE="$title"
+  RESTORE_START="$start_date"
+  RESTORE_END="$end_date"
+  put_travel_dates "$travel_id" "$(date -u -d "$today + 10 days" +%F)" \
+    "$(date -u -d "$today + $((10 + days)) days" +%F)" || exit 1
+
+  for entry in "${missing[@]}"; do
+    add_booking_as_admin "$travel_id" "$title" "${entry%%=*}" "${entry#*=}"
+  done
+
+  restore_past_dates || exit 1
+}
+
+# A past travel that a killed run left with future dates gets past dates again.
+ensure_in_past() {
+  local travel_id="$1"
+  local title="$2"
+  local start_date
+
+  fetch_travel "$travel_id" || exit 1
+  start_date="$(jq -er '.startDate' <<<"$HTTP_BODY")"
+
+  if [[ ! "$start_date" < "$today" ]]; then
+    put_travel_dates "$travel_id" "$past_start" "$past_end" || exit 1
+    echo "UPDATED: $title back in the past — $past_start" >&2
+  fi
+}
+
+# Subscribes the logged-in traveler, unless they already have an active booking there.
+subscribe_if_missing() {
+  local token="$1"
+  local username="$2"
+  local travel_id="$3"
+  local title="$4"
+  local payload
+
+  request GET "/api/bookings/me" "$token"
+  expect_status 200 "My trips of $username"
+
+  if jq -e --arg travelId "$travel_id" \
+    'any(.[]; .travelId == $travelId and (.status == "PENDING" or .status == "CONFIRMED"))' \
+    <<<"$HTTP_BODY" >/dev/null; then
+    echo "EXISTS: booking $username on $title" >&2
+    return
+  fi
+
+  payload="$(jq -n --arg travelId "$travel_id" '{travelId: $travelId}')"
+  request POST "/api/bookings" "$token" "$payload"
+  expect_status 201 "Subscribe $username to $title"
+
+  echo "CREATED: booking $username on $title" >&2
+}
+
+# One cancelled booking for the logged-in traveler: a later run doesn't subscribe again.
+ensure_cancelled_booking() {
+  local token="$1"
+  local username="$2"
+  local travel_id="$3"
+  local title="$4"
+  local active_id
+  local payload
+
+  request GET "/api/bookings/me" "$token"
+  expect_status 200 "My trips of $username"
+
+  active_id="$(jq -r --arg travelId "$travel_id" \
+    '.[] | select(.travelId == $travelId and (.status == "PENDING" or .status == "CONFIRMED")) | .id' \
+    <<<"$HTTP_BODY" | head -n 1)"
+
+  if [[ -z "$active_id" ]]; then
+    if jq -e --arg travelId "$travel_id" \
+      'any(.[]; .travelId == $travelId and .status == "CANCELLED")' <<<"$HTTP_BODY" >/dev/null; then
+      echo "EXISTS: cancelled booking $username on $title" >&2
+      return
+    fi
+
+    payload="$(jq -n --arg travelId "$travel_id" '{travelId: $travelId}')"
+    request POST "/api/bookings" "$token" "$payload"
+    expect_status 201 "Subscribe $username to $title"
+    active_id="$(jq -er '.id' <<<"$HTTP_BODY")"
+  fi
+
+  request DELETE "/api/bookings/${active_id}" "$token"
+  expect_status 204 "Cancel booking of $username on $title"
+
+  echo "CREATED: cancelled booking $username on $title" >&2
+}
+
+# booking keeps a copy of each travel, filled from travel.saved. Waits until My trips of
+# traveler one shows the past dates, at most 30 seconds.
+wait_for_past_dates() {
+  local expected
+  local waited=0
+
+  expected="$(jq -n --arg atlas "$ATLAS_ID" --arg atlasStart "$ATLAS_START" \
+    --arg fes "$FES_ID" --arg fesStart "$FES_START" \
+    '{($atlas): $atlasStart, ($fes): $fesStart}')"
+
+  echo "Waiting until booking shows the past dates..."
+  while :; do
+    request GET "/api/bookings/me" "$TRAVELER_ONE_TOKEN"
+    expect_status 200 "My trips of demo.traveler.one"
+
+    if jq -e --argjson expected "$expected" \
+      '[.[] | select($expected[.travelId] != null)
+            | select(.travel != null and .travel.startDate == $expected[.travelId])]
+       | length == ($expected | length)' <<<"$HTTP_BODY" >/dev/null; then
+      return
+    fi
+
+    if (( waited >= 30 )); then
+      echo "ERROR: After 30 s, booking still doesn't show the past dates in My trips of" >&2
+      echo "       demo.traveler.one. Check the booking.travel-saved queue and its DLQ," >&2
+      echo "       or resend the travels with POST /api/travels/republish." >&2
+      exit 1
+    fi
+
+    sleep 2
+    waited=$((waited + 2))
+  done
 }
 
 echo "Logging in as seeded ADMIN..."
@@ -190,14 +481,14 @@ MANAGER_ONE_ID="$(get_or_create_user \
 MANAGER_TWO_ID="$(get_or_create_user \
   demo.manager.two demo.manager.two@example.test "Demo Manager Two" TRAVEL_MANAGER)"
 
-get_or_create_user demo.traveler.one demo.traveler.one@example.test \
-  "Demo Traveler One" TRAVELER >/dev/null
-get_or_create_user demo.traveler.two demo.traveler.two@example.test \
-  "Demo Traveler Two" TRAVELER >/dev/null
-get_or_create_user demo.traveler.three demo.traveler.three@example.test \
-  "Demo Traveler Three" TRAVELER >/dev/null
-get_or_create_user demo.traveler.four demo.traveler.four@example.test \
-  "Demo Traveler Four" TRAVELER >/dev/null
+TRAVELER_ONE_ID="$(get_or_create_user demo.traveler.one demo.traveler.one@example.test \
+  "Demo Traveler One" TRAVELER)"
+TRAVELER_TWO_ID="$(get_or_create_user demo.traveler.two demo.traveler.two@example.test \
+  "Demo Traveler Two" TRAVELER)"
+TRAVELER_THREE_ID="$(get_or_create_user demo.traveler.three demo.traveler.three@example.test \
+  "Demo Traveler Three" TRAVELER)"
+TRAVELER_FOUR_ID="$(get_or_create_user demo.traveler.four demo.traveler.four@example.test \
+  "Demo Traveler Four" TRAVELER)"
 
 echo "Logging in as demo managers..."
 MANAGER_ONE_TOKEN="$(login demo.manager.one "$DEMO_USER_PASSWORD")"
@@ -210,30 +501,95 @@ future_one="$(date -u -d "$today + 30 days" +%F)"
 future_one_end="$(date -u -d "$today + 35 days" +%F)"
 future_two="$(date -u -d "$today + 60 days" +%F)"
 future_two_end="$(date -u -d "$today + 65 days" +%F)"
+last_minute="$(date -u -d "$today + 2 days" +%F)"
+last_minute_end="$(date -u -d "$today + 4 days" +%F)"
+
+LAST_MINUTE_TITLE="Demo — Last Minute"
 
 echo "Creating priced demo travels..."
-create_travel_if_missing "$MANAGER_ONE_TOKEN" \
+ATLAS_ID="$(get_or_create_travel "$MANAGER_ONE_TOKEN" \
   "Demo — Atlas Mountains (Past)" \
   "A completed demo trip through the Atlas Mountains." \
-  "$past_start" "$past_end" 850 "Imlil, Morocco"
+  "$past_start" "$past_end" 850 "Imlil, Morocco")"
 
-create_travel_if_missing "$MANAGER_ONE_TOKEN" \
+SAHARA_ID="$(get_or_create_travel "$MANAGER_ONE_TOKEN" \
   "Demo — Sahara Adventure (Upcoming)" \
   "An upcoming demo journey through the Sahara desert." \
-  "$future_one" "$future_one_end" 1290 "Merzouga, Morocco"
+  "$future_one" "$future_one_end" 1290 "Merzouga, Morocco")"
 
-create_travel_if_missing "$MANAGER_TWO_TOKEN" \
+FES_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
   "Demo — Fes Discovery (Past)" \
   "A completed demo cultural trip in the old city of Fes." \
-  "$past_start" "$past_end" 450 "Fes, Morocco"
+  "$past_start" "$past_end" 450 "Fes, Morocco")"
 
-create_travel_if_missing "$MANAGER_TWO_TOKEN" \
+COASTAL_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
   "Demo — Coastal Escape (Upcoming)" \
   "An upcoming demo trip along the Moroccan coast." \
-  "$future_two" "$future_two_end" 990 "Essaouira, Morocco"
+  "$future_two" "$future_two_end" 990 "Essaouira, Morocco")"
+
+LAST_MINUTE_ID="$(find_travel_id "$LAST_MINUTE_TITLE")"
+if [[ -z "$LAST_MINUTE_ID" ]]; then
+  LAST_MINUTE_ID="$(create_travel "$MANAGER_ONE_TOKEN" "$LAST_MINUTE_TITLE" \
+    "A demo trip that starts in 2 days: too late to subscribe or cancel." \
+    "$last_minute" "$last_minute_end" 300 "Chefchaouen, Morocco")"
+else
+  # Its dates drift as days pass: put them back to today + 2 days. This runs before traveler
+  # four is added below, so a travel that has started gets future dates first.
+  fetch_travel "$LAST_MINUTE_ID" || exit 1
+  if [[ "$(jq -r '.startDate + " " + .endDate' <<<"$HTTP_BODY")" \
+    == "$last_minute $last_minute_end" ]]; then
+    echo "EXISTS: $LAST_MINUTE_TITLE" >&2
+  else
+    put_travel_dates "$LAST_MINUTE_ID" "$last_minute" "$last_minute_end" || exit 1
+    echo "UPDATED: $LAST_MINUTE_TITLE — $last_minute to $last_minute_end" >&2
+  fi
+fi
+
+ensure_in_past "$ATLAS_ID" "Demo — Atlas Mountains (Past)"
+ensure_in_past "$FES_ID" "Demo — Fes Discovery (Past)"
+
+echo "Logging in as demo travelers..."
+TRAVELER_ONE_TOKEN="$(login demo.traveler.one "$DEMO_USER_PASSWORD")"
+TRAVELER_TWO_TOKEN="$(login demo.traveler.two "$DEMO_USER_PASSWORD")"
+TRAVELER_THREE_TOKEN="$(login demo.traveler.three "$DEMO_USER_PASSWORD")"
+TRAVELER_FOUR_TOKEN="$(login demo.traveler.four "$DEMO_USER_PASSWORD")"
+
+echo "Subscribing travelers to upcoming travels..."
+subscribe_if_missing "$TRAVELER_ONE_TOKEN" demo.traveler.one "$SAHARA_ID" \
+  "Demo — Sahara Adventure (Upcoming)"
+subscribe_if_missing "$TRAVELER_TWO_TOKEN" demo.traveler.two "$SAHARA_ID" \
+  "Demo — Sahara Adventure (Upcoming)"
+ensure_cancelled_booking "$TRAVELER_THREE_TOKEN" demo.traveler.three "$SAHARA_ID" \
+  "Demo — Sahara Adventure (Upcoming)"
+subscribe_if_missing "$TRAVELER_FOUR_TOKEN" demo.traveler.four "$COASTAL_ID" \
+  "Demo — Coastal Escape (Upcoming)"
+
+echo "Adding travelers to Last Minute as admin (the 3-day rule doesn't apply to the admin)..."
+LAST_MINUTE_ACTIVE="$(active_booking_users "$LAST_MINUTE_ID")"
+if grep -qxF "$TRAVELER_FOUR_ID" <<<"$LAST_MINUTE_ACTIVE"; then
+  echo "EXISTS: booking demo.traveler.four on $LAST_MINUTE_TITLE" >&2
+else
+  add_booking_as_admin "$LAST_MINUTE_ID" "$LAST_MINUTE_TITLE" demo.traveler.four "$TRAVELER_FOUR_ID"
+fi
+
+echo "Adding travelers to past travels as admin..."
+ensure_past_bookings "$ATLAS_ID" "Demo — Atlas Mountains (Past)" \
+  "demo.traveler.one=$TRAVELER_ONE_ID" \
+  "demo.traveler.two=$TRAVELER_TWO_ID" \
+  "demo.traveler.three=$TRAVELER_THREE_ID"
+ensure_past_bookings "$FES_ID" "Demo — Fes Discovery (Past)" \
+  "demo.traveler.one=$TRAVELER_ONE_ID" \
+  "demo.traveler.four=$TRAVELER_FOUR_ID"
+
+fetch_travel "$ATLAS_ID" || exit 1
+ATLAS_START="$(jq -er '.startDate' <<<"$HTTP_BODY")"
+fetch_travel "$FES_ID" || exit 1
+FES_START="$(jq -er '.startDate' <<<"$HTTP_BODY")"
+wait_for_past_dates
 
 echo
 echo "Demo data is ready."
 echo "Managers: $MANAGER_ONE_ID, $MANAGER_TWO_ID"
 echo "Travelers: 4"
-echo "Travels: 2 past + 2 upcoming"
+echo "Travels: 2 past + 2 upcoming + 1 starting $last_minute"
+echo "Bookings: 9 confirmed + 1 cancelled"
