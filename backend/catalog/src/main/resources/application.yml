@@ -28,7 +28,7 @@ spring:
   elasticsearch:
     uris: ${ELASTICSEARCH_URIS:http://elasticsearch:9200}
     connection-timeout: 1s
-    socket-timeout: 3s
+    socket-timeout: 2s
   # Recommendations (L9). Same Neo4j as phase 1 (ADR-008), on "data".
   neo4j:
     uri: ${NEO4J_URI:bolt://neo4j:7687}

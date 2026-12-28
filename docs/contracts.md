@@ -521,7 +521,9 @@ one card component shows both.
 }
 ```
 
-Errors: **400** `q` is missing, blank or too long, or a bad `page` or `size`. **503** search is down.
+Errors: **400** `q` is missing, blank or too long, or a bad `page` or `size`. Also 400 for a page
+past the first 10000 results: `(page + 1) * size` must be at most 10000 (Elasticsearch's limit).
+**503** search is down.
 
 ### GET /api/search/suggest?q=
 

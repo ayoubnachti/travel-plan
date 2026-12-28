@@ -92,8 +92,9 @@ which is in the ADR-017 amendments. Neo4j runs with its schema but no service us
 
 Phase 2 (TP-101): `catalog` runs two replicas on `app`, `data` and `obs`, with logins for
 Elasticsearch, Neo4j and RabbitMQ from Vault. Elasticsearch is one node on `data` only, security
-on, no TLS ([ops/data-stores.md](ops/data-stores.md)). `catalog` is not routed by the gateway yet,
-and it has no search, recommendation or event-reader code yet (L6, L9). It does not depend on
+on, no TLS ([ops/data-stores.md](ops/data-stores.md)). The gateway routes `/api/search/**` to
+`catalog`. Since TP-104 (L6) it reads `travel.saved` and `travel.deleted` and serves search and
+autocomplete ([search.md](search.md)). Recommendations come in L9. It does not depend on
 either store's health: with Elasticsearch stopped, both replicas stay healthy.
 
 ## Services
@@ -106,7 +107,7 @@ either store's health: with Elasticsearch stopped, both replicas stay healthy.
 | `travel` | Travels with destinations, activities, accommodations, transports, price, and manager ownership | `travel_db` | `user`: is the manager a `TRAVEL_MANAGER`? `booking`: does the travel still have active bookings (before a delete)? | publishes `travel.saved`, `travel.deleted` |
 | `booking` | Travelers on a travel, places taken, a copy of each travel for My trips | `booking_db` | `travel` (capacity, dates), `user` (is it a `TRAVELER`?) | consumes `travel.saved`, `travel.deleted`, `user.deleted` |
 | `payment` | Payment methods | `payment_db` | | |
-| `catalog` | Search (Elasticsearch) and recommendations (Neo4j), phase 2 (TP-101); no feature code yet | none (Elasticsearch, Neo4j) | | will read `travel.events`, `user.events`, `booking.events` (L6, L9) |
+| `catalog` | Search and autocomplete (Elasticsearch, L6, [search.md](search.md)); recommendations (Neo4j) come in L9 | none (Elasticsearch, Neo4j) | | consumes `travel.saved`, `travel.deleted` (L6); `user.events`, `booking.events` come in L9 |
 | `web` | The built admin dashboard, served by a small Caddy container | none | | |
 
 Gateway routes, from `backend/gateway/src/main/resources/application.yml`:

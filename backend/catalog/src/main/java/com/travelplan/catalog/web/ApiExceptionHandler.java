@@ -1,5 +1,6 @@
 package com.travelplan.catalog.web;
 
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,21 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    /**
+     * A {@code @Validated} controller's parameter rules ({@code q} length,
+     * {@code page}, {@code size}): 400, not the 500 of the catch-all below. Same
+     * answer as travel's TravelApiExceptionHandler.
+     */
+    @ExceptionHandler(ConstraintViolationException.class)
+    ProblemDetail invalidParameters(ConstraintViolationException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid request parameters.");
+    }
+
+    @ExceptionHandler(SearchUnavailableException.class)
+    ProblemDetail unavailable(SearchUnavailableException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Search is temporarily unavailable.");
+    }
 
     /** A real bug: logged with its stack trace, answered without it. */
     @ExceptionHandler(Exception.class)
