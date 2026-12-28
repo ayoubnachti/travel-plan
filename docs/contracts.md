@@ -654,21 +654,31 @@ Paths and access are set, because the gateway routes are made in L3. Fields can 
 
 ### Feedback and reports (`booking`, L8)
 
-- `POST /api/feedback`: any role. `{ "travelId", "rating": 1 to 5, "comment" }`. 201. 409 when there
-  is no confirmed booking, the travel has not ended, or it is already rated.
-- `GET /api/feedback?travelId=` or `?managerId=`: any role. A page, newest first. Without a filter,
-  `ADMIN` only.
-- `POST /api/reports`: any role. `{ "targetType": "TRAVEL", "MANAGER" or "TRAVELER", "targetId",
-  "reason" }`. 201. 409 when the same person already reported the same target.
-- `GET /api/reports`: `ADMIN`. A page, newest first.
+- `POST /api/feedback`: any role. `{ "travelId": UUID, "rating": 1 to 5, "comment": string or null }`.
+  Comment is optional and at most 2000 characters. **201** returns `{ "id", "travelId", "userId",
+  "rating", "comment", "createdAt" }`. The caller needs a confirmed booking for this travel and
+  the travel must have ended. **409** when either condition fails, or the caller has already rated it.
+- `GET /api/feedback?travelId=` or `?managerId=`: any role. Exactly one filter at a time. A page of
+  `{ "id", "travelId", "userId", "rating", "comment", "createdAt" }`, newest first. Without a
+  filter, `ADMIN` only. `page` and `size` follow the common page rules.
+- `POST /api/reports`: any role. `{ "targetType": "TRAVEL" | "MANAGER" | "TRAVELER", "targetId": UUID,
+  "reason": string }`. Reason is required, 1 to 2000 characters. **201** returns `{ "id", "reporterId",
+  "targetType", "targetId", "reason", "createdAt" }`. **409** when the same person already reported
+  the same target. A person cannot report themself (**400**).
+- `GET /api/reports`: `ADMIN`. A page of `{ "id", "reporterId", "targetType", "targetId", "reason",
+  "createdAt" }`, newest first. `page` and `size` follow the common page rules.
 
 ### Statistics (`booking`)
 
-- `GET /api/stats/managers/{id}` (L8): the manager page. Any role. Number of travels and travelers,
-  average rating, number of ratings and reports. No income.
+- `GET /api/stats/managers/{id}` (L8): the manager page. Any role. `{ "travelCount", "travelerCount",
+  "averageRating", "ratingCount", "reportCount" }`. Counts use the booking service's travel and
+  feedback copies. No income.
 - `GET /api/stats/travelers/{id}` (L8): the traveler profile. That traveler, a manager who has them on
-  a travel, or `ADMIN`. Past trips, cancellations, feedback given, reports made, preferred payment
-  method.
+  a travel, or `ADMIN`. `{ "pastTrips": [{ "travelId", "title", "startDate", "endDate" }],
+  "cancellations", "feedback": [{ "id", "travelId", "rating", "comment", "createdAt" }],
+  "reports": [{ "id", "reporterId", "targetType", "targetId", "reason", "createdAt" }],
+  "preferredPaymentMethod" }`. Past trips are confirmed bookings whose copied end date is before today;
+  the preferred method is the most used non-null payment method, or null when there is none.
 - `GET /api/stats/managers/me` (L10): the manager's dashboard. Manager. Income, trips, travelers,
   ratings per travel.
 - `GET /api/stats/admin` (L10): the admin's dashboard. `ADMIN`. Income per month, top managers, top
