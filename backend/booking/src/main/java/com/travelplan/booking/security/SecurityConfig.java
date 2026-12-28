@@ -48,6 +48,10 @@ public class SecurityConfig {
                         .hasRole(TRAVELER)
                         // The subscriber list: managers (their own travels) and ADMIN.
                         .requestMatchers(HttpMethod.GET, "/api/bookings").hasRole("TRAVEL_MANAGER")
+                        .requestMatchers(HttpMethod.POST, "/api/feedback", "/api/reports").hasRole(TRAVELER)
+                        .requestMatchers(HttpMethod.GET, "/api/feedback", "/api/stats/managers/{id}").hasRole(TRAVELER)
+                        .requestMatchers(HttpMethod.GET, "/api/stats/travelers/{id}").hasRole(TRAVELER)
+                        .requestMatchers(HttpMethod.GET, "/api/reports").hasRole("ADMIN")
                         // travel asks before a delete, with the token of the person deleting. Never
                         // routed by the gateway (docs/contracts.md section 1).
                         .requestMatchers(HttpMethod.GET, "/internal/bookings/active").hasRole("TRAVEL_MANAGER")
