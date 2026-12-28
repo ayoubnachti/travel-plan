@@ -23,33 +23,24 @@ class RabbitConfigTest {
             assertThat(deadLetterExchange.getName()).isEqualTo("catalog.dlx");
             assertThat(deadLetterExchange.isDurable()).isTrue();
 
-            assertQueue(context, "travelSavedQueue", "catalog.travel-saved",
-                    "catalog.dlx", "catalog.travel-saved.dlq");
-            assertQueue(context, "travelDeletedQueue", "catalog.travel-deleted",
-                    "catalog.dlx", "catalog.travel-deleted.dlq");
+            assertQueue(context, "travelSavedQueue", "catalog.travel-saved", "catalog.dlx", "catalog.travel-saved.dlq");
+            assertQueue(context, "travelDeletedQueue", "catalog.travel-deleted", "catalog.dlx",
+                    "catalog.travel-deleted.dlq");
 
-            assertQueue(context, "travelSavedDeadLetterQueue",
-                    "catalog.travel-saved.dlq", null, null);
-            assertQueue(context, "travelDeletedDeadLetterQueue",
-                    "catalog.travel-deleted.dlq", null, null);
+            assertQueue(context, "travelSavedDeadLetterQueue", "catalog.travel-saved.dlq", null, null);
+            assertQueue(context, "travelDeletedDeadLetterQueue", "catalog.travel-deleted.dlq", null, null);
 
-            assertBinding(context, "travelSavedBinding",
-                    "catalog.travel-saved", "travel.events", "travel.saved");
-            assertBinding(context, "travelDeletedBinding",
-                    "catalog.travel-deleted", "travel.events", "travel.deleted");
-            assertBinding(context, "travelSavedDeadLetterBinding",
-                    "catalog.travel-saved.dlq", "catalog.dlx", "catalog.travel-saved.dlq");
-            assertBinding(context, "travelDeletedDeadLetterBinding",
-                    "catalog.travel-deleted.dlq", "catalog.dlx", "catalog.travel-deleted.dlq");
+            assertBinding(context, "travelSavedBinding", "catalog.travel-saved", "travel.events", "travel.saved");
+            assertBinding(context, "travelDeletedBinding", "catalog.travel-deleted", "travel.events", "travel.deleted");
+            assertBinding(context, "travelSavedDeadLetterBinding", "catalog.travel-saved.dlq", "catalog.dlx",
+                    "catalog.travel-saved.dlq");
+            assertBinding(context, "travelDeletedDeadLetterBinding", "catalog.travel-deleted.dlq", "catalog.dlx",
+                    "catalog.travel-deleted.dlq");
         }
     }
 
-    private static void assertQueue(
-            AnnotationConfigApplicationContext context,
-            String beanName,
-            String expectedName,
-            String expectedDeadLetterExchange,
-            String expectedDeadLetterRoutingKey) {
+    private static void assertQueue(AnnotationConfigApplicationContext context, String beanName, String expectedName,
+            String expectedDeadLetterExchange, String expectedDeadLetterRoutingKey) {
 
         Queue queue = context.getBean(beanName, Queue.class);
 
@@ -59,21 +50,15 @@ class RabbitConfigTest {
         assertThat(queue.isAutoDelete()).isFalse();
 
         if (expectedDeadLetterExchange == null) {
-            assertThat(queue.getArguments()).doesNotContainKeys(
-                    "x-dead-letter-exchange", "x-dead-letter-routing-key");
+            assertThat(queue.getArguments()).doesNotContainKeys("x-dead-letter-exchange", "x-dead-letter-routing-key");
         } else {
-            assertThat(queue.getArguments())
-                    .containsEntry("x-dead-letter-exchange", expectedDeadLetterExchange)
+            assertThat(queue.getArguments()).containsEntry("x-dead-letter-exchange", expectedDeadLetterExchange)
                     .containsEntry("x-dead-letter-routing-key", expectedDeadLetterRoutingKey);
         }
     }
 
-    private static void assertBinding(
-            AnnotationConfigApplicationContext context,
-            String beanName,
-            String expectedQueue,
-            String expectedExchange,
-            String expectedRoutingKey) {
+    private static void assertBinding(AnnotationConfigApplicationContext context, String beanName, String expectedQueue,
+            String expectedExchange, String expectedRoutingKey) {
 
         Binding binding = context.getBean(beanName, Binding.class);
 

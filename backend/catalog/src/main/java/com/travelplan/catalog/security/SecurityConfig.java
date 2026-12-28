@@ -30,8 +30,8 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable()).authorizeHttpRequests(auth -> auth
                         // Container health check. Actuator is not routed by Caddy or the gateway.
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                        .requestMatchers("/api/search/ping").hasRole("ADMIN")
-                        .requestMatchers("/api/search/**").hasRole("TRAVELER").anyRequest().hasRole("ADMIN"))
+                        .requestMatchers("/api/search/ping").hasRole("ADMIN").requestMatchers("/api/search/**")
+                        .hasRole("TRAVELER").anyRequest().hasRole("ADMIN"))
                 .oauth2ResourceServer(
                         oauth -> oauth.jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))
                                 .authenticationEntryPoint(problems).accessDeniedHandler(problems))

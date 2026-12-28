@@ -86,10 +86,10 @@ and on the server (`app_rabbitmq_permissions` in the Ansible `app` role):
 | `booking_svc` (TP-18, TP-16, TP-102) | `travel.events`, `user.events`, `booking.*` | `booking.*` | `travel.events`, `user.events`, `booking.*` | declares `travel.events` and `user.events` (same arguments as their owners), its queues `booking.travel-deleted`, `booking.travel-saved`, and `booking.user-deleted`, the dead-letter exchange `booking.dlx` and the two `.dlq` queues; binding a queue needs write on the queue and read on the exchange |
 | `travel_svc` (TP-17) | `travel.events` | `travel.events` | nothing | declares `travel.events` (same arguments as `booking`) and publishes to it ([travel-events.md](../travel-events.md)) |
 | `user_svc` (TP-16) | `user.events` | `user.events` | nothing | declares `user.events` (same arguments as `booking`) and publishes to it ([user-events.md](../user-events.md)) |
-| `catalog_svc` (TP-101) | `catalog.*` | `catalog.*` | `travel.events`, `user.events`, `booking.events`, `catalog.*` | declares only its own `catalog.*` queues and dead-letter exchange and binds them to the three event exchanges. It cannot declare the `*.events` exchanges, so its readers (L6, L9) must not declare them as beans |
+| `catalog_svc` (TP-101, TP-104) | `travel.events`, `catalog.*` | `catalog.*` | `travel.events`, `user.events`, `booking.events`, `catalog.*` | declares `travel.events` (same arguments as its owner, so it can start before `travel`), its queues `catalog.travel-saved` and `catalog.travel-deleted`, the dead-letter exchange `catalog.dlx` and the two `.dlq` queues, and binds them to the event exchanges. It cannot declare `user.events` or `booking.events`, so the L9 readers must not declare them as beans |
 
 Known limit: `configure` on an exchange also lets its users delete it (`travel.events`: `travel_svc`,
-`booking_svc`; `user.events`: `user_svc`, `booking_svc`).
+`booking_svc`, `catalog_svc`; `user.events`: `user_svc`, `booking_svc`).
 No service ever does; it is the price of declaring them in any start order.
 
 The RabbitMQ image allows `guest/guest` from the network (`loopback_users.guest = false`

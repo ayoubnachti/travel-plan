@@ -17,7 +17,9 @@ import org.springframework.web.bind.annotation.RestController;
 class SearchController {
     private final SearchIndex index;
 
-    SearchController(SearchIndex index) { this.index = index; }
+    SearchController(SearchIndex index) {
+        this.index = index;
+    }
 
     @GetMapping("/travels")
     SearchPage travels(@RequestParam @NotBlank @Size(max = 100) String q,

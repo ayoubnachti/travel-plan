@@ -42,17 +42,13 @@ class RabbitConfig {
 
     @Bean
     Queue travelSavedQueue() {
-        return QueueBuilder.durable(TRAVEL_SAVED_QUEUE)
-                .deadLetterExchange(DEAD_LETTER_EXCHANGE)
-                .deadLetterRoutingKey(TRAVEL_SAVED_DEAD_LETTER_QUEUE)
-                .build();
+        return QueueBuilder.durable(TRAVEL_SAVED_QUEUE).deadLetterExchange(DEAD_LETTER_EXCHANGE)
+                .deadLetterRoutingKey(TRAVEL_SAVED_DEAD_LETTER_QUEUE).build();
     }
 
     @Bean
     Binding travelSavedBinding(Queue travelSavedQueue, TopicExchange travelEvents) {
-        return BindingBuilder.bind(travelSavedQueue)
-                .to(travelEvents)
-                .with(TRAVEL_SAVED_KEY);
+        return BindingBuilder.bind(travelSavedQueue).to(travelEvents).with(TRAVEL_SAVED_KEY);
     }
 
     @Bean
@@ -61,27 +57,20 @@ class RabbitConfig {
     }
 
     @Bean
-    Binding travelSavedDeadLetterBinding(
-            Queue travelSavedDeadLetterQueue,
-            DirectExchange deadLetterExchange) {
-        return BindingBuilder.bind(travelSavedDeadLetterQueue)
-                .to(deadLetterExchange)
+    Binding travelSavedDeadLetterBinding(Queue travelSavedDeadLetterQueue, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(travelSavedDeadLetterQueue).to(deadLetterExchange)
                 .with(TRAVEL_SAVED_DEAD_LETTER_QUEUE);
     }
 
     @Bean
     Queue travelDeletedQueue() {
-        return QueueBuilder.durable(TRAVEL_DELETED_QUEUE)
-                .deadLetterExchange(DEAD_LETTER_EXCHANGE)
-                .deadLetterRoutingKey(TRAVEL_DELETED_DEAD_LETTER_QUEUE)
-                .build();
+        return QueueBuilder.durable(TRAVEL_DELETED_QUEUE).deadLetterExchange(DEAD_LETTER_EXCHANGE)
+                .deadLetterRoutingKey(TRAVEL_DELETED_DEAD_LETTER_QUEUE).build();
     }
 
     @Bean
     Binding travelDeletedBinding(Queue travelDeletedQueue, TopicExchange travelEvents) {
-        return BindingBuilder.bind(travelDeletedQueue)
-                .to(travelEvents)
-                .with(TRAVEL_DELETED_KEY);
+        return BindingBuilder.bind(travelDeletedQueue).to(travelEvents).with(TRAVEL_DELETED_KEY);
     }
 
     @Bean
@@ -90,11 +79,8 @@ class RabbitConfig {
     }
 
     @Bean
-    Binding travelDeletedDeadLetterBinding(
-            Queue travelDeletedDeadLetterQueue,
-            DirectExchange deadLetterExchange) {
-        return BindingBuilder.bind(travelDeletedDeadLetterQueue)
-                .to(deadLetterExchange)
+    Binding travelDeletedDeadLetterBinding(Queue travelDeletedDeadLetterQueue, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(travelDeletedDeadLetterQueue).to(deadLetterExchange)
                 .with(TRAVEL_DELETED_DEAD_LETTER_QUEUE);
     }
 }

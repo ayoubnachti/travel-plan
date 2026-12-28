@@ -35,17 +35,17 @@ list() { rmq "$@" --no-table-headers | tr -d '\r'; }
 # booking (TP-18, TP-16): declares travel.events and user.events (same arguments as their owners) and its
 # own booking.* queues and dead-letter exchange; binds its queues to both exchanges (needs write on the
 # queue, read on the exchange).
-# catalog (TP-101): declares only its own catalog.* queues and dead-letter exchange, and binds them to
-# travel.events, user.events and booking.events (read on those exchanges). It has no configure right on
-# the *.events exchanges, so it cannot declare them: its readers (L6, L9) must not declare them as beans,
-# only their own queues and bindings (the exchange owners declare the exchanges).
+# catalog (TP-101, TP-104): declares travel.events (same arguments as its owner, so it can start before
+# travel) and its own catalog.* queues and dead-letter exchange, and binds them to travel.events,
+# user.events and booking.events (read on those exchanges). No configure right on user.events or
+# booking.events: the L9 readers must not declare those as beans (their owners declare them).
 service_rights() {
   case "$1" in
     user)    printf '%s\n' '^user\.events$' '^user\.events$' '^$' ;;
     travel)  printf '%s\n' '^travel\.events$' '^travel\.events$' '^$' ;;
     booking) printf '%s\n' '^(travel\.events|user\.events|booking\..*)$' '^booking\..*$' \
                '^(travel\.events|user\.events|booking\..*)$' ;;
-    catalog) printf '%s\n' '^catalog\..*$' '^catalog\..*$' \
+    catalog) printf '%s\n' '^(travel\.events|catalog\..*)$' '^catalog\..*$' \
                '^(travel\.events|user\.events|booking\.events|catalog\..*)$' ;;
     *) die "no RabbitMQ rights defined for service '$1'" ;;
   esac
