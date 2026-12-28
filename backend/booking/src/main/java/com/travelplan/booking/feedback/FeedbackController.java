@@ -18,39 +18,64 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 class FeedbackController {
     private final JdbcTemplate jdbc;
-    FeedbackController(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    FeedbackController(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
 
-    record CreateFeedback(@NotNull UUID travelId, @Min(1) @Max(5) int rating, @Size(max=2000) String comment) {}
-    record Feedback(UUID id, UUID travelId, UUID userId, int rating, String comment, Instant createdAt) {}
-    record Page<T>(java.util.List<T> content, int page, int size, long totalElements, int totalPages) {}
+    record CreateFeedback(@NotNull UUID travelId, @Min(1) @Max(5) int rating, @Size(max = 2000) String comment) {
+    }
+    record Feedback(UUID id, UUID travelId, UUID userId, int rating, String comment, Instant createdAt) {
+    }
+    record Page<T>(java.util.List<T> content, int page, int size, long totalElements, int totalPages) {
+    }
 
     @PostMapping("/api/feedback")
     @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     Feedback create(@AuthenticationPrincipal Jwt token, @Valid @RequestBody CreateFeedback request) {
         UUID userId = UUID.fromString(token.getSubject());
-        Boolean eligible = jdbc.queryForObject("""
-                select exists(select 1 from bookings b join travel_copies c on c.travel_id=b.travel_id
-                where b.travel_id=? and b.user_id=? and b.status='CONFIRMED' and c.end_date < (now() at time zone 'UTC')::date)
-                """, Boolean.class, request.travelId(), userId);
-        if (!Boolean.TRUE.equals(eligible)) throw new BookingConflictException("Feedback is available after a confirmed trip has ended.");
-        if (Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from feedback where travel_id=? and user_id=?)", Boolean.class, request.travelId(), userId)))
+        Boolean eligible = jdbc.queryForObject(
+                """
+                        select exists(select 1 from bookings b join travel_copies c on c.travel_id=b.travel_id
+                        where b.travel_id=? and b.user_id=? and b.status='CONFIRMED' and c.end_date < (now() at time zone 'UTC')::date)
+                        """,
+                Boolean.class, request.travelId(), userId);
+        if (!Boolean.TRUE.equals(eligible))
+            throw new BookingConflictException("Feedback is available after a confirmed trip has ended.");
+        if (Boolean.TRUE
+                .equals(jdbc.queryForObject("select exists(select 1 from feedback where travel_id=? and user_id=?)",
+                        Boolean.class, request.travelId(), userId)))
             throw new BookingConflictException("You have already rated this trip.");
-        UUID id = UUID.randomUUID(); Instant now = Instant.now();
-        jdbc.update("insert into feedback(id,travel_id,user_id,rating,comment,created_at) values(?,?,?,?,?,?)", id, request.travelId(), userId, request.rating(), request.comment(), now);
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.now();
+        jdbc.update("insert into feedback(id,travel_id,user_id,rating,comment,created_at) values(?,?,?,?,?,?)", id,
+                request.travelId(), userId, request.rating(), request.comment(), now);
         return new Feedback(id, request.travelId(), userId, request.rating(), request.comment(), now);
     }
 
     @GetMapping("/api/feedback")
-    Page<Feedback> list(@AuthenticationPrincipal Jwt token, @RequestParam(required=false) UUID travelId,
-            @RequestParam(required=false) UUID managerId, @RequestParam(defaultValue="0") int page,
-            @RequestParam(defaultValue="20") int size) {
-        if (page < 0 || size < 1 || size > 100 || (travelId != null && managerId != null)) throw new IllegalArgumentException("Invalid page or filter.");
-        String where = travelId != null ? " where f.travel_id=?" : managerId != null ? " join travel_copies c on c.travel_id=f.travel_id where c.manager_id=?" : "";
-        Object[] args = travelId != null ? new Object[]{travelId} : managerId != null ? new Object[]{managerId} : new Object[0];
-        if (where.isEmpty() && !"ADMIN".equals(token.getClaimAsString("role"))) throw new org.springframework.security.access.AccessDeniedException("Only an ADMIN can list all feedback.");
+    Page<Feedback> list(@AuthenticationPrincipal Jwt token, @RequestParam(required = false) UUID travelId,
+            @RequestParam(required = false) UUID managerId, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        if (page < 0 || size < 1 || size > 100 || (travelId != null && managerId != null))
+            throw new IllegalArgumentException("Invalid page or filter.");
+        String where = travelId != null
+                ? " where f.travel_id=?"
+                : managerId != null ? " join travel_copies c on c.travel_id=f.travel_id where c.manager_id=?" : "";
+        Object[] args = travelId != null
+                ? new Object[]{travelId}
+                : managerId != null ? new Object[]{managerId} : new Object[0];
+        if (where.isEmpty() && !"ADMIN".equals(token.getClaimAsString("role")))
+            throw new org.springframework.security.access.AccessDeniedException("Only an ADMIN can list all feedback.");
         long total = jdbc.queryForObject("select count(*) from feedback f" + where, Long.class, args);
-        Object[] rowArgs = java.util.Arrays.copyOf(args,args.length+2); rowArgs[args.length]=size; rowArgs[args.length+1]=page*size;
-        var rows=jdbc.query("select f.id,f.travel_id,f.user_id,f.rating,f.comment,f.created_at from feedback f"+where+" order by f.created_at desc limit ? offset ?", (rs,n)->new Feedback(rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getObject(3,UUID.class),rs.getInt(4),rs.getString(5),rs.getTimestamp(6).toInstant()),rowArgs);
-        return new Page<>(rows,page,size,total,(int)((total+size-1)/size));
+        Object[] rowArgs = java.util.Arrays.copyOf(args, args.length + 2);
+        rowArgs[args.length] = size;
+        rowArgs[args.length + 1] = page * size;
+        var rows = jdbc.query(
+                "select f.id,f.travel_id,f.user_id,f.rating,f.comment,f.created_at from feedback f" + where
+                        + " order by f.created_at desc limit ? offset ?",
+                (rs, n) -> new Feedback(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                        rs.getObject(3, UUID.class), rs.getInt(4), rs.getString(5), rs.getTimestamp(6).toInstant()),
+                rowArgs);
+        return new Page<>(rows, page, size, total, (int) ((total + size - 1) / size));
     }
 }
