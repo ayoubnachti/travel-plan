@@ -39,6 +39,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    ProblemDetail badRequest(IllegalArgumentException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
     /**
      * The unique index on active bookings (Flyway V2), if the check under the lock
      * is ever bypassed.
@@ -46,6 +51,13 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     ProblemDetail dataConflict(DataIntegrityViolationException e) {
         log.info("Constraint violation answered with 409: {}", e.getMostSpecificCause().getMessage());
+        String cause = e.getMostSpecificCause().getMessage();
+        if (cause != null && cause.contains("feedback_user_travel_key")) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "You have already rated this trip.");
+        }
+        if (cause != null && cause.contains("reports_reporter_target_key")) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "You have already reported this target.");
+        }
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "This traveler is already subscribed to this travel.");
     }
