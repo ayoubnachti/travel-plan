@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { MyTrip, MyTripTravel } from '../../core/bookings/booking.models';
 import { BookingsService } from '../../core/bookings/bookings.service';
+import { FeedbackService } from '../../core/feedback/feedback.service';
 import { problemMessage } from '../../core/http/problem-message';
 
 /** The current time. Tests replace it to fix "today". */
@@ -33,6 +34,7 @@ interface SortedTrips {
 })
 export class MyTripsPage {
   private readonly bookingsService = inject(BookingsService);
+  private readonly feedbackService = inject(FeedbackService);
   private readonly now = inject(MY_TRIPS_NOW);
 
   readonly trips = signal<MyTrip[]>([]);
@@ -43,6 +45,10 @@ export class MyTripsPage {
   readonly confirmingTrip = signal<MyTrip | null>(null);
   readonly cancelling = signal(false);
   readonly cancelError = signal('');
+  readonly ratings = signal<Record<string, number>>({});
+  readonly comments = signal<Record<string, string>>({});
+  readonly rated = signal<Record<string, boolean>>({});
+  readonly feedbackError = signal<Record<string, string>>({});
 
   /** Recomputed on every load, so "today" moves forward with a reload. */
   readonly sections = computed<SortedTrips>(() => {
@@ -89,6 +95,14 @@ export class MyTripsPage {
         this.loadError.set(problemMessage(error, 'Unable to load your trips.'));
         this.loading.set(false);
       },
+    });
+  }
+
+  rate(trip: MyTrip): void {
+    const rating = this.ratings()[trip.travelId] ?? 5;
+    this.feedbackService.rate(trip.travelId, rating, this.comments()[trip.travelId] ?? '').subscribe({
+      next: () => this.rated.update((value) => ({ ...value, [trip.travelId]: true })),
+      error: (error: unknown) => this.feedbackError.update((value) => ({ ...value, [trip.travelId]: problemMessage(error, 'Unable to submit feedback.') })),
     });
   }
 
