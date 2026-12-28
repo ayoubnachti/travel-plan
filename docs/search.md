@@ -64,8 +64,11 @@ A travel matches if one of two queries matches:
   - `TRAVEL`: the travel's title, with its id. The web app opens its detail page.
   - `DESTINATION`: a destination name that starts with `q`, once per name. The web app runs a
     search with it.
-- The web app waits for a pause of 300 ms in typing before it calls. Arrow keys, Enter and Escape
-  work in the list.
+- The web app waits for a pause of 300 ms in typing before it calls. It does not call for less
+  than 2 characters.
+- Keyboard: in the box, ArrowDown goes to the first suggestion and ArrowUp to the last. Enter
+  searches, Escape closes the list. On a suggestion, the arrows move up and down and wrap around,
+  Enter chooses it, and Escape closes the list and goes back to the box.
 
 ## Bad input: 400
 

@@ -64,6 +64,12 @@ describe('TravelBrowsePage', () => {
     fixture.detectChanges();
   };
 
+  /** A key pressed on an element, like a user. */
+  const press = (element: HTMLElement, key: string) => {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+  };
+
   /** Waits past the 300 ms pause before suggestions are asked for. */
   const pastDebounce = () => new Promise((resolve) => setTimeout(resolve, 320));
 
@@ -193,19 +199,171 @@ describe('TravelBrowsePage', () => {
     expect(host().querySelector('#travel-suggestions')).toBeNull();
   });
 
-  it('opens the travel chosen with the arrow keys and Enter', async () => {
+  it('opens the travel focused with ArrowDown through the button click (what Enter does)', async () => {
     const router = TestBed.inject(Router);
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     await showSuggestions();
 
-    input().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
-    fixture.detectChanges();
-    expect(button('Travel Morocco Tour')!.classList).toContain('active');
+    press(input(), 'ArrowDown');
+    expect(document.activeElement).toBe(button('Travel Morocco Tour'));
 
-    input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    // A browser turns Enter on a focused button into its click; jsdom does not, so click it.
+    (document.activeElement as HTMLButtonElement).click();
     fixture.detectChanges();
 
     expect(navigate).toHaveBeenCalledWith(['/browse', 'travel-1']);
+  });
+
+  it('moves the focus through the suggestions with the arrows and wraps around', async () => {
+    await showSuggestions();
+    const first = button('Travel Morocco Tour')!;
+    const last = button('Destination Marrakech')!;
+
+    press(input(), 'ArrowUp');
+    expect(document.activeElement).toBe(last);
+    press(last, 'ArrowDown');
+    expect(document.activeElement).toBe(first);
+    press(first, 'ArrowUp');
+    expect(document.activeElement).toBe(last);
+    press(last, 'ArrowUp');
+    expect(document.activeElement).toBe(first);
+    press(first, 'ArrowDown');
+    expect(document.activeElement).toBe(last);
+  });
+
+  it('closes the list and goes back to the box on Escape in a suggestion', async () => {
+    await showSuggestions();
+    press(input(), 'ArrowDown');
+
+    press(document.activeElement as HTMLElement, 'Escape');
+
+    expect(host().querySelector('#travel-suggestions')).toBeNull();
+    expect(document.activeElement).toBe(input());
+  });
+
+  it('closes the list on Escape in the box', async () => {
+    await showSuggestions();
+
+    press(input(), 'Escape');
+
+    expect(host().querySelector('#travel-suggestions')).toBeNull();
+  });
+
+  it('runs the search on Enter in the box, even with suggestions open', async () => {
+    await showSuggestions();
+
+    press(input(), 'Enter');
+
+    expect(searchService.travels).toHaveBeenCalledWith('Mor', 0, 12);
+    expect(host().querySelector('#travel-suggestions')).toBeNull();
+  });
+
+  it('ignores the arrows in the box when there are no suggestions', () => {
+    response$.next(page([travel]));
+    fixture.detectChanges();
+
+    press(input(), 'ArrowDown');
+    press(input(), 'ArrowUp');
+
+    expect(document.activeElement).not.toBeInstanceOf(HTMLButtonElement);
+  });
+
+  it('sends no suggest call for a 1-letter query', async () => {
+    type('M');
+    await pastDebounce();
+    fixture.detectChanges();
+
+    expect(searchService.suggest).not.toHaveBeenCalled();
+    expect(host().querySelector('#travel-suggestions')).toBeNull();
+  });
+
+  it('shows the message of a search error that is not 503 or 504', () => {
+    response$.next(page([travel]));
+    searchService.travels.mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 400,
+            error: { status: 400, detail: 'Invalid request parameters.' },
+          }),
+      ),
+    );
+    type('Morocco');
+    button('Search')!.click();
+    fixture.detectChanges();
+
+    expect(host().textContent).toContain('Invalid request parameters.');
+    expect(host().textContent).not.toContain(FALLBACK);
+    expect(travelsService.upcoming).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes back to the previous page of upcoming travels', () => {
+    response$.next(page([travel], 0, 2));
+    fixture.detectChanges();
+    button('Next')!.click();
+    response$.next(page([atlas], 1, 2));
+    fixture.detectChanges();
+
+    button('Previous')!.click();
+    response$.next(page([travel], 0, 2));
+    fixture.detectChanges();
+
+    expect(travelsService.upcoming).toHaveBeenLastCalledWith(0, 12);
+    expect(host().textContent).toContain('Page 1 of 2');
+  });
+
+  it('ignores a search error that arrives after the box was emptied', () => {
+    response$.next(page([travel]));
+    type('Atlas');
+    button('Search')!.click();
+    fixture.detectChanges();
+
+    nextUpcoming();
+    type('');
+    response$.next(page([travel]));
+    searchResponse$.error(httpError(503)); // late
+    fixture.detectChanges();
+
+    expect(host().textContent).not.toContain(FALLBACK);
+    expect(travelsService.upcoming).toHaveBeenCalledTimes(2);
+    expect(host().textContent).toContain('Morocco Tour');
+  });
+
+  it('leaves the focus alone for other keys on a suggestion', async () => {
+    await showSuggestions();
+    press(input(), 'ArrowDown');
+    const focused = document.activeElement;
+
+    press(focused as HTMLElement, 'a');
+
+    expect(document.activeElement).toBe(focused);
+    expect(host().querySelector('#travel-suggestions')).not.toBeNull();
+  });
+
+  it('moves to the next and previous page inside a search', () => {
+    searchAtlas(0, 2);
+    expect(host().textContent).toContain('Page 1 of 2');
+
+    searchResponse$ = new Subject<TravelPage>();
+    searchService.travels.mockReturnValue(searchResponse$.asObservable());
+    button('Next')!.click();
+    fixture.detectChanges();
+    searchResponse$.next(page([travel], 1, 2));
+    fixture.detectChanges();
+
+    expect(searchService.travels).toHaveBeenLastCalledWith('Atlas', 1, 12);
+    expect(host().textContent).toContain('Page 2 of 2');
+
+    searchResponse$ = new Subject<TravelPage>();
+    searchService.travels.mockReturnValue(searchResponse$.asObservable());
+    button('Previous')!.click();
+    fixture.detectChanges();
+    searchResponse$.next(page([atlas], 0, 2));
+    fixture.detectChanges();
+
+    expect(searchService.travels).toHaveBeenLastCalledWith('Atlas', 0, 12);
+    expect(host().textContent).toContain('Page 1 of 2');
+    expect(travelsService.upcoming).toHaveBeenCalledTimes(1);
   });
 
   it('runs a search when a DESTINATION suggestion is chosen', async () => {

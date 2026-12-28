@@ -1,5 +1,13 @@
 import { CommonModule } from '@angular/common';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  inject,
+  signal,
+  viewChild,
+  viewChildren,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -31,8 +39,10 @@ export class TravelBrowsePage {
   readonly errorMessage = signal('');
   readonly query = signal('');
   readonly suggestions = signal<TravelSuggestion[]>([]);
-  readonly activeSuggestion = signal(-1);
   readonly fallbackMessage = signal('');
+  private readonly searchInput = viewChild.required<ElementRef<HTMLInputElement>>('searchInput');
+  private readonly suggestionButtons =
+    viewChildren<ElementRef<HTMLButtonElement>>('suggestionButton');
   readonly activeSearch = signal('');
   private readonly queryChanges = new Subject<string>();
   /** Number of the latest list request (upcoming or search): an older response is ignored. */
@@ -57,13 +67,8 @@ export class TravelBrowsePage {
         ),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe({
-        next: (items) => {
-          this.suggestions.set(items);
-          this.activeSuggestion.set(-1);
-        },
-        error: (error: unknown) => this.searchFailed(error),
-      });
+      // Never errors: a failed suggest call is caught above.
+      .subscribe((items) => this.suggestions.set(items));
     this.load();
   }
 
@@ -75,23 +80,49 @@ export class TravelBrowsePage {
     if (!value.trim() && this.activeSearch()) this.load(0);
   }
 
-  onSearchKeydown(event: KeyboardEvent): void {
-    if (event.key === 'ArrowDown' && this.suggestions().length) {
+  /** Search box: arrows move the focus into the list, Enter searches, Escape closes the list. */
+  onInputKeydown(event: KeyboardEvent): void {
+    const count = this.suggestions().length;
+    if (event.key === 'ArrowDown' && count) {
       event.preventDefault();
-      this.activeSuggestion.set((this.activeSuggestion() + 1) % this.suggestions().length);
-    } else if (event.key === 'ArrowUp' && this.suggestions().length) {
+      this.focusSuggestion(0);
+    } else if (event.key === 'ArrowUp' && count) {
       event.preventDefault();
-      this.activeSuggestion.set(
-        (this.activeSuggestion() + this.suggestions().length - 1) % this.suggestions().length,
-      );
+      this.focusSuggestion(count - 1);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const selected = this.suggestions()[this.activeSuggestion()];
-      if (selected) this.chooseSuggestion(selected);
-      else this.search();
+      this.search();
     } else if (event.key === 'Escape') {
-      this.suggestions.set([]);
+      this.closeSuggestions();
     }
+  }
+
+  /**
+   * A suggestion button: arrows move the focus and wrap around, Escape closes the list and goes
+   * back to the box. Enter is the button's own click.
+   */
+  onSuggestionKeydown(event: KeyboardEvent, index: number): void {
+    const count = this.suggestions().length;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      this.focusSuggestion((index + 1) % count);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      this.focusSuggestion((index + count - 1) % count);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      this.closeSuggestions();
+      this.searchInput().nativeElement.focus();
+    }
+  }
+
+  private focusSuggestion(index: number): void {
+    this.suggestionButtons()[index]?.nativeElement.focus();
+  }
+
+  private closeSuggestions(): void {
+    this.queryChanges.next(''); // a pending call must not open the list again
+    this.suggestions.set([]);
   }
 
   chooseSuggestion(item: TravelSuggestion): void {

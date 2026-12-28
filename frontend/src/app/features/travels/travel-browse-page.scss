@@ -4,6 +4,14 @@
   padding: 1.5rem 0;
 }
 
+// The suggestion that has the keyboard focus stands out, like a selected row.
+.suggestion:focus,
+.suggestion:hover {
+  background-color: var(--bs-primary-bg-subtle);
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
 @media (max-width: 576px) {
   .travel-browse-page {
     padding-top: 1rem;

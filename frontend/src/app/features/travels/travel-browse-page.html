@@ -14,11 +14,8 @@
         autocomplete="off"
         [value]="query()"
         (input)="onQuery($any($event.target).value)"
-        (keydown)="onSearchKeydown($event)"
-        [attr.aria-expanded]="suggestions().length > 0"
-        aria-controls="travel-suggestions"
-        role="combobox"
-        aria-autocomplete="list"
+        (keydown)="onInputKeydown($event)"
+        #searchInput
       />
       <button class="btn btn-primary" type="button" (click)="search()">Search</button>
     </div>
@@ -26,7 +23,7 @@
       <ul
         id="travel-suggestions"
         class="list-group position-absolute w-100 shadow"
-        role="listbox"
+        aria-label="Suggestions"
         style="z-index: 5"
       >
         @for (
@@ -34,16 +31,13 @@
           track suggestion.type + suggestion.text;
           let i = $index
         ) {
-          <li
-            class="list-group-item p-0"
-            role="option"
-            [attr.aria-selected]="activeSuggestion() === i"
-          >
+          <li class="list-group-item p-0">
             <button
-              class="btn btn-link text-start text-decoration-none w-100 px-3 py-2"
+              class="suggestion btn btn-link text-start text-decoration-none w-100 px-3 py-2"
               type="button"
-              [class.active]="activeSuggestion() === i"
               (click)="chooseSuggestion(suggestion)"
+              (keydown)="onSuggestionKeydown($event, i)"
+              #suggestionButton
             >
               <span class="badge text-bg-secondary me-2">{{
                 suggestion.type === 'TRAVEL' ? 'Travel' : 'Destination'
@@ -57,7 +51,7 @@
   </div>
 
   @if (fallbackMessage()) {
-    <div class="alert alert-warning" role="status">{{ fallbackMessage() }}</div>
+    <output class="alert alert-warning d-block">{{ fallbackMessage() }}</output>
   }
 
   @if (loading()) {
