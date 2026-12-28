@@ -4,6 +4,7 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch._types.OpType;
 import co.elastic.clients.elasticsearch._types.VersionType;
+import co.elastic.clients.elasticsearch._types.query_dsl.TextQueryType;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
 import com.travelplan.catalog.web.SearchUnavailableException;
@@ -33,6 +34,11 @@ class SearchIndex {
               "transports":{"properties":{"type":{"type":"text"},"name":{"type":"text"}}}
             }}}
             """;
+    /**
+     * Weight of the prefix clause in search: below the full-word clause, so full
+     * words rank first.
+     */
+    private static final float PREFIX_BOOST = 0.5f;
     private static final Logger log = LoggerFactory.getLogger(SearchIndex.class);
     private final ElasticsearchClient client;
 
@@ -129,10 +135,18 @@ class SearchIndex {
     SearchPage search(String q, int page, int size) {
         try {
             SearchResponse<SearchTravel> response = client.search(s -> s.index(INDEX).from(page * size).size(size)
+                    // Full words in every field, OR the last word as an unfinished prefix ("sah"
+                    // finds
+                    // "Sahara") on the title and destinations. A full-word match also matches the
+                    // prefix
+                    // clause, so its scores add up and it ranks above a prefix-only match.
                     .query(query -> query.bool(b -> b
-                            .must(m -> m.multiMatch(mm -> mm.query(q).fields("title^4", "description",
+                            .should(m -> m.multiMatch(mm -> mm.query(q).fields("title^4", "description",
                                     "destinations.name^3", "activities.name", "activities.type", "accommodations.name",
                                     "accommodations.type", "transports.name", "transports.type")))
+                            .should(p -> p.multiMatch(mm -> mm.query(q).type(TextQueryType.BoolPrefix)
+                                    .fields("title^4", "destinations.name^3").boost(PREFIX_BOOST)))
+                            .minimumShouldMatch("1")
                             .filter(f -> f.range(r -> r
                                     .date(d -> d.field("startDate").gte(LocalDate.now(ZoneOffset.UTC).toString()))))))
                     .sort(so -> so.score(sc -> sc.order(co.elastic.clients.elasticsearch._types.SortOrder.Desc)))
@@ -148,12 +162,11 @@ class SearchIndex {
     List<Suggestion> suggest(String q) {
         try {
             SearchResponse<SearchTravel> response = client.search(
-                    s -> s.index(INDEX).size(40)
-                            .query(query -> query.bool(bool -> bool.must(must -> must.multiMatch(mm -> mm.query(q)
-                                    .type(co.elastic.clients.elasticsearch._types.query_dsl.TextQueryType.BoolPrefix)
+                    s -> s.index(INDEX).size(40).query(query -> query.bool(bool -> bool
+                            .must(must -> must.multiMatch(mm -> mm.query(q).type(TextQueryType.BoolPrefix)
                                     .fields("title", "destinations.name")))
-                                    .filter(filter -> filter.range(range -> range.date(date -> date.field("startDate")
-                                            .gte(LocalDate.now(ZoneOffset.UTC).toString())))))),
+                            .filter(filter -> filter.range(range -> range.date(
+                                    date -> date.field("startDate").gte(LocalDate.now(ZoneOffset.UTC).toString())))))),
                     SearchTravel.class);
             LinkedHashMap<String, Suggestion> results = new LinkedHashMap<>();
             for (Hit<SearchTravel> hit : response.hits().hits()) {

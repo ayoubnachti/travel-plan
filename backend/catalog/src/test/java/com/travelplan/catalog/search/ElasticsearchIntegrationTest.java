@@ -74,6 +74,27 @@ class ElasticsearchIntegrationTest {
     }
 
     @Test
+    void searchMatchesAnUnfinishedLastWordAndRanksFullWordsFirst() throws Exception {
+        searchIndex.ensureIndex();
+        LocalDate upcoming = LocalDate.now(ZoneOffset.UTC).plusDays(30);
+        LocalDate past = LocalDate.now(ZoneOffset.UTC).minusDays(5);
+        UUID fullWord = UUID.randomUUID();
+        UUID prefixOnly = UUID.randomUUID();
+        UUID pastTravel = UUID.randomUUID();
+        searchIndex.saved(event(UUID.randomUUID(), fullWord, 1, "Sahara sunrise", upcoming));
+        searchIndex.saved(event(UUID.randomUUID(), prefixOnly, 1, "Saharan nights", upcoming));
+        searchIndex.saved(event(UUID.randomUUID(), pastTravel, 1, "Sahara sunset", past));
+        refresh();
+
+        List<UUID> unfinished = searchIndex.search("sah", 0, 20).content().stream().map(SearchTravel::id).toList();
+        assertThat(unfinished).contains(fullWord, prefixOnly).doesNotContain(pastTravel);
+
+        List<UUID> fullWords = searchIndex.search("sahara", 0, 20).content().stream().map(SearchTravel::id).toList();
+        assertThat(fullWords).contains(fullWord, prefixOnly).doesNotContain(pastTravel);
+        assertThat(fullWords.indexOf(fullWord)).isLessThan(fullWords.indexOf(prefixOnly));
+    }
+
+    @Test
     void searchesMappedTravelsAndIgnoresLowerVersions() throws Exception {
         searchIndex.ensureIndex();
         UUID travelId = UUID.randomUUID();
@@ -82,10 +103,13 @@ class ElasticsearchIntegrationTest {
         searchIndex.saved(event(UUID.randomUUID(), travelId, 2, "Sahara sunrise old", start));
         refresh();
 
-        SearchPage result = searchIndex.search("Sahara", 0, 20);
-        assertThat(result.content()).hasSize(1);
-        assertThat(result.content().getFirst().title()).isEqualTo("Sahara sunrise update");
-        assertThat(result.content().getFirst().destinations()).containsExactly(new NamedValue("Merzouga"));
+        // Only this travel: other tests also index Sahara travels in the same
+        // container.
+        List<SearchTravel> mine = searchIndex.search("Sahara", 0, 20).content().stream()
+                .filter(travel -> travel.id().equals(travelId)).toList();
+        assertThat(mine).hasSize(1);
+        assertThat(mine.getFirst().title()).isEqualTo("Sahara sunrise update");
+        assertThat(mine.getFirst().destinations()).containsExactly(new NamedValue("Merzouga"));
         assertThat(searchIndex.suggest("Sa")).extracting(Suggestion::text).contains("Sahara sunrise update");
     }
 

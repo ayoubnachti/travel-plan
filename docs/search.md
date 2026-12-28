@@ -4,7 +4,8 @@
 
 - `catalog` keeps a copy of the travels in Elasticsearch. PostgreSQL in `travel` stays the truth.
 - **Search** asks Elasticsearch for the best matches in the title, the description and the four
-  lists. The best match comes first. Only upcoming travels are shown.
+  lists. An unfinished last word also matches titles and destinations ("sah" finds "Sahara"). The
+  best match comes first, and full words beat a prefix. Only upcoming travels are shown.
 - **Autocomplete** is a prefix search on the travel titles and destination names. "sah" finds
   "Sahara".
 - **The copy stays in step through events.** `travel` writes `travel.saved` and `travel.deleted`
@@ -40,9 +41,16 @@ Two more small indices: `travel-tombstones` (the ids of deleted travels) and
 
 ## Search: `GET /api/search/travels?q=&page=&size=`
 
-- One `multi_match` query on `title` (weight 4), `destinations.name` (weight 3), `description`,
-  and the type and name of activities, accommodations and transports.
-- Results are sorted by score, best first.
+A travel matches if one of two queries matches:
+
+1. **Full words:** a `multi_match` query on `title` (weight 4), `destinations.name` (weight 3),
+   `description`, and the type and name of activities, accommodations and transports.
+2. **Unfinished last word:** a `multi_match` query of type `bool_prefix` on `title` (weight 4) and
+   `destinations.name` (weight 3), at half weight. The last word of `q` counts as a prefix, so
+   "sah" finds "Sahara".
+
+- Results are sorted by score, best first. A full-word match also matches the prefix query, so its
+  scores add up: "sahara" puts "Sahara sunrise" above "Saharan nights".
 - A filter keeps `startDate >= today` (UTC). It runs at query time, so a travel leaves the
   results the day it starts. No update of the index is needed.
 - `page` starts at 0, `size` is 20 by default.
