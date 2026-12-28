@@ -156,7 +156,8 @@ Endpoints, tokens, cookie and known limits: [docs/auth.md](docs/auth.md). Users 
 [docs/booking-api.md](docs/booking-api.md). How `travel` publishes `travel.deleted` (outbox, relay, contract):
 [docs/travel-events.md](docs/travel-events.md). How `user` publishes `user.deleted` and booking frees the
 places: [docs/user-events.md](docs/user-events.md). Payment methods CRUD (Stripe marked unavailable, 409 on
-delete when in use): [docs/payment-api.md](docs/payment-api.md).
+delete when in use): [docs/payment-api.md](docs/payment-api.md). Search and autocomplete (Elasticsearch
+copy, fallback when it is down): [docs/search.md](docs/search.md).
 
 ### Stop
 ```bash
@@ -224,7 +225,7 @@ step-by-step guides; some have one too.
 | Data schemas (PostgreSQL, Neo4j) | [docs/schema.md](docs/schema.md) |
 | Security | [docs/security.md](docs/security.md) |
 | CI/CD | [docs/ci-cd.md](docs/ci-cd.md), server: [docs/ops/ci-server.md](docs/ops/ci-server.md) |
-| Phase 2 (Let's Travel) | [contracts](docs/contracts.md) (endpoints, events, access and pages per role) |
+| Phase 2 (Let's Travel) | [contracts](docs/contracts.md) (endpoints, events, access and pages per role), [search](docs/search.md) |
 | Libraries | [docs/libraries.md](docs/libraries.md) |
 | Ansible and deploy | [docs/ops/ansible.md](docs/ops/ansible.md), [docs/ops/deploy.md](docs/ops/deploy.md) |
 | Failover and load test | [docs/ops/failover.md](docs/ops/failover.md) |

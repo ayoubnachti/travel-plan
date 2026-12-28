@@ -25,9 +25,9 @@ class SearchIndex {
     static final String INDEX = "travels";
     private static final String MAPPING = """
             {"mappings":{"properties":{
-              "title":{"type":"text","fields":{"suggest":{"type":"completion","analyzer":"simple"}}},
+              "title":{"type":"text"},
               "description":{"type":"text"},"startDate":{"type":"date","format":"strict_date"},
-              "destinations":{"properties":{"name":{"type":"text","fields":{"suggest":{"type":"completion","analyzer":"simple"}}}}},
+              "destinations":{"properties":{"name":{"type":"text"}}},
               "activities":{"properties":{"type":{"type":"text"},"name":{"type":"text"}}},
               "accommodations":{"properties":{"type":{"type":"text"},"name":{"type":"text"}}},
               "transports":{"properties":{"type":{"type":"text"},"name":{"type":"text"}}}

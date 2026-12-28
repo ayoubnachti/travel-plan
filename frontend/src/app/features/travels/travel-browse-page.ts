@@ -35,6 +35,8 @@ export class TravelBrowsePage {
   readonly fallbackMessage = signal('');
   readonly activeSearch = signal('');
   private readonly queryChanges = new Subject<string>();
+  /** Number of the latest list request (upcoming or search): an older response is ignored. */
+  private listRequest = 0;
 
   constructor() {
     this.queryChanges
@@ -69,6 +71,8 @@ export class TravelBrowsePage {
     this.query.set(value);
     this.fallbackMessage.set('');
     this.queryChanges.next(value);
+    // The box was emptied after a search: back to all upcoming travels.
+    if (!value.trim() && this.activeSearch()) this.load(0);
   }
 
   onSearchKeydown(event: KeyboardEvent): void {
@@ -102,10 +106,18 @@ export class TravelBrowsePage {
 
   search(): void {
     const q = this.query().trim();
-    if (q) this.runSearch(q);
+    if (q) {
+      this.runSearch(q);
+    } else {
+      // Search with an empty box: all upcoming travels, from the first page.
+      this.queryChanges.next('');
+      this.suggestions.set([]);
+      this.load(0);
+    }
   }
 
   private runSearch(q: string, page = 0): void {
+    const request = ++this.listRequest;
     this.queryChanges.next('');
     this.suggestions.set([]);
     this.loading.set(true);
@@ -114,12 +126,15 @@ export class TravelBrowsePage {
     this.activeSearch.set(q);
     this.searchService.travels(q, page, PAGE_SIZE).subscribe({
       next: (result) => {
+        if (request !== this.listRequest) return;
         this.travels.set(result.content);
         this.page.set(result.page);
         this.totalPages.set(result.totalPages);
         this.loading.set(false);
       },
-      error: (error: unknown) => this.searchFailed(error),
+      error: (error: unknown) => {
+        if (request === this.listRequest) this.searchFailed(error);
+      },
     });
   }
 
@@ -128,7 +143,7 @@ export class TravelBrowsePage {
     this.suggestions.set([]);
     if (error instanceof HttpErrorResponse && (error.status === 503 || error.status === 504)) {
       this.fallbackMessage.set('Search is temporarily unavailable. Showing upcoming travels.');
-      this.load();
+      this.load(0);
     } else {
       this.errorMessage.set(problemMessage(error, 'Unable to search travels.'));
       this.loading.set(false);
@@ -136,18 +151,21 @@ export class TravelBrowsePage {
   }
 
   load(page = this.page()): void {
+    const request = ++this.listRequest;
     this.activeSearch.set('');
     this.loading.set(true);
     this.errorMessage.set('');
 
     this.travelsService.upcoming(page, PAGE_SIZE).subscribe({
       next: (result: TravelPage) => {
+        if (request !== this.listRequest) return;
         this.travels.set(result.content);
         this.page.set(result.page);
         this.totalPages.set(result.totalPages);
         this.loading.set(false);
       },
       error: (error: unknown) => {
+        if (request !== this.listRequest) return;
         this.errorMessage.set(problemMessage(error, 'Unable to load travels.'));
         this.loading.set(false);
       },

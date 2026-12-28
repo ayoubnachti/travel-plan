@@ -116,7 +116,12 @@ class ElasticsearchIntegrationTest {
 
         Map<String, Property> properties = elasticsearchClient.indices().getMapping(m -> m.index(SearchIndex.INDEX))
                 .get(SearchIndex.INDEX).mappings().properties();
-        assertThat(properties.get("title").text().fields().get("suggest").isCompletion()).isTrue();
+        // A guessed (dynamic) mapping would add a "keyword" sub-field to the texts and
+        // use the format
+        // "strict_date_optional_time||epoch_millis" for the date.
+        assertThat(properties.get("title").isText()).isTrue();
+        assertThat(properties.get("title").text().fields()).isEmpty();
+        assertThat(properties.get("destinations").object().properties().get("name").text().fields()).isEmpty();
         assertThat(properties.get("startDate").date().format()).isEqualTo("strict_date");
         refresh();
         assertThat(searchIndex.search("Chefchaouen", 0, 20).content()).hasSize(1);
