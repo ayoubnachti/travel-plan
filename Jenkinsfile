@@ -61,7 +61,7 @@ pipeline {
                         def types = 'feat|fix|docs|chore|test|build|ci|refactor|perf'
 
                         def branchPattern =
-                            "^(${types})/TP-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*\$"
+                            "^(${types})/TP-[0-9]+-[A-Za-z0-9]+(-[A-Za-z0-9]+)*\$"
 
                         def titlePattern =
                             "^(${types})(\\([a-z0-9-]+\\))?: TP-[0-9]+ .+\$"
