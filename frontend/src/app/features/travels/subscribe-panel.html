@@ -1,0 +1,63 @@
+<section class="subscribe-panel border-top pt-4 mt-4" aria-labelledby="subscribe-heading">
+  <h2 id="subscribe-heading" class="h5">Subscription</h2>
+
+  @if (status() === 'loading') {
+    <output class="d-block text-secondary subscribe-loading">
+      <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+      Loading places and subscription...
+    </output>
+  } @else {
+    <p class="mb-2 subscribe-places">
+      @if (places(); as placesLeft) {
+        {{ placesLeft.placesLeft }} of {{ placesLeft.capacity }} places left
+      } @else if (placesFailed()) {
+        Places left: not available
+      }
+    </p>
+
+    @if (subscribeError()) {
+      <div class="alert alert-danger mb-2 subscribe-error" role="alert">
+        {{ subscribeError() }}
+      </div>
+    }
+
+    <div class="subscribe-status" aria-live="polite">
+      @switch (status()) {
+        @case ('error') {
+          <div class="alert alert-danger mb-0" role="alert">
+            {{ loadError() }}
+            <button class="btn btn-sm btn-outline-danger ms-2" type="button" (click)="retry()">
+              Retry
+            </button>
+          </div>
+        }
+        @case ('manager') {
+          <p class="mb-0">You manage this travel.</p>
+        }
+        @case ('subscribed') {
+          <p class="mb-0">You are subscribed. <a routerLink="/my-trips">See my trips</a></p>
+        }
+        @case ('closed') {
+          <p class="mb-0">Subscriptions are closed: they close 3 days before the travel starts.</p>
+        }
+        @case ('full') {
+          <p class="mb-0">This travel is full.</p>
+        }
+        @case ('open') {
+          <button
+            class="btn btn-primary"
+            type="button"
+            [disabled]="subscribing()"
+            (click)="subscribe()"
+          >
+            @if (subscribing()) {
+              Subscribing...
+            } @else {
+              Subscribe
+            }
+          </button>
+        }
+      }
+    </div>
+  }
+</section>

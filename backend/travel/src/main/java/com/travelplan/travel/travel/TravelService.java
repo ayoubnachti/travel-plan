@@ -1,5 +1,9 @@
 package com.travelplan.travel.travel;
 
+import com.travelplan.travel.client.BookingApi;
+import com.travelplan.travel.client.BookingApi.ActiveCount;
+import com.travelplan.travel.client.DependencyUnavailableException;
+import com.travelplan.travel.client.RemoteNotFoundException;
 import com.travelplan.travel.client.UserApi;
 import com.travelplan.travel.domain.Accommodation;
 import com.travelplan.travel.domain.Activity;
@@ -36,12 +40,15 @@ public class TravelService {
 
     private final UserApi userApi;
 
+    private final BookingApi bookingApi;
+
     public TravelService(TravelRepository travelRepository, EntityManager entityManager,
-            OutboxEventService outboxEventService, UserApi userApi) {
+            OutboxEventService outboxEventService, UserApi userApi, BookingApi bookingApi) {
         this.travelRepository = travelRepository;
         this.entityManager = entityManager;
         this.outboxEventService = outboxEventService;
         this.userApi = userApi;
+        this.bookingApi = bookingApi;
     }
 
     public TravelDtos.TravelResponse create(TravelDtos.CreateTravelRequest request, UUID authenticatedUserId,
@@ -97,9 +104,21 @@ public class TravelService {
                 .of(travelRepository.findAllByStartDateGreaterThanEqual(LocalDate.now(ZoneOffset.UTC), pageable));
     }
 
+    /**
+     * 404, then 403, then ask booking, then 409 when the travel has an active
+     * booking, then the outbox event and the delete (docs/contracts.md section 3).
+     * Nothing is written before booking's answer, and an unknown answer is a 503:
+     * the travel is never deleted without a known count of 0.
+     * <p>
+     * Known race, accepted: a subscribe between the answer and the delete is
+     * cancelled by booking's {@code travel.deleted} reader (docs/travel-api.md).
+     * The class-level transaction keeps a database connection during the call (at
+     * most about 3 s: 1 s connect, 2 s read), but no row is locked or written.
+     */
     public void delete(UUID id, UUID authenticatedUserId, String role) {
         Travel travel = getTravel(id);
         requireCanManage(travel, authenticatedUserId, role);
+        requireNoActiveBookings(id);
 
         outboxEventService.recordTravelDeleted(travel);
 
@@ -242,6 +261,23 @@ public class TravelService {
     private void requireTravelManager(UUID userId) {
         if (!userApi.get(userId).isTravelManager()) {
             throw new TravelConflictException("User '" + userId + "' is not a TRAVEL_MANAGER.");
+        }
+    }
+
+    private void requireNoActiveBookings(UUID travelId) {
+        ActiveCount answer;
+        try {
+            answer = bookingApi.active(travelId);
+        } catch (RemoteNotFoundException e) {
+            // Booking answers 0 for an unknown travel, so a 404 means the route is
+            // missing (an old booking image): the count is unknown.
+            throw new DependencyUnavailableException("booking", e);
+        }
+        if (answer == null || answer.active() == null) {
+            throw new DependencyUnavailableException("booking", null);
+        }
+        if (answer.active() > 0) {
+            throw new TravelConflictException("This travel has active bookings. Remove them before deleting it.");
         }
     }
 

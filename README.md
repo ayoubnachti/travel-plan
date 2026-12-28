@@ -62,10 +62,15 @@ Frontend setup and commands: [Frontend README](frontend/README.md).
 - curl and jq only for the demo data script below (curl ships with Git Bash; Windows:
   `winget install jqlang.jq`, then open a new Git Bash).
 
-Demo data (optional, stack running): `scripts/demo-data.sh` creates 2 travel managers, 4 travelers
-and 4 priced travels (2 past, 2 upcoming) through the gateway. Safe to re-run: existing ones are
-skipped. It needs `USER_ADMIN_PASSWORD` (from `.env`) and `DEMO_USER_PASSWORD` (the demo users'
-password, 12+ characters):
+Demo data (optional, stack running): `scripts/demo-data.sh` creates, through the gateway, 2 travel
+managers, 4 travelers, 5 priced travels (2 past, 2 upcoming, "Demo — Last Minute" starting in 2
+days) and their bookings: past confirmed trips, a cancelled one, and a Last Minute booking that
+shows both 3-day 409s (subscribe and cancel). The API refuses a booking on a travel that has
+started, so for past trips the script moves the travel's dates to the future, adds the travelers
+as admin, then puts the past dates back, also when a step fails (trap). Safe to re-run: existing
+users, travels and bookings are skipped, and Last Minute's dates are moved back to today + 2 days.
+It needs `USER_ADMIN_PASSWORD` (from `.env`) and `DEMO_USER_PASSWORD` (the demo users' password,
+12+ characters):
 ```bash
 USER_ADMIN_PASSWORD=... DEMO_USER_PASSWORD=... ./scripts/demo-data.sh
 ```

@@ -1,7 +1,8 @@
 # User events (outbox → RabbitMQ)
 
-How `user` tells booking that a user was deleted, so booking deletes their bookings and frees
-their places (TP-16 part 2b, ADR-005, ADR-015). The outbox and relay are a copy of `travel`'s: how
+How `user` tells booking that a user was deleted, so booking cancels their upcoming bookings,
+frees those places and removes the user from all their bookings (TP-16 part 2b, TP-103, ADR-005,
+ADR-015). The outbox and relay are a copy of `travel`'s: how
 they work, the claim and the retries are in [travel-events.md](travel-events.md). The consumer is
 in [booking-api.md](booking-api.md#the-userdeleted-consumer). RabbitMQ rights:
 [data-stores.md](ops/data-stores.md).
@@ -18,10 +19,14 @@ in [booking-api.md](booking-api.md#the-userdeleted-consumer). RabbitMQ rights:
 3. **The relay is travel's:** each `user` replica claims up to 20 unsent rows for 60 s
    (`FOR UPDATE SKIP LOCKED`), publishes them to `user.events`, and marks a row sent only after
    RabbitMQ confirms it and didn't return it. An event can be sent twice, never lost.
-4. **Booking frees the places under the same lock as a new booking.** For each travel the user is
-   booked on, in travel id order, it locks that travel's `travel_seats` row, deletes the booking
-   and gives the place back (`booked - 1`) only if a row was really deleted. The fixed order means
-   two consumers sharing travels can't deadlock; each event id is handled once (`processed_events`).
+4. **Booking keeps the bookings and frees the places under the same lock as a new booking**
+   (TP-103). For each travel the user has an active booking on, in travel id order, it locks that
+   travel's `travel_seats` row. If the travel starts today or later, or booking has no copy of it,
+   the booking is cancelled without a refund and the place comes back (`booked - 1`), only if a row
+   really changed. A travel that already started keeps its `CONFIRMED` booking. At the end every
+   booking of the user, cancelled ones included, gets `user_id = null`: nothing is deleted, because
+   trips, ratings and income need the history. The fixed order means two consumers sharing travels
+   can't deadlock; each event id is handled once (`processed_events`).
 5. **RabbitMQ down doesn't stop `user`.** RabbitMQ is not part of user's health (same reason as
    travel: otherwise every user route, login included, would answer 503). Deletes keep working;
    events wait in the outbox.
@@ -62,10 +67,12 @@ Tests (every `mvn verify`):
 - `UserPersistenceIntegrationTest` (PostgreSQL in Testcontainers, the first full-context test of
   `user`): Flyway runs 3 migrations, Hibernate validates the schema, a claimed row can't be claimed
   by a second worker until its claim expires.
-- `UserDeletedListenerTest` and `BookingApplicationTests` in booking: see
-  [booking-api.md](booking-api.md#the-userdeleted-consumer).
+- `UserDeletedListenerTest`, `DeletedEventsDatabaseTest` and `BookingApplicationTests` in
+  booking: see [booking-api.md](booking-api.md#the-userdeleted-consumer).
 
-End to end on the dev stack (2026-12-16, branch `feat/TP-16-user-deleted`):
+End to end on the dev stack (2026-12-16, branch `feat/TP-16-user-deleted`). This is the phase 1
+behaviour, when booking still deleted the rows; the TP-103 proof (row kept, `CANCELLED`, `user_id`
+null) is in [booking-api.md](booking-api.md#proof-tp-103-deleted-events-dev-stack-2026-12-22).
 
 - **RabbitMQ:** `user_svc` `^user\.events$  ^user\.events$  ^$`; binding
   `user.events → booking.user-deleted` (key `user.deleted`) and
@@ -90,9 +97,9 @@ booking-2 … UserDeletedListener : user.deleted 1ac6ba2e-…: user db5a14a8-…
 
 ## Known limits
 
-- **A booking made while its user is being deleted** can stay behind: booking checked the user
-  over HTTP just before the delete, and the `user.deleted` event was already handled. The window
-  is a few milliseconds; same limit as for `travel.deleted`.
+- **A deleted user's access token works until it expires (at most 15 minutes), and subscribing
+  does not call `user`, so a booking can be made in that time.** It stays `CONFIRMED` with the
+  user's id, because `user.deleted` was already handled.
 - **Up to ~1 s delay** between the delete and booking's clean-up (relay interval); up to ~60 s
   after a RabbitMQ outage (claim expiry).
 - **Booking's "Retries exhausted" log line has no trace id:** booking continues the trace (its

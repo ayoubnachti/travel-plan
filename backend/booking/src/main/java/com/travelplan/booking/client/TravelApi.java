@@ -1,6 +1,7 @@
 package com.travelplan.booking.client;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,9 +18,15 @@ public interface TravelApi {
 
     /**
      * The fields booking needs from travel's TravelResponse. Other fields are
-     * ignored.
+     * ignored. {@code price} is new in L4: until then it is missing (null).
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record TravelInfo(UUID id, LocalDate startDate, int capacity) {
+    record TravelInfo(UUID id, String title, LocalDate startDate, LocalDate endDate, int capacity, UUID managerId,
+            long version, BigDecimal price) {
+
+        /** 0 while travel does not send a price yet (before L4): free. */
+        public BigDecimal priceOrZero() {
+            return price == null ? BigDecimal.ZERO : price;
+        }
     }
 }

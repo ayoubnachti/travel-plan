@@ -23,6 +23,12 @@ import com.travelplan.travel.travel.TravelService;
 import java.time.Instant;
 import java.util.List;
 import com.travelplan.travel.messaging.outbox.OutboxEventRepository;
+import com.travelplan.travel.client.BookingApi;
+import com.travelplan.travel.client.BookingApi.ActiveCount;
+import com.travelplan.travel.client.DependencyUnavailableException;
+import com.travelplan.travel.service.TravelConflictException;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import static org.mockito.BDDMockito.given;
 
 @SpringBootTest(properties = {"spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
         "eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
@@ -30,6 +36,10 @@ import com.travelplan.travel.messaging.outbox.OutboxEventRepository;
 
 @Testcontainers
 class TravelPersistenceIntegrationTest {
+
+    /** Booking's answer before a delete (TP-103): set per test. */
+    @MockitoBean
+    private BookingApi bookingApi;
 
     @Container
     @ServiceConnection
@@ -146,6 +156,8 @@ class TravelPersistenceIntegrationTest {
         jdbcTemplate.update("INSERT INTO transports (id, travel_id, type, name) VALUES (?, ?, ?, ?)", UUID.randomUUID(),
                 travelId, "BUS", "Bus Test");
 
+        given(bookingApi.active(travelId)).willReturn(new ActiveCount(0));
+
         travelService.delete(travelId, UUID.randomUUID(), "ADMIN");
 
         assertThat(jdbcTemplate.queryForObject("""
@@ -168,6 +180,47 @@ class TravelPersistenceIntegrationTest {
         assertThat(countChildren(jdbcTemplate, "activities", travelId)).isZero();
         assertThat(countChildren(jdbcTemplate, "accommodations", travelId)).isZero();
         assertThat(countChildren(jdbcTemplate, "transports", travelId)).isZero();
+    }
+
+    /**
+     * 409 (an active booking) and 503 (booking down): the travel stays and no
+     * outbox row is written.
+     */
+    @Test
+    void refusedDeleteKeepsTheTravelAndWritesNoOutboxRow(
+            @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate, @Autowired TravelService travelService,
+            @Autowired TravelRepository travelRepository) {
+        UUID withBooking = insertTravel(jdbcTemplate, "Has a booking");
+        UUID bookingDown = insertTravel(jdbcTemplate, "Booking down");
+        given(bookingApi.active(withBooking)).willReturn(new ActiveCount(1));
+        given(bookingApi.active(bookingDown)).willThrow(new DependencyUnavailableException("booking", null));
+
+        UUID adminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(withBooking, adminId, "ADMIN"))
+                .isInstanceOf(TravelConflictException.class);
+        UUID otherAdminId = UUID.randomUUID();
+        assertThatThrownBy(() -> travelService.delete(bookingDown, otherAdminId, "ADMIN"))
+                .isInstanceOf(DependencyUnavailableException.class);
+
+        for (UUID travelId : List.of(withBooking, bookingDown)) {
+            assertThat(travelRepository.findById(travelId)).isPresent();
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?",
+                    Integer.class, travelId)).isZero();
+            assertThat(countChildren(jdbcTemplate, "destinations", travelId)).isEqualTo(1);
+        }
+    }
+
+    private static UUID insertTravel(org.springframework.jdbc.core.JdbcTemplate jdbcTemplate, String title) {
+        UUID travelId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO travels
+                    (id, title, start_date, end_date, capacity, manager_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, travelId, title, java.sql.Date.valueOf("2027-02-10"), java.sql.Date.valueOf("2027-02-20"), 10,
+                UUID.randomUUID());
+        jdbcTemplate.update("INSERT INTO destinations (id, travel_id, name) VALUES (?, ?, ?)", UUID.randomUUID(),
+                travelId, "Oujda");
+        return travelId;
     }
 
     private int countChildren(org.springframework.jdbc.core.JdbcTemplate jdbcTemplate, String table, UUID travelId) {

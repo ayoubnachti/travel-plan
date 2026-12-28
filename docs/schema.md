@@ -10,17 +10,22 @@ phase 2 recommendations. How they run and how to connect: [ops/data-stores.md](o
    save memory. Each one has its own user, and `CONNECT` is removed from `PUBLIC`, so a service
    can't open another service's database (ADR-007).
 2. **How do deletes cascade?** Inside one database, with foreign keys `ON DELETE CASCADE`: a
-   travel's destinations, activities, accommodations and transports; a user's refresh tokens; a
-   travel's bookings in `booking_db`. Across services, with events: `user.deleted` and
-   `travel.saved` and `travel.deleted` are written to an outbox table in the same transaction as
-   the travel change, and `booking` handles the matching events (ADR-005).
+   travel's destinations, activities, accommodations and transports; a user's refresh tokens.
+   Bookings no longer cascade (TP-103): `booking` keeps them for My trips and the statistics. A
+   travel with an active booking can't be deleted (409); after a delete, `booking` cancels any
+   active booking left and marks its travel copy deleted. After a user delete, `booking` cancels
+   the user's upcoming bookings and removes the user id from all of them. Across services, with
+   events: `user.deleted` and `travel.saved` and `travel.deleted` are written to an outbox table in
+   the same transaction as the change, and `booking` handles the matching events (ADR-005).
 3. **Why do `bookings.user_id` and `travels.manager_id` have no foreign key?** The user and the
    travel live in other databases. A foreign key can't cross databases. Events keep them in step
    instead (answer 2).
 4. **What stops two admins from breaking the data at the same time?** `travels.version`
    (optimistic locking): an edit built on an old copy gets 409. Adding a traveler locks the
    travel's `travel_seats` row (`SELECT … FOR UPDATE`), so two requests can't take the last
-   place. `UNIQUE (travel_id, user_id)`: the same traveler can't be added twice.
+   place. A partial unique index on `bookings (travel_id, user_id)` counts **active** bookings
+   only (`PENDING`, `CONFIRMED`): the same traveler can't hold two places on one travel, but can
+   subscribe again after cancelling (TP-103, V2).
 5. **Why can't a payment method in use be deleted?** Anything that points to it uses
    `ON DELETE RESTRICT`, so payment history can't disappear with its method. The API answers 409
    (ADR-022). In phase 1 the only such table is `payment_method_references`.
@@ -220,11 +225,13 @@ erDiagram
 
 | Delete | Effect |
 |---|---|
-| a user | its refresh tokens are deleted (`ON DELETE CASCADE`). Its bookings are deleted, and their places freed, by the `user.deleted` event (ADR-005, [user-events.md](user-events.md)). The API refuses to delete your own account or the last ADMIN (ADR-015, [users-api.md](users-api.md)). |
+| a user | its refresh tokens are deleted (`ON DELETE CASCADE`). The `user.deleted` event makes booking cancel the user's upcoming bookings, free those places and keep all the user's bookings with `user_id` null (ADR-005, TP-103, [user-events.md](user-events.md)). The API refuses to delete your own account or the last ADMIN (ADR-015, [users-api.md](users-api.md)). |
 
-### `booking_db` (TP-18)
+### `booking_db` (TP-18, TP-103)
 
-Migrations: `backend/booking/src/main/resources/db/migration`.
+Migrations: `backend/booking/src/main/resources/db/migration`. V1 is phase 1 (TP-18). V2 (TP-103,
+Let's Travel L5) adds the booking status, the paid fields and the travel copy, on top of existing
+data: phase 1 bookings become `CONFIRMED` with 0 paid.
 
 ```mermaid
 erDiagram
@@ -235,9 +242,25 @@ erDiagram
     }
     bookings {
         uuid id PK
-        uuid travel_id FK
-        uuid user_id "id from the user service"
+        uuid travel_id FK "no cascade"
+        uuid user_id "id from the user service, null = deleted user"
         timestamptz created_at
+        varchar status "PENDING, CONFIRMED, CANCELLED"
+        numeric amount_paid "8,2, >= 0, default 0"
+        varchar paid_with "PAYPAL, CARD or null"
+        uuid payment_id UK "null = no payment"
+        timestamptz cancelled_at "set only when CANCELLED"
+    }
+    travel_copies {
+        uuid travel_id PK "id from the travel service, no FK"
+        bigint version
+        text title
+        date start_date
+        date end_date
+        numeric price "8,2"
+        int capacity
+        uuid manager_id
+        timestamptz deleted_at "null = not deleted"
     }
     processed_events {
         uuid event_id PK
@@ -247,14 +270,29 @@ erDiagram
 
 | Table | Why it looks like this |
 |---|---|
-| `travel_seats` | One row per travel that has bookings. The travel's capacity is not copied here: booking reads it from the travel service on each booking. Adding a traveler locks this row (`SELECT … FOR UPDATE`, ADR-007), so two requests can't take the last place at the same time. |
-| `bookings` | One row per traveler on a travel (ADR-002). `UNIQUE (travel_id, user_id)`: the same traveler can't be added twice. `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. |
+| `travel_seats` | One row per travel that has (or had) bookings, or was deleted. Never deleted: a deleted travel keeps its row with `booked` 0 (TP-103). Booking reads the travel's capacity from the travel service on each booking, not from a copy. Adding a traveler locks this row (`SELECT … FOR UPDATE`, ADR-007), so two requests can't take the last place at the same time. |
+| `bookings` | One row per traveler on a travel (ADR-002). `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. Since V2 a booking has a `status` and the payment's result (`amount_paid`, `paid_with`, `payment_id`). A row is never deleted (TP-103): it is kept after a cancel (`cancelled_at`), after its travel is deleted (`CANCELLED`) and after its user is deleted (`user_id` null). `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`, like `users.role`. |
+| `travel_copies` (V2) | A small copy of each travel: title, dates, price, capacity, manager and version. Saved when someone subscribes (`TravelCopyWriter`, in the booking's transaction), and from `travel.saved` once its reader exists (after #114). `travel.deleted` sets `deleted_at` and keeps the details (or inserts a row with only the id and `deleted_at`). Same or higher version replaces the copy, lower is ignored, a deleted copy is never touched. For reads only (My trips, statistics): the booking rules still read start date, capacity and manager from the travel service over HTTP. No foreign key from `bookings`: the copy can arrive after the booking. `deleted_at` remembers a deleted travel ("deleted wins", contracts section 7): subscribing checks it under the seats lock and answers 404. `user.deleted` reads `start_date` to know if a travel is upcoming. My trips (`GET /api/bookings/me`) reads it in one query with the bookings, without calling `travel`. |
 | `processed_events` | Event ids already handled. RabbitMQ can deliver a message twice; the consumer writes the id in the same transaction as its work, so the second delivery does nothing (ADR-005). |
+
+Constraints on `bookings` (V2):
+
+| Constraint | Rule |
+|---|---|
+| `bookings_active_travel_user_key` | Partial unique index on `(travel_id, user_id) WHERE status IN ('PENDING', 'CONFIRMED')`: a user has at most one **active** booking per travel, and can subscribe again after cancelling. Replaces V1's `UNIQUE (travel_id, user_id)`. Null user ids never clash. |
+| `bookings_status_check` | `status` is `PENDING`, `CONFIRMED` or `CANCELLED`. Default `CONFIRMED`, so a phase 1 replica still running during a deploy can insert. |
+| `bookings_amount_paid_check` | `amount_paid >= 0`. Default 0. |
+| `bookings_paid_with_check` | `paid_with` is `PAYPAL`, `CARD` or null. |
+| `bookings_cancelled_at_check` | `cancelled_at` is set exactly when `status` is `CANCELLED`. |
+| `bookings_payment_id_key` | One payment pays for one booking, cancelled ones included. |
+| `bookings_travel_id_fkey` | `travel_id` references `travel_seats`, **without** `ON DELETE CASCADE` since V2: deleting a seats row that still has bookings fails. The code never deletes one (TP-103). |
+| `travel_copies_complete_check` | A copy has all its details (version, title, dates, price, capacity, manager), unless `deleted_at` is set: `travel.deleted` can arrive before any `travel.saved`. |
 
 | Delete | Effect |
 |---|---|
-| a travel (`travel.deleted` event) | its `travel_seats` row is deleted, and with it that travel's bookings (`ON DELETE CASCADE`). |
-| a traveler from a travel (API) | the booking row is deleted, `booked` goes down by one. No history is kept (known limit). |
+| a travel (`travel.deleted` event) | nothing is deleted (TP-103). In one transaction, the consumer creates the `travel_seats` row if missing and locks it, cancels the travel's active bookings (`CANCELLED`, `cancelled_at`), sets `booked` to 0, and sets `deleted_at` on the travel copy (details kept, first date kept). |
+| a traveler from a travel (API, `DELETE /api/bookings/{id}`) | a cancel, not a delete (TP-103): the row stays as `CANCELLED` with `cancelled_at`, `booked` goes down by one, once. The traveler can subscribe again (a new row). |
+| a user (`user.deleted` event) | nothing is deleted (TP-103). Under each travel's seats lock, the user's active booking is cancelled and its place freed if the travel starts today or later, or has no copy; a travel that already started keeps the booking `CONFIRMED`. Then all the user's bookings, cancelled ones included, get `user_id` null. |
 
 ## Neo4j
 

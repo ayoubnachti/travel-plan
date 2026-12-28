@@ -1,11 +1,5 @@
 import { inject } from '@angular/core';
-import {
-  ActivatedRouteSnapshot,
-  CanActivateChildFn,
-  CanActivateFn,
-  CanMatchFn,
-  Router,
-} from '@angular/router';
+import { ActivatedRouteSnapshot, CanActivateChildFn, CanActivateFn, Router } from '@angular/router';
 import { catchError, map, of, switchMap } from 'rxjs';
 
 import { AuthService } from '../auth.service';
@@ -23,21 +17,6 @@ export const roleGuard: CanActivateFn & CanActivateChildFn = (route: ActivatedRo
     map((user) =>
       hasRole(user, roles) ? true : router.createUrlTree([homePathForRole(user.role)]),
     ),
-    catchError(() => {
-      authService.clearSession();
-      return of(router.createUrlTree(['/login']));
-    }),
-  );
-};
-
-/** Selects a matching role-specific page when routes share the same URL. */
-export const roleMatchGuard: CanMatchFn = (route) => {
-  const authService = inject(AuthService);
-  const router = inject(Router);
-  const roles = route.data?.['roles'] as readonly Role[] | undefined;
-
-  return resolveCurrentUser(authService).pipe(
-    map((user) => hasRole(user, roles)),
     catchError(() => {
       authService.clearSession();
       return of(router.createUrlTree(['/login']));
