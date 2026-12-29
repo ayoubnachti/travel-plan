@@ -92,24 +92,13 @@
           } @empty {
             <p>No ratings yet.</p>
           }
-          <label class="form-label mt-3" for="travel-report-reason">Report this travel</label>
-          <textarea
-            id="travel-report-reason"
-            class="form-control"
-            maxlength="2000"
-            [value]="reportReason()"
-            (input)="reportReason.set($any($event.target).value)"
-          ></textarea>
-          <button
-            class="btn btn-outline-danger mt-2"
-            (click)="sendReport()"
-            [disabled]="!reportReason().trim()"
-          >
-            Report
-          </button>
-          @if (reportSent()) {
-            <p class="text-success mt-2">Report sent</p>
-          }
+          <app-report-form
+            targetType="TRAVEL"
+            [targetId]="selectedTravel.id"
+            label="Report this travel"
+            buttonLabel="Report"
+            reasonId="travel-report-reason"
+          />
         </section>
 
         <app-subscribe-panel [travel]="selectedTravel" />
