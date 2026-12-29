@@ -1,0 +1,139 @@
+package com.travelplan.catalog.recommendation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.neo4j.driver.AuthTokens;
+import org.neo4j.driver.Driver;
+import org.neo4j.driver.GraphDatabase;
+import org.testcontainers.containers.Neo4jContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@Testcontainers
+class GraphIndexIntegrationTest {
+    @Container
+    static final Neo4jContainer<?> NEO4J = new Neo4jContainer<>("neo4j:5.26-community");
+
+    private static final UUID MANAGER = UUID.randomUUID();
+    private static Driver driver;
+    private GraphIndex graph;
+
+    @BeforeEach
+    void resetGraph() {
+        if (driver == null) {
+            driver = GraphDatabase.driver(NEO4J.getBoltUrl(), AuthTokens.basic("neo4j", NEO4J.getAdminPassword()));
+        }
+        try (var session = driver.session()) {
+            session.run("MATCH (n) DETACH DELETE n").consume();
+        }
+        graph = new GraphIndex(driver);
+    }
+
+    @AfterAll
+    static void closeDriver() {
+        if (driver != null) driver.close();
+    }
+
+    @Test
+    void versionGuardAndEventIdempotencyReplaceTravelFieldsAndRelationships() {
+        UUID travel = UUID.randomUUID();
+        UUID firstEventId = UUID.randomUUID();
+        graph.saved(travel(firstEventId, travel, 2, "Atlas", "Imlil", "Trek"));
+        graph.saved(travel(firstEventId, travel, 2, "Atlas", "Imlil", "Trek"));
+        graph.saved(travel(UUID.randomUUID(), travel, 1, "Stale", "Ouarzazate", "Drive"));
+        graph.saved(travel(UUID.randomUUID(), travel, 3, "New Atlas", "Toubkal", "Climb"));
+
+        try (var session = driver.session()) {
+            var row = session.run("MATCH (t:Travel {id:$id}) RETURN t.title AS title, t.version AS version, "
+                    + "t.destinationNames AS destinations, t.activityNames AS activities", java.util.Map.of("id", travel.toString()))
+                    .single();
+            assertThat(row.get("title").asString()).isEqualTo("New Atlas");
+            assertThat(row.get("version").asLong()).isEqualTo(3);
+            assertThat(row.get("destinations").asList(org.neo4j.driver.Value::asString)).containsExactly("Toubkal");
+            assertThat(row.get("activities").asList(org.neo4j.driver.Value::asString)).containsExactly("Hiking: Climb");
+            assertThat(session.run("MATCH (t:Travel {id:$id})-[:GOES_TO]->(d:Destination) RETURN count(d) AS n",
+                    java.util.Map.of("id", travel.toString())).single().get("n").asLong()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void deletionAndCancellationWinAgainstLateEventsAndUserDeletionRemovesNode() {
+        UUID travelId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID bookingId = UUID.randomUUID();
+        graph.deleted(new GraphDeletedEvent(UUID.randomUUID(), travelId));
+        graph.saved(travel(UUID.randomUUID(), travelId, 1, "Late", "Sahara", "Walk"));
+        graph.userDeleted(new GraphUserDeletedEvent(UUID.randomUUID(), userId));
+        graph.confirmed(new GraphBookingEvent(UUID.randomUUID(), bookingId, travelId, userId));
+        graph.cancelled(new GraphBookingEvent(UUID.randomUUID(), bookingId, travelId, userId));
+        graph.confirmed(new GraphBookingEvent(UUID.randomUUID(), bookingId, travelId, userId));
+
+        try (var session = driver.session()) {
+            assertThat(session.run("MATCH (t:Travel {id:$id}) RETURN t.deleted AS deleted",
+                    java.util.Map.of("id", travelId.toString())).single().get("deleted").asBoolean()).isTrue();
+            assertThat(session.run("MATCH (u:User {id:$id}) RETURN count(u) AS n",
+                    java.util.Map.of("id", userId.toString())).single().get("n").asLong()).isZero();
+            assertThat(session.run("MATCH ()-[r:BOOKED {bookingId:$id}]->() RETURN count(r) AS n",
+                    java.util.Map.of("id", bookingId.toString())).single().get("n").asLong()).isZero();
+            assertThat(session.run("MATCH (b:Booking {id:$id}) RETURN b.status AS status",
+                    java.util.Map.of("id", bookingId.toString())).single().get("status").asString())
+                    .isEqualTo("CANCELLED");
+        }
+    }
+
+    @Test
+    void personalizedScoringExcludesBookedAndPastTravelsAndFallbackIsTopRated() {
+        UUID userId = UUID.randomUUID();
+        UUID lovedTrip = UUID.randomUUID();
+        UUID lowTrip = UUID.randomUUID();
+        UUID highMatch = UUID.randomUUID();
+        UUID lowMatch = UUID.randomUUID();
+        UUID booked = UUID.randomUUID();
+        UUID past = UUID.randomUUID();
+        LocalDate today = LocalDate.now();
+        graph.saved(travel(UUID.randomUUID(), lovedTrip, 1, "Loved", "Sahara", "Dune walk", today.minusDays(20)));
+        graph.saved(travel(UUID.randomUUID(), lowTrip, 1, "Low", "City", "Museum", today.minusDays(12)));
+        graph.saved(travel(UUID.randomUUID(), highMatch, 1, "High match", "Sahara", "Kayak", today.plusDays(30)));
+        graph.saved(travel(UUID.randomUUID(), lowMatch, 1, "Low match", "City", "Hike", today.plusDays(20)));
+        graph.saved(travel(UUID.randomUUID(), booked, 1, "Booked", "Sahara", "Dune walk", today.plusDays(10)));
+        graph.saved(travel(UUID.randomUUID(), past, 1, "Past", "Sahara", "Dune walk", today.minusDays(1)));
+        graph.confirmed(new GraphBookingEvent(UUID.randomUUID(), UUID.randomUUID(), lovedTrip, userId));
+        graph.confirmed(new GraphBookingEvent(UUID.randomUUID(), UUID.randomUUID(), lowTrip, userId));
+        graph.confirmed(new GraphBookingEvent(UUID.randomUUID(), UUID.randomUUID(), booked, userId));
+        graph.feedback(new GraphFeedbackEvent(UUID.randomUUID(), UUID.randomUUID(), lovedTrip, userId, 5));
+        graph.feedback(new GraphFeedbackEvent(UUID.randomUUID(), UUID.randomUUID(), lowTrip, userId, 1));
+
+        List<Recommendation> personalized = graph.recommendations(userId, today);
+        assertThat(personalized).extracting(Recommendation::id).contains(highMatch, lowMatch)
+                .doesNotContain(booked, past);
+        assertThat(personalized.getFirst().id()).isEqualTo(highMatch);
+        assertThat(personalized.getFirst().reasons()).contains("Destination: Sahara");
+
+        UUID noHistory = UUID.randomUUID();
+        graph.feedback(new GraphFeedbackEvent(UUID.randomUUID(), UUID.randomUUID(), highMatch, UUID.randomUUID(), 5));
+        graph.feedback(new GraphFeedbackEvent(UUID.randomUUID(), UUID.randomUUID(), lowMatch, UUID.randomUUID(), 2));
+        List<Recommendation> fallback = graph.recommendations(noHistory, today);
+        assertThat(fallback.getFirst().id()).isEqualTo(highMatch);
+        assertThat(fallback).allSatisfy(item -> assertThat(item.reasons()).isEmpty());
+    }
+
+    private static GraphTravelEvent travel(UUID eventId, UUID id, long version, String title, String destination,
+            String activity) {
+        return travel(eventId, id, version, title, destination, activity, LocalDate.now().plusDays(30));
+    }
+
+    private static GraphTravelEvent travel(UUID eventId, UUID id, long version, String title, String destination,
+            String activity, LocalDate startDate) {
+        return new GraphTravelEvent(eventId, id, version, title, null, startDate, startDate.plusDays(5), 6, 10,
+                new BigDecimal("100.00"), MANAGER, List.of(new GraphNamedItem(destination)),
+                List.of(new GraphTypedItem("Hiking", activity)), List.of(new GraphTypedItem("Camp", "Local camp")),
+                List.of(new GraphTypedItem("Bus", "Coach")));
+    }
+}
