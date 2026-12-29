@@ -44,6 +44,8 @@ export class ReportFormComponent {
   submit(): void {
     if (!this.reason().trim()) return;
 
+    this.error.set('');
+    this.sent.set(false);
     this.api.report(this.targetType(), this.targetId(), this.reason()).subscribe({
       next: () => {
         this.reason.set('');
