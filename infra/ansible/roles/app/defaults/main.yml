@@ -67,16 +67,15 @@ app_rabbitmq_vhost: travel-plan
 # travel (TP-17): declares travel.events and publishes to it; reads nothing.
 # booking (TP-18, TP-16): declares travel.events, user.events and its own booking.* queues + dead-letter
 # exchange; binds its queues to both exchanges.
-# catalog (TP-101, TP-104): declares travel.events (same arguments as its owner) and its own catalog.*
-# queues + dead-letter exchange; binds them to travel.events, user.events and booking.events (read on
-# those; no configure on user.events or booking.events).
+# catalog (TP-101, TP-104, TP-107): declares travel.events and its own catalog.* queues + DLX; reads
+# travel.events, user.events and booking.events. It cannot configure user.events or booking.events.
 # Single quotes: YAML keeps the backslashes as they are.
 app_rabbitmq_permissions:
   user: ['^user\.events$', '^user\.events$', '^$']
   travel: ['^travel\.events$', '^travel\.events$', '^$']
   booking: ['^(travel\.events|user\.events|booking\..*)$', '^booking\..*$', '^(travel\.events|user\.events|booking\..*)$']
   catalog: ['^(travel\.events|catalog\..*)$', '^catalog\..*$', '^(travel\.events|user\.events|booking\.events|catalog\..*)$']
-app_neo4j_constraints: 5
+app_neo4j_constraints: 8
 
 # Vault (TP-24). Services trust its self-signed certificate.
 app_vault_container: travel-plan-vault

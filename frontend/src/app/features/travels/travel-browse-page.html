@@ -4,6 +4,34 @@
     <p class="text-secondary mb-0">Find your next trip.</p>
   </header>
 
+  @if (recommendations().length) {
+    <section class="mb-4" aria-labelledby="recommendations-title">
+      <h2 id="recommendations-title" class="h4 fw-bold">Recommended for you</h2>
+      <div class="row g-3">
+        @for (travel of recommendations(); track travel.id) {
+          <div class="col-12 col-md-6 col-xl-4">
+            <article class="card h-100 border-primary-subtle">
+              <div class="card-body">
+                <h3 class="h5">{{ travel.title }}</h3>
+                <p class="small text-secondary mb-2">
+                  {{ travel.startDate }} – {{ travel.endDate }}
+                </p>
+                <ul class="small mb-3">
+                  @for (reason of travel.reasons; track reason) {
+                    <li>{{ reason }}</li>
+                  }
+                </ul>
+                <a class="btn btn-sm btn-outline-primary" [routerLink]="['/browse', travel.id]">
+                  View details
+                </a>
+              </div>
+            </article>
+          </div>
+        }
+      </div>
+    </section>
+  }
+
   <div class="position-relative mb-3">
     <label class="form-label" for="travel-search">Search travels and destinations</label>
     <div class="input-group">

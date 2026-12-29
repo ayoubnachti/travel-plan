@@ -74,6 +74,16 @@ class ElasticsearchIntegrationTest {
     }
 
     @Test
+    void searchStillWorksWhileNeo4jIsUnavailable() throws Exception {
+        searchIndex.ensureIndex();
+        UUID id = UUID.randomUUID();
+        searchIndex.saved(event(UUID.randomUUID(), id, 1, "Independent Elasticsearch", LocalDate.now().plusDays(20)));
+        refresh();
+
+        assertThat(searchIndex.search("Independent", 0, 10).content()).extracting(SearchTravel::id).contains(id);
+    }
+
+    @Test
     void searchMatchesAnUnfinishedLastWordAndRanksFullWordsFirst() throws Exception {
         searchIndex.ensureIndex();
         LocalDate upcoming = LocalDate.now(ZoneOffset.UTC).plusDays(30);

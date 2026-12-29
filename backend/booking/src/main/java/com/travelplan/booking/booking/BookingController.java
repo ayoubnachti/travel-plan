@@ -3,6 +3,7 @@ package com.travelplan.booking.booking;
 import com.travelplan.booking.booking.BookingDtos.AddBookingRequest;
 import com.travelplan.booking.booking.BookingDtos.BookingResponse;
 import com.travelplan.booking.booking.BookingDtos.MyTripResponse;
+import com.travelplan.booking.messaging.outbox.BookingEventRepublisher;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -31,9 +32,20 @@ import org.springframework.web.bind.annotation.RestController;
 class BookingController {
 
     private final BookingService service;
+    private final BookingEventRepublisher republisher;
 
-    BookingController(BookingService service) {
+    BookingController(BookingService service, BookingEventRepublisher republisher) {
         this.service = service;
+        this.republisher = republisher;
+    }
+
+    record RepublishResponse(int published) {
+    }
+
+    @PostMapping("/republish")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    RepublishResponse republish() {
+        return new RepublishResponse(republisher.republish());
     }
 
     @PostMapping

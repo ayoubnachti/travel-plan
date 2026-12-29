@@ -254,6 +254,28 @@ twice) and `BookingApplicationTests`. End to end: [user-events.md](user-events.m
 `booking_svc` rights on the vhost: configure and read `travel.events` + `user.events` + `booking.*`,
 write `booking.*` ([data-stores.md](ops/data-stores.md)).
 
+## Booking and feedback events (L9)
+
+Booking V4 adds `outbox_events`. A successful booking insert records `booking.confirmed` in the same
+transaction. A cancellation records `booking.cancelled` only when a currently `CONFIRMED` row was
+changed to `CANCELLED`; cancelling a `PENDING` booking emits no event. A feedback insert records
+`feedback.saved` in the same transaction. The bodies match [contract section 7](contracts.md#bookingconfirmed-and-bookingcancelled-from-booking-l9):
+booking events contain `eventId`, `occurredAt`, `bookingId`, `travelId`, and `userId`; feedback events
+contain `eventId`, `occurredAt`, `feedbackId`, `travelId`, `userId`, and `rating`.
+
+The outbox relay sends to durable topic exchange `booking.events`, with the event name as routing key,
+the event id as RabbitMQ `message_id`, JSON content type, and the stored traceparent. It marks rows
+published only after a broker confirm and no return. Published rows stay in PostgreSQL.
+
+`POST /api/bookings/republish` is ADMIN-only and returns `202 { "published": n }`. It writes fresh
+events for every currently confirmed booking and every feedback row that still has a user id. It
+resets retained `booking.cancelled` outbox rows to pending for delivery again. This supports seeding a
+new graph from current data while preserving only cancellations known to have been previously
+confirmed. Old cancellations from before V4 have no event history and cannot be reconstructed safely.
+
+Catalog reads these messages through independent `catalog.graph-*` queues; details, graph ordering,
+idempotency, and recommendation scoring are in [recommendations.md](recommendations.md).
+
 ## The `travel.saved` reader
 
 | RabbitMQ object | Declared by | What it is |

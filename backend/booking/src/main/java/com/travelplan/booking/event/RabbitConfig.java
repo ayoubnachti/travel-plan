@@ -31,7 +31,9 @@ import org.springframework.context.annotation.Configuration;
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
-class RabbitConfig {
+public class RabbitConfig {
+
+    public static final String BOOKING_EVENTS = "booking.events";
 
     static final String TRAVEL_EVENTS = "travel.events";
     static final String TRAVEL_DELETED_KEY = "travel.deleted";
@@ -46,6 +48,11 @@ class RabbitConfig {
     static final String USER_DELETED_KEY = "user.deleted";
     static final String USER_DELETED_QUEUE = "booking.user-deleted";
     static final String USER_DELETED_DEAD_LETTER_QUEUE = "booking.user-deleted.dlq";
+
+    @Bean
+    TopicExchange bookingEvents() {
+        return new TopicExchange(BOOKING_EVENTS, true, false);
+    }
 
     @Bean
     TopicExchange travelEvents() {

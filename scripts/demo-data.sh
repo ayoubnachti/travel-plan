@@ -172,6 +172,10 @@ create_travel() {
   local end_date="$5"
   local price="$6"
   local destination="$7"
+  local activity_type="${8:-Cultural}"
+  local activity_name="${9:-Guided local tour}"
+  local accommodation_type="${10:-Hotel}"
+  local accommodation_name="${11:-Demo hotel}"
   local payload
 
   payload="$(jq -n \
@@ -180,6 +184,10 @@ create_travel() {
     --arg startDate "$start_date" \
     --arg endDate "$end_date" \
     --arg destination "$destination" \
+    --arg activityType "$activity_type" \
+    --arg activityName "$activity_name" \
+    --arg accommodationType "$accommodation_type" \
+    --arg accommodationName "$accommodation_name" \
     --argjson price "$price" \
     '{
       title: $title,
@@ -189,8 +197,8 @@ create_travel() {
       capacity: 12,
       price: $price,
       destinations: [{name: $destination}],
-      activities: [{type: "Cultural", name: "Guided local tour"}],
-      accommodations: [{type: "Hotel", name: "Demo hotel"}],
+      activities: [{type: $activityType, name: $activityName}],
+      accommodations: [{type: $accommodationType, name: $accommodationName}],
       transports: [{type: "Bus", name: "Group transfer"}]
     }')"
 
@@ -199,6 +207,35 @@ create_travel() {
 
   echo "CREATED: $title — €$price — $start_date" >&2
   jq -er '.id' <<<"$HTTP_BODY"
+}
+
+put_travel_recommendation_fields() {
+  local travel_id="$1" destination="$2" activity_type="$3" activity_name="$4"
+  local accommodation_type="$5" accommodation_name="$6" payload
+
+  fetch_travel "$travel_id" || return 1
+  if jq -e --arg destination "$destination" --arg activityType "$activity_type" \
+    --arg activityName "$activity_name" --arg accommodationType "$accommodation_type" \
+    --arg accommodationName "$accommodation_name" \
+    '.destinations[0].name == $destination and .activities[0].type == $activityType
+      and .activities[0].name == $activityName and .accommodations[0].type == $accommodationType
+      and .accommodations[0].name == $accommodationName' <<<"$HTTP_BODY" >/dev/null; then
+    return 0
+  fi
+
+  payload="$(jq --arg destination "$destination" --arg activityType "$activity_type" \
+    --arg activityName "$activity_name" --arg accommodationType "$accommodation_type" \
+    --arg accommodationName "$accommodation_name" '{
+      title, description, startDate, endDate, capacity, price, managerId, version,
+      destinations: [{name: $destination}], activities: [{type: $activityType, name: $activityName}],
+      accommodations: [{type: $accommodationType, name: $accommodationName}],
+      transports: [.transports[] | {type, name}]
+    }' <<<"$HTTP_BODY")" || return 1
+  request PUT "/api/travels/${travel_id}" "$ADMIN_TOKEN" "$payload" || return 1
+  if [[ "$HTTP_STATUS" != 200 ]]; then
+    echo "ERROR: Update recommendation fields of travel $travel_id returned HTTP $HTTP_STATUS (expected 200)." >&2
+    return 1
+  fi
 }
 
 # Prints the travel's id, creating it if it is missing.
@@ -446,7 +483,8 @@ wait_for_past_dates() {
 
   expected="$(jq -n --arg atlas "$ATLAS_ID" --arg atlasStart "$ATLAS_START" \
     --arg fes "$FES_ID" --arg fesStart "$FES_START" \
-    '{($atlas): $atlasStart, ($fes): $fesStart}')"
+    --arg chef "$CHEFCHAUEN_ID" --arg chefStart "$CHEFCHAUEN_START" \
+    '{($atlas): $atlasStart, ($fes): $fesStart, ($chef): $chefStart}')"
 
   echo "Waiting until booking shows the past dates..."
   while :; do
@@ -473,8 +511,9 @@ wait_for_past_dates() {
 }
 
 rate_if_missing() {
-  local token="$1" travel_id="$2" title="$3" payload
-  payload='{"travelId":"'"$travel_id"'","rating":5,"comment":"Wonderful trip"}'
+  local token="$1" travel_id="$2" title="$3" rating="${4:-5}" payload
+  payload="$(jq -n --arg travelId "$travel_id" --argjson rating "$rating" \
+    '{travelId: $travelId, rating: $rating, comment: "Demo feedback"}')"
   request POST /api/feedback "$token" "$payload"
   if [[ "$HTTP_STATUS" == 201 ]]; then
     echo "CREATED: rating for $title" >&2
@@ -537,28 +576,39 @@ echo "Creating priced demo travels..."
 ATLAS_ID="$(get_or_create_travel "$MANAGER_ONE_TOKEN" \
   "Demo — Atlas Mountains (Past)" \
   "A completed demo trip through the Atlas Mountains." \
-  "$past_start" "$past_end" 850 "Imlil, Morocco")"
+  "$past_start" "$past_end" 850 "Imlil, Morocco" Hiking "Ridge trek" Camp "Mountain guesthouse")"
 
 SAHARA_ID="$(get_or_create_travel "$MANAGER_ONE_TOKEN" \
   "Demo — Sahara Adventure (Upcoming)" \
   "An upcoming demo journey through the Sahara desert." \
-  "$future_one" "$future_one_end" 1290 "Merzouga, Morocco")"
+  "$future_one" "$future_one_end" 1290 "Merzouga, Morocco" Hiking "Dune walk" Camp "Erg Chebbi camp")"
 
 FES_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
   "Demo — Fes Discovery (Past)" \
   "A completed demo cultural trip in the old city of Fes." \
-  "$past_start" "$past_end" 450 "Fes, Morocco")"
+  "$past_start" "$past_end" 450 "Fes, Morocco" Cultural "Medina history walk" Riad "Old medina riad")"
 
 COASTAL_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
   "Demo — Coastal Escape (Upcoming)" \
   "An upcoming demo trip along the Moroccan coast." \
-  "$future_two" "$future_two_end" 990 "Essaouira, Morocco")"
+  "$future_two" "$future_two_end" 990 "Essaouira, Morocco" Water "Coastal cycling" Guesthouse "Ocean house")"
+
+CHEFCHAUEN_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
+  "Demo — Chefchaouen Discovery (Past)" \
+  "A completed demo walk through Chefchaouen's blue medina." \
+  "$past_start" "$past_end" 380 "Chefchaouen, Morocco" Walking "Blue medina walk" Riad "Blue medina riad")"
+
+put_travel_recommendation_fields "$ATLAS_ID" "Imlil, Morocco" Hiking "Ridge trek" Camp "Mountain guesthouse" || exit 1
+put_travel_recommendation_fields "$SAHARA_ID" "Merzouga, Morocco" Hiking "Dune walk" Camp "Erg Chebbi camp" || exit 1
+put_travel_recommendation_fields "$FES_ID" "Fes, Morocco" Cultural "Medina history walk" Riad "Old medina riad" || exit 1
+put_travel_recommendation_fields "$COASTAL_ID" "Essaouira, Morocco" Water "Coastal cycling" Guesthouse "Ocean house" || exit 1
+put_travel_recommendation_fields "$CHEFCHAUEN_ID" "Chefchaouen, Morocco" Walking "Blue medina walk" Riad "Blue medina riad" || exit 1
 
 LAST_MINUTE_ID="$(find_travel_id "$LAST_MINUTE_TITLE")"
 if [[ -z "$LAST_MINUTE_ID" ]]; then
   LAST_MINUTE_ID="$(create_travel "$MANAGER_ONE_TOKEN" "$LAST_MINUTE_TITLE" \
     "A demo trip that starts in 2 days: too late to subscribe or cancel." \
-    "$last_minute" "$last_minute_end" 300 "Chefchaouen, Morocco")"
+    "$last_minute" "$last_minute_end" 300 "Chefchaouen, Morocco" Cultural "Blue city walk" Riad "Blue medina riad")"
 else
   # Its dates drift as days pass: put them back to today + 2 days. This runs before traveler
   # four is added below, so a travel that has started gets future dates first.
@@ -571,9 +621,11 @@ else
     echo "UPDATED: $LAST_MINUTE_TITLE — $last_minute to $last_minute_end" >&2
   fi
 fi
+put_travel_recommendation_fields "$LAST_MINUTE_ID" "Chefchaouen, Morocco" Cultural "Blue city walk" Riad "Blue medina riad" || exit 1
 
 ensure_in_past "$ATLAS_ID" "Demo — Atlas Mountains (Past)"
 ensure_in_past "$FES_ID" "Demo — Fes Discovery (Past)"
+ensure_in_past "$CHEFCHAUEN_ID" "Demo — Chefchaouen Discovery (Past)"
 
 echo "Logging in as demo travelers..."
 TRAVELER_ONE_TOKEN="$(login demo.traveler.one "$DEMO_USER_PASSWORD")"
@@ -607,20 +659,52 @@ ensure_past_bookings "$ATLAS_ID" "Demo — Atlas Mountains (Past)" \
 ensure_past_bookings "$FES_ID" "Demo — Fes Discovery (Past)" \
   "demo.traveler.one=$TRAVELER_ONE_ID" \
   "demo.traveler.four=$TRAVELER_FOUR_ID"
+ensure_past_bookings "$CHEFCHAUEN_ID" "Demo — Chefchaouen Discovery (Past)" \
+  "demo.traveler.four=$TRAVELER_FOUR_ID"
 
 fetch_travel "$ATLAS_ID" || exit 1
 ATLAS_START="$(jq -er '.startDate' <<<"$HTTP_BODY")"
 fetch_travel "$FES_ID" || exit 1
 FES_START="$(jq -er '.startDate' <<<"$HTTP_BODY")"
+fetch_travel "$CHEFCHAUEN_ID" || exit 1
+CHEFCHAUEN_START="$(jq -er '.startDate' <<<"$HTTP_BODY")"
 wait_for_past_dates
 rate_if_missing "$TRAVELER_ONE_TOKEN" "$ATLAS_ID" "Demo — Atlas Mountains (Past)"
 rate_if_missing "$TRAVELER_FOUR_TOKEN" "$FES_ID" "Demo — Fes Discovery (Past)"
+rate_if_missing "$TRAVELER_FOUR_TOKEN" "$CHEFCHAUEN_ID" "Demo — Chefchaouen Discovery (Past)" 2
 report_if_missing "$TRAVELER_ONE_TOKEN" MANAGER "$MANAGER_ONE_ID" "Demo report for the manager"
 report_if_missing "$TRAVELER_TWO_TOKEN" TRAVEL "$ATLAS_ID" "Demo report for the travel"
+
+echo "Republishing travel, booking, cancellation and feedback events..."
+request POST "/api/travels/republish" "$ADMIN_TOKEN"
+expect_status 202 "Republish travel events"
+request POST "/api/bookings/republish" "$ADMIN_TOKEN"
+expect_status 202 "Republish booking and feedback events"
+
+echo "Waiting for personalized recommendation projections..."
+ONE_RECOMMENDATIONS=""
+FOUR_RECOMMENDATIONS=""
+for _ in $(seq 1 30); do
+  request GET "/api/recommendations" "$TRAVELER_ONE_TOKEN"
+  if [[ "$HTTP_STATUS" == 200 ]]; then ONE_RECOMMENDATIONS="$(jq -r '[.[].id] | sort | join(",")' <<<"$HTTP_BODY")"; fi
+  request GET "/api/recommendations" "$TRAVELER_FOUR_TOKEN"
+  if [[ "$HTTP_STATUS" == 200 ]]; then FOUR_RECOMMENDATIONS="$(jq -r '[.[].id] | sort | join(",")' <<<"$HTTP_BODY")"; fi
+  if [[ -n "$ONE_RECOMMENDATIONS" && -n "$FOUR_RECOMMENDATIONS" \
+    && "$ONE_RECOMMENDATIONS" != "$FOUR_RECOMMENDATIONS" ]]; then
+    break
+  fi
+  sleep 2
+done
+if [[ -z "$ONE_RECOMMENDATIONS" || -z "$FOUR_RECOMMENDATIONS" \
+  || "$ONE_RECOMMENDATIONS" == "$FOUR_RECOMMENDATIONS" ]]; then
+  echo "ERROR: Demo travelers did not receive different recommendation results." >&2
+  exit 1
+fi
 
 echo
 echo "Demo data is ready."
 echo "Managers: $MANAGER_ONE_ID, $MANAGER_TWO_ID"
 echo "Travelers: 4"
-echo "Travels: 2 past + 2 upcoming + 1 starting $last_minute"
-echo "Bookings: 9 confirmed + 1 cancelled"
+echo "Travels: 3 past + 2 upcoming + 1 starting $last_minute"
+echo "Bookings: 10 confirmed + 1 cancelled"
+echo "Recommendation ids differ: traveler one [$ONE_RECOMMENDATIONS], traveler four [$FOUR_RECOMMENDATIONS]"
