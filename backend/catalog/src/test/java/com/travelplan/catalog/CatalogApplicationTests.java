@@ -16,10 +16,10 @@ import org.springframework.test.web.servlet.MockMvc;
  * gateway and Eureka read this health, and a store that is down must not drop
  * the replicas. Vault and Eureka are off.
  */
-@SpringBootTest(properties = {"eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
+@SpringBootTest(properties = { "eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
         "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
         "spring.elasticsearch.uris=http://127.0.0.1:1", "spring.neo4j.uri=bolt://127.0.0.1:1",
-        "spring.rabbitmq.host=127.0.0.1", "spring.rabbitmq.port=1"})
+        "spring.rabbitmq.host=127.0.0.1", "spring.rabbitmq.port=1" })
 @AutoConfigureMockMvc
 class CatalogApplicationTests {
 
