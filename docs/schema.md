@@ -1,7 +1,7 @@
 # Data schemas
 
-Travel-Plan uses two databases: PostgreSQL for the services' data and Neo4j for
-phase 2 recommendations. How they run and how to connect: [ops/data-stores.md](ops/data-stores.md).
+Travel-Plan uses PostgreSQL for service data, Elasticsearch for search, and Neo4j for
+recommendations. How they run and how to connect: [ops/data-stores.md](ops/data-stores.md).
 
 ## Explain it in the audit
 
@@ -31,10 +31,9 @@ phase 2 recommendations. How they run and how to connect: [ops/data-stores.md](o
    (ADR-022). In phase 1 the only such table is `payment_method_references`.
 6. **Who changes the schema?** Flyway, with versioned SQL files in each service's
    `src/main/resources/db/migration`. Hibernate only checks the schema (`ddl-auto=validate`).
-7. **Why Neo4j, and why is it empty?** Phase 2 recommends travels from past bookings and ratings,
-   using 3 travel fields: destination, activity, accommodation. Each is a shared node, so a graph
-   query finds travels that share them. No phase 1 feature needs it, so Neo4j has its constraints
-   and indexes but no data (ADR-008). This is a known risk ("Known risks" below).
+7. **Why Neo4j?** Recommendations compare confirmed bookings and ratings across shared destination,
+   activity and accommodation nodes. Catalog keeps this graph projection separate from its
+   Elasticsearch search projection ([recommendations.md](recommendations.md)).
 8. **How do you show it?** PostgreSQL: `\d` in `psql`, run inside the PostgreSQL container
    (`docker exec`). Neo4j: `SHOW CONSTRAINTS; SHOW INDEXES;` in the Neo4j Browser, on
    `127.0.0.1:7474` in dev, through an SSH tunnel on the server
@@ -227,7 +226,7 @@ erDiagram
 |---|---|
 | a user | its refresh tokens are deleted (`ON DELETE CASCADE`). The `user.deleted` event makes booking cancel the user's upcoming bookings, free those places and keep all the user's bookings with `user_id` null (ADR-005, TP-103, [user-events.md](user-events.md)). The API refuses to delete your own account or the last ADMIN (ADR-015, [users-api.md](users-api.md)). |
 
-### `booking_db` (TP-18, TP-103)
+### `booking_db` (TP-18, TP-103, TP-107)
 
 Migrations: `backend/booking/src/main/resources/db/migration`. V1 is phase 1 (TP-18). V2 (TP-103,
 Let's Travel L5) adds the booking status, the paid fields and the travel copy, on top of existing
@@ -266,6 +265,17 @@ erDiagram
         uuid event_id PK
         timestamptz processed_at
     }
+    outbox_events {
+        uuid id PK "= eventId"
+        uuid aggregate_id "booking or feedback id, no FK"
+        varchar event_type "booking.confirmed, booking.cancelled, feedback.saved"
+        jsonb payload
+        varchar traceparent
+        timestamptz created_at
+        timestamptz published_at "null = not sent"
+        varchar claimed_by
+        timestamptz locked_until
+    }
 ```
 
 | Table | Why it looks like this |
@@ -274,6 +284,7 @@ erDiagram
 | `bookings` | One row per traveler on a travel (ADR-002). `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. Since V2 a booking has a `status` and the payment's result (`amount_paid`, `paid_with`, `payment_id`). A row is never deleted (TP-103): it is kept after a cancel (`cancelled_at`), after its travel is deleted (`CANCELLED`) and after its user is deleted (`user_id` null). `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`, like `users.role`. |
 | `travel_copies` (V2) | A small copy of each travel: title, dates, price, capacity, manager and version. Saved when someone subscribes (`TravelCopyWriter`, in the booking's transaction), and from `travel.saved` once its reader exists (after #114). `travel.deleted` sets `deleted_at` and keeps the details (or inserts a row with only the id and `deleted_at`). Same or higher version replaces the copy, lower is ignored, a deleted copy is never touched. For reads only (My trips, statistics): the booking rules still read start date, capacity and manager from the travel service over HTTP. No foreign key from `bookings`: the copy can arrive after the booking. `deleted_at` remembers a deleted travel ("deleted wins", contracts section 7): subscribing checks it under the seats lock and answers 404. `user.deleted` reads `start_date` to know if a travel is upcoming. My trips (`GET /api/bookings/me`) reads it in one query with the bookings, without calling `travel`. |
 | `processed_events` | Event ids already handled. RabbitMQ can deliver a message twice; the consumer writes the id in the same transaction as its work, so the second delivery does nothing (ADR-005). |
+| `outbox_events` (V4, TP-107) | Booking confirmations, cancellations, and feedback are recorded with their business writes. The relay uses the travel/user lease and publisher-confirm pattern. Published rows stay for ADMIN republish, which creates fresh event ids. |
 
 Constraints on `bookings` (V2):
 
@@ -304,13 +315,11 @@ new users to rate or report after the original account has been removed.
 
 ## Neo4j
 
-### Why a graph, and why it is empty now
+### Why a graph
 
-Phase 2 must recommend travels "based on previous participation and feedback, using at
-least 3 travel fields". That is a graph question: *travelers who liked travels like
-yours also went to...*. In phase 1 no feature needs it, so Neo4j runs with its schema
-but holds no data (ADR-008). In phase 2, one recommendation service owns it and fills it
-from events.
+Neo4j serves recommendations based on previous bookings and feedback, using destination,
+activity and accommodation. Catalog owns the graph projection and receives events through
+independent RabbitMQ queues; Neo4j retries do not hold Elasticsearch search messages.
 
 ### Model
 
@@ -320,8 +329,8 @@ shared node is what links travelers who never booked the same travel.
 
 ```mermaid
 flowchart LR
-    U((User)) -- BOOKED --> T((Travel))
-    U -- "RATED {score}" --> T
+    U((User)) -- "BOOKED {bookingId}" --> T((Travel))
+    U -- "RATED {score, feedbackId}" --> T
     T -- ORGANIZED_BY --> M((User<br/>manager))
     T -- GOES_TO --> D((Destination))
     T -- INCLUDES --> A((Activity))
@@ -330,16 +339,19 @@ flowchart LR
 
 | Node | Key | Other properties | Comes from |
 |---|---|---|---|
-| `User` | `id` (UUID from `user_db`) | `role` | `user` events |
-| `Travel` | `id` (UUID from `travel_db`) | `startDate` | `travel` events |
+| `User` | `id` (UUID from `user_db`) | — | booking and feedback events |
+| `Travel` | `id` (UUID from `travel_db`) | `version`, `deleted`, `title`, `description`, dates, `durationDays`, `capacity`, `price`, `managerId`, card fields | `travel.saved` |
 | `Destination` | `key`: normalized name, lowercase | `name` | `travel` events |
-| `Activity` | `key`: normalized type, lowercase | `name` | `travel` events |
-| `Accommodation` | `key`: normalized type, lowercase | `name` | `travel` events |
+| `Activity` | `key`: normalized type and name, lowercase | `type`, `name` | `travel` events |
+| `Accommodation` | `key`: normalized type and name, lowercase | `type`, `name` | `travel` events |
+| `Booking` | `id` (booking id) | status plus travel/user ids; cancelled state remains a tombstone | booking events |
+| `DeletedUser` | `id` | deletion marker | `user.deleted` |
+| `ProcessedEvent` | `id` (event id) | completion marker | graph event transaction |
 
 | Relationship | Meaning | Comes from |
 |---|---|---|
-| `(User)-[:BOOKED]->(Travel)` | took part in the travel | `booking` events |
-| `(User)-[:RATED {score}]->(Travel)` | gave feedback, score 1–5 | phase 2 feedback |
+| `(User)-[:BOOKED {bookingId}]->(Travel)` | currently confirmed booking | `booking.confirmed`; removed on cancellation |
+| `(User)-[:RATED {score, feedbackId}]->(Travel)` | feedback score, 1–5 | `feedback.saved` |
 | `(Travel)-[:ORGANIZED_BY]->(User)` | the travel manager | `travel` events |
 | `(Travel)-[:GOES_TO]->(Destination)` | one per destination | `travel` events |
 | `(Travel)-[:INCLUDES]->(Activity)` | one per activity | `travel` events |
@@ -357,6 +369,9 @@ File: `neo4j/constraints.cypher`. It runs on every deploy. Every statement uses
 | `destination_key` | uniqueness | one `Destination` node per destination |
 | `activity_key` | uniqueness | one `Activity` node per activity |
 | `accommodation_key` | uniqueness | one `Accommodation` node per accommodation type |
+| `processed_event_id` | uniqueness | graph applies an `eventId` once |
+| `booking_id` | uniqueness | one booking state/tombstone node per booking |
+| `deleted_user_id` | uniqueness | deleted users stay deleted after delayed booking events |
 | `travel_start_date` | range index | fast "travels that have not started yet" filter |
 
 Each uniqueness constraint also creates the index behind it. Community edition has
@@ -370,33 +385,44 @@ SHOW CONSTRAINTS;
 SHOW INDEXES;
 ```
 
-### Example recommendation (phase 2 sketch, not run in phase 1)
+### Recommendation behavior
 
 ```cypher
-// Travels that share a destination, activity or accommodation with travels the user
-// booked or rated 4+, that the user has not booked, and that have not started yet.
-MATCH (me:User {id: $userId})-[r:BOOKED|RATED]->(:Travel)-[:GOES_TO|INCLUDES|STAYS_IN]->(f)
-WHERE type(r) = 'BOOKED' OR r.score >= 4
-MATCH (f)<-[:GOES_TO|INCLUDES|STAYS_IN]-(t:Travel)
-WHERE t.startDate > date()
-  AND NOT EXISTS { (me)-[:BOOKED]->(t) }
-RETURN t.id AS travelId, count(DISTINCT f) AS sharedFields
-ORDER BY sharedFields DESC
+// Shared destination/activity/accommodation keys are weighted by the source trip rating / 5.
+MATCH (me:User {id: $userId})-[:BOOKED]->(past:Travel)-[:GOES_TO|INCLUDES|STAYS_IN]->(shared)
+MATCH (shared)<-[:GOES_TO|INCLUDES|STAYS_IN]-(candidate:Travel)
+WHERE candidate.deleted = false AND candidate.startDate >= date($today)
+  AND NOT EXISTS { MATCH (me)-[:BOOKED]->(candidate) }
+RETURN candidate.id, candidate.title, shared.name
 LIMIT 10;
 ```
 
-`travel_start_date` serves the date filter. The uniqueness constraints make the
-`{id: $userId}` lookup and the event updates (`MERGE` by id or key) fast and free of duplicates.
+Each shared destination, activity, and accommodation contributes the source trip's rating divided
+by five (unrated trips use a neutral 3/5). Matching fields appear as readable reasons such as
+`Destination: Merzouga`. With no booked-trip history, upcoming travels are ranked by average rating
+and have empty reasons. Catalog returns 503 when Neo4j is unavailable.
+
+Travel snapshots replace relationship sets only when the incoming version is at least the stored
+version. Deletion leaves a travel tombstone. Cancellation leaves a booking state node and removes
+the `BOOKED` relationship, so a late confirmation cannot restore it. A user delete removes its
+`User` node and leaves a tombstone against late booking events. `ProcessedEvent` is written in the
+same Neo4j transaction as each graph mutation.
+
+PostgreSQL remains authoritative for booking and feedback data. Booking writes these events into its
+transactional outbox; travel and user use their own outboxes. Catalog sends travel events to both
+independent consumers: Elasticsearch and Neo4j. `POST /api/bookings/republish` replays retained
+booking and feedback history with fresh event ids for graph bootstrap. Run app Ansible provisioning
+before phase 2 starts on the server so RabbitMQ rights and Neo4j constraints are ready.
 
 ### Known risks
 
-- **Neo4j holds no data in phase 1.** The brief says we must use PostgreSQL and Neo4j. An auditor
-  may say Neo4j is "set up but not used". Our answer is the model above, the constraints that run
-  on every deploy (`infra/ansible/roles/app/tasks/provision.yml`), and the phase 2 plan
-  (ADR-008, ADR-001).
+- **Neo4j is a projection.** Events are at-least-once and can arrive late or out of order; version
+  checks, tombstones, and `eventId` deduplication protect the graph projection. PostgreSQL remains
+  authoritative and retained outbox events can be republished.
 - **It uses memory for no phase 1 feature.** Measured in dev, idle: 610–660 MiB with a 1 GiB
   limit ([ops/data-stores.md](ops/data-stores.md), "Memory").
 - **Community edition limits.** One instance, no cluster. No roles: anyone who logs in can do
   everything, so Neo4j is protected by the internal `data` network and one password from Vault.
   Only uniqueness constraints: "required property" checks must be done by the phase 2 service.
-- **The model is not tested with data.** The example query above has not been run in phase 1.
+- **The graph has one server.** Neo4j Community Edition does not cluster; RabbitMQ retains graph
+  events for retry/dead-letter handling while Neo4j is unavailable.
