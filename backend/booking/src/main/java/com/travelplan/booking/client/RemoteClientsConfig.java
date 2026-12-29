@@ -20,22 +20,46 @@ import org.springframework.web.service.invoker.HttpServiceProxyFactory;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * Clients for the travel and user services: Spring HTTP Service Clients (an
- * interface per service, like Feign) on a load-balanced RestClient. A URL like
- * {@code http://travel} goes to one live replica found in Eureka. Every call
- * carries the caller's token. Short timeouts: the gateway gives up after 5 s
- * (ADR-020) and booking makes two calls per request.
+ * Clients for the travel, user and payment services on a load-balanced
+ * RestClient. travel and user: Spring HTTP Service Clients (an interface per
+ * service, like Feign). payment: {@link PaymentApi}, which never throws. A URL
+ * like {@code http://travel} goes to one live replica found in Eureka. Every
+ * call carries the caller's token.
+ * <p>
+ * Timeouts: the gateway gives up after 5 s (ADR-020). travel and user: 1 s
+ * connect, 2 s read. payment: 1 s connect, 4 s read, because a capture took 2.2
+ * s in the PayPal sandbox and payment itself waits up to 3 s for PayPal. A paid
+ * subscribe calls travel, then payment: if both are slow, the gateway can
+ * answer 504 while booking still finishes the work (docs/booking-api.md, known
+ * limits).
  */
 @Configuration(proxyBeanMethods = false)
 class RemoteClientsConfig {
 
+    static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(1);
+    static final Duration READ_TIMEOUT = Duration.ofSeconds(2);
+    static final Duration PAYMENT_READ_TIMEOUT = Duration.ofSeconds(4);
+
     @Bean
     @LoadBalanced
     RestClient.Builder loadBalancedRestClientBuilder() {
-        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();
+        return RestClient.builder().requestFactory(requestFactory(READ_TIMEOUT))
+                .requestInterceptor(forwardTokenAndWrapFailures());
+    }
+
+    static JdkClientHttpRequestFactory requestFactory(Duration readTimeout) {
+        HttpClient http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
         JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(http);
-        requests.setReadTimeout(Duration.ofSeconds(2));
-        return RestClient.builder().requestFactory(requests).requestInterceptor(forwardTokenAndWrapFailures());
+        requests.setReadTimeout(readTimeout);
+        return requests;
+    }
+
+    /**
+     * A clone of the load-balanced builder with payment's longer read timeout. The
+     * interceptors (token, load balancer) are kept; travel and user keep 2 s.
+     */
+    static RestClient.Builder paymentBuilder(RestClient.Builder loadBalanced) {
+        return loadBalanced.clone().requestFactory(requestFactory(PAYMENT_READ_TIMEOUT));
     }
 
     /**
@@ -72,6 +96,12 @@ class RemoteClientsConfig {
     UserApi userApi(@LoadBalanced RestClient.Builder builder,
             @Value("${travelplan.clients.user-url:http://user}") String url) {
         return client(builder, url, "user", UserApi.class);
+    }
+
+    @Bean
+    PaymentApi paymentApi(@LoadBalanced RestClient.Builder builder,
+            @Value("${travelplan.clients.payment-url:http://payment}") String url) {
+        return new PaymentApi(paymentBuilder(builder), url);
     }
 
     /** 404 → {@link RemoteNotFoundException}; any other error status → 503. */

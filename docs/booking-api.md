@@ -1,7 +1,8 @@
 # Bookings API
 
-Subscriptions to travels (TP-18, Let's Travel L5 in TP-103). A traveler subscribes to a travel,
-sees their trips and cancels; an `ADMIN` can still add a traveler as in phase 1 (ADR-002). Lives in
+Subscriptions to travels (TP-18, Let's Travel L5 in TP-103, payments L7 in TP-105). A traveler
+subscribes to a travel, pays for it if it is not free, sees their trips and cancels (with a refund);
+an `ADMIN` can still add a traveler as in phase 1 (ADR-002). Lives in
 the `booking` service, behind the gateway at `https://travel.ayoubnachti.dev/api/bookings` (dev:
 `http://127.0.0.1:8080/api/bookings`). Contract: [contracts.md](contracts.md) sections 4 and 9.
 Login and tokens: [auth.md](auth.md). Tables: [schema.md](schema.md#booking_db-tp-18-tp-103). Error
@@ -60,6 +61,16 @@ format: ADR-020. Cross-service consistency: ADR-005.
    republish in `travel` sends the whole travel. Booking's reader replaces its copy when the version
    is the same or higher, ignores an older one, and never touches a deleted travel. My trips shows
    the new title and dates within seconds, and `canCancel` follows the new start date.
+10. **Paying when subscribing** (TP-105, [below](#paying-when-subscribing-l7)): booking takes the
+    place first (`PENDING`, under the seats lock), then asks `payment` to capture the money, outside
+    any transaction. Done: `CONFIRMED`. Refused or not possible: the `PENDING` row is deleted and the
+    place freed. No answer: the booking stays `PENDING` with its place, and the web app sends the
+    same request again; the second time booking only finishes the capture, with the price saved
+    when the place was taken (`amount_due`). Nobody pays twice: `payment` captures once per
+    payment, and a resend of a confirmed booking is a 200 without a call to `payment`.
+11. **Refund first, cancel after:** a cancel of a booking with a payment asks `payment` for the
+    refund first. If it does not go through, the answer is 503 and nothing changes; sending the
+    cancel again is safe, because `payment` refunds once.
 
 ## Endpoints
 
@@ -103,9 +114,9 @@ All need `Authorization: Bearer <access token>`. Every error body is `applicatio
 
 | Method and path | Who | Request | Success | Errors |
 |---|---|---|---|---|
-| `POST /api/bookings` (subscribe myself) | any role | `{"travelId"}` | 201, `Location: /api/bookings/{id}`, booking | 400; 404 no such travel (or deleted); 409 you manage this travel, fewer than 3 days left, already started, already subscribed, full; 503 `travel` not available |
+| `POST /api/bookings` (subscribe myself) | any role | `{"travelId"}`, plus `"paymentId"` for a paid travel | 201 `CONFIRMED`, `Location: /api/bookings/{id}`, booking; 200 the same `paymentId` again, `CONFIRMED`; 202 `PENDING`, `payment` did not answer | 400 (also `userId` and `paymentId` together); 402 payment refused; 404 no such travel (or deleted), unknown payment or not yours; 409 you manage this travel, fewer than 3 days left, already started, free travel with a payment, paid travel without one, already subscribed, full, payment for another travel / already used / not approved / another amount, booking cancelled during the capture; 503 `travel` not available or sent no price |
 | `POST /api/bookings` (add a traveler) | `ADMIN` | `{"travelId","userId"}` | 201, as above | 400; 403 `userId` from someone who is not `ADMIN`; 404 no such user / travel; 409 already started, not a `TRAVELER`, already subscribed, full; 503 |
-| `DELETE /api/bookings/{id}` (cancel) | the subscriber, the travel's manager, `ADMIN` | | 204, also when already cancelled | 400 id not a UUID; 403 not yours; 404; 409 too late; 503 `travel` not available (nothing changed) |
+| `DELETE /api/bookings/{id}` (cancel) | the subscriber, the travel's manager, `ADMIN` | | 204, also when already cancelled (refunds once) | 400 id not a UUID; 403 not yours; 404; 409 too late; 503 `travel` not available, or the refund did not go through (nothing changed) |
 | `GET /api/bookings/me` (My trips) | any role | | 200 list of my bookings, whatever the status, latest `startDate` first, each with `canCancel` and `travel` | |
 | `GET /api/bookings/places?travelId=` | any role | `travelId` required | 200 `{"travelId","capacity","placesLeft"}` | 400; 404 unknown travel; 503 |
 | `GET /api/bookings?travelId=` (subscriber list) | the travel's manager, `ADMIN` | `travelId` required | 200 active bookings, oldest first; an `ADMIN` gets `[]` for an unknown travel | 400; 403 not your travel; 404 unknown travel (manager); 503 |
@@ -114,27 +125,36 @@ All need `Authorization: Bearer <access token>`. Every error body is `applicatio
 
 A booking in a response (contracts section 4):
 `{"id","travelId","userId","createdAt","status","amountPaid","paidWith","paymentId","cancelledAt"}`.
-In L5 every booking is `CONFIRMED` with `amountPaid` 0, `paidWith` and `paymentId` `null`, whatever
-the price: payment is L7.
+A free booking, or one added by an `ADMIN`, is `CONFIRMED` with `amountPaid` 0, `paidWith` and
+`paymentId` `null`. A paid booking has its `paymentId` from the start; `amountPaid` and `paidWith`
+are set when the capture is done (0 and `null` while `PENDING`) and stay after a cancel. The price to
+capture (`amount_due`) is internal and never in a response.
 
 Checks on `POST`, in this order:
 
-1. 400 invalid body.
+1. 400 invalid body, or `userId` and `paymentId` together.
 2. 403 `userId` sent by someone who is not `ADMIN`, even with their own id.
-3. 404: the user (add a traveler only), then the travel.
-4. 409, subscribe myself only: you manage this travel; fewer than 3 days left.
-5. 409: the travel has started (`startDate` before today UTC); the added user is not a `TRAVELER`
-   (add a traveler only); then, under the row lock: 404 if the travel copy is marked deleted
-   (`travel.deleted` already handled; same message as an unknown travel, nothing saved, the
-   transaction rolls back); already subscribed (active bookings only); full
-   (`This travel is full (capacity N).`).
+3. With a `paymentId` that already has a booking: the resend rules of
+   [Paying when subscribing](#paying-when-subscribing-l7), and nothing below.
+4. 404: the user (add a traveler only), then the travel.
+5. 409, subscribe myself only: you manage this travel; fewer than 3 days left.
+6. 409: the travel has started (`startDate` before today UTC); the added user is not a `TRAVELER`
+   (add a traveler only).
+7. Subscribe myself only, the price: 503 if `travel` sent none (a missing price is never read as
+   free); 409 free travel with a `paymentId`; 409 paid travel without one.
+8. Under the row lock: a paid subscription first looks for its `paymentId` again (an identical
+   request got there first: step 3); 404 if the travel copy is marked deleted (`travel.deleted`
+   already handled; same message as an unknown travel, nothing saved, the transaction rolls back);
+   already subscribed (active bookings only); full (`This travel is full (capacity N).`).
+9. A paid subscription: the capture, after the transaction.
 
 When the booking is made, booking also saves its copy of the travel (title, dates, price, capacity,
 manager, version) in `travel_copies`, in the same transaction (`TravelCopyWriter`): a newer or same
 version replaces it, an older one is ignored, a deleted travel's copy is never touched. The
 [`travel.saved` reader](#the-travelsaved-reader) writes it the same way between subscriptions. The
-copy is for reads (My trips); the rules above always read the travel from `travel`. Until L4,
-`travel` sends no price: the copy gets 0.
+copy is for reads (My trips); the rules above always read the travel from `travel`. An `ADMIN`
+adding a traveler to a travel that has no price yet saves 0 in the copy (`priceOrZero()`); a
+subscription without a price never gets that far (503).
 
 How the read routes decide:
 
@@ -160,13 +180,95 @@ Checks on `DELETE`, in this order:
 3. Already `CANCELLED`: 204, nothing changes.
 4. 409 too late: the subscriber needs 3 or more days left; the manager and an `ADMIN` can cancel
    until the travel starts (a travel starting today has not started).
-5. Under the row lock: `CANCELLED` and `cancelled_at`, only if still active; the place comes back
+5. A booking with a `paymentId`: the refund first ([below](#cancel-with-a-refund)). 503 and
+   nothing changes if it does not go through.
+6. Under the row lock: `CANCELLED` and `cancelled_at`, only if still active; the place comes back
    only if the row changed. The seats row is never deleted; a deleted travel's bookings are already
    `CANCELLED`, so cancelling one is a 204 at step 3.
 
 If `travel` answers 404 (the travel is gone), the subscriber and an `ADMIN` can still cancel, and a
-manager gets 403. If `travel` does not answer: 503, nothing changes. L7 adds the refund before the
-cancel (a comment in `BookingService.cancel` marks the place).
+manager gets 403. If `travel` does not answer: 503, nothing changes.
+
+## Paying when subscribing (L7)
+
+TP-105, contracts sections 4 and 5. The web app first calls `POST /api/payments` (the `payment`
+service, [payment-api.md](payment-api.md)), the traveler approves in PayPal, then the web app sends
+`POST /api/bookings` with `{"travelId","paymentId"}`. Booking calls two internal routes of `payment`,
+through Eureka with the caller's token (`PaymentApi`): `POST /internal/payments/{id}/capture` and
+`POST /internal/payments/{id}/refund`. Its own timeouts: 1 s connect, 4 s read (`travel` and `user`
+keep 2 s): a capture took 2.2 s in the PayPal sandbox, and `payment` itself waits up to 3 s for
+PayPal. The rules are in `BookingPayments`; the database part in `BookingWriter`, under the seats
+lock.
+
+`PaymentApi` never throws. Each call ends with one of four answers:
+
+| `payment` answers | Meaning |
+|---|---|
+| 200 with a readable body | done |
+| 402 | refused |
+| 404 or 409 with a ProblemDetail that has a `detail` | not possible, keep the `detail` |
+| anything else: another status, a 404 or 409 without a readable `detail`, an unreadable 200, a timeout, no live replica, any exception | no answer: we don't know |
+
+A bare 404 or 409 does not come from `payment` (all of its own have a `detail`). "Not possible"
+deletes the booking, and on a retry the money may already be taken: when in doubt, the booking stays
+`PENDING`.
+
+### A new subscription
+
+The usual checks, then the price, then one transaction under the seats lock saves a `PENDING`
+booking with `payment_id` and `amount_due` (the price now). Then the capture, outside any
+transaction, with `{bookingId, userId, travelId, amount: amount_due}`, and a new short transaction
+for the result, still under the seats lock:
+
+| Capture result | Booking | Answer |
+|---|---|---|
+| done | `CONFIRMED`, `amount_paid` and `paid_with` from `payment`'s answer | 201 with `Location` (200 for a resend) |
+| refused | row deleted, place freed | 402 |
+| not possible | row deleted, place freed | 404 or 409, with `payment`'s `detail` |
+| no answer | stays `PENDING`, place kept | 202 with the booking |
+
+Confirm and delete only change a row that is still `PENDING` (`update/delete … where status =
+'PENDING'`), and the place is freed only if a row was really deleted. If the money was captured but
+the row is no longer `PENDING`, booking reads it again: `CONFIRMED` (another request finished it) is a
+normal answer; `CANCELLED` (a cancel, `travel.deleted` or `user.deleted` during the capture) or gone
+means booking asks `payment` for the refund, then answers 409 "This booking was cancelled." If that
+refund gets no answer, booking logs an error with the booking and payment ids: the refund must then
+be done by hand.
+
+### Resend: the same `paymentId` again
+
+When a booking already has this `paymentId`, booking does not call `travel` and does not check the
+price, the date or the places again (the money may already be taken):
+
+| The booking with this `paymentId` | Answer |
+|---|---|
+| belongs to someone else (or to a deleted user) | 404, same text as an unknown payment |
+| is on another travel | 409 |
+| `CONFIRMED` | 200 with the booking, no call to `payment` |
+| `CANCELLED` | 409 "This payment was already used." |
+| `PENDING` | the capture again, with the stored `amount_due` (the table above; 200 instead of 201) |
+
+`amount_due` is kept because the travel's price can change between the two requests, and `payment`
+refuses another amount. Two identical requests at the same time: the second waits for the seats
+lock, finds the first one's booking and continues as a resend instead of getting "already
+subscribed". If the `payment_id` unique constraint is ever hit, the answer is 409 "This payment was
+already used." (`PaidSubscriptionDatabaseTest` runs these cases against a real PostgreSQL.)
+
+### Cancel with a refund
+
+Same checks as before. Then, for a booking with a `paymentId`, refund first, cancel after:
+
+| Case | What happens |
+|---|---|
+| no `payment_id` | cancel, as before |
+| refund done (`REFUNDED`, or `CLOSED` when nothing was captured) | cancel |
+| no answer, or refused | 503 "The refund did not go through. Nothing was cancelled: try again.", nothing changes |
+| 404 or 409, booking `PENDING` | nothing was ever paid for it: cancel |
+| 404 or 409, booking `CONFIRMED` | 503 as above, and an error in the log (it should never happen) |
+
+If booking stops between the refund and the cancel, sending the cancel again is safe: `payment`
+refunds once. `amount_paid` and `paid_with` stay after the cancel. `user.deleted` and
+`travel.deleted` cancel without a refund (locked decision).
 
 ## The `travel.deleted` consumer
 
@@ -342,14 +444,23 @@ read right after the delete can still show the old state.
 
 ## Known limits
 
-- **Booking rows are never deleted** (TP-103): a cancel, a deleted travel and a deleted user all
-  keep the row. Throwaway bookings made on the dev stack stay in `booking_db` too.
+- **Booking rows are kept** (TP-103): a cancel, a deleted travel and a deleted user all keep the
+  row. Throwaway bookings made on the dev stack stay in `booking_db` too. The only delete (TP-105)
+  is a `PENDING` booking whose payment was refused or is not possible: no booking is left.
+- **A `PENDING` booking keeps its place** until someone finishes it (the same request again, from
+  the web app or My trips) or cancels it. Nothing frees it by itself.
+- **If `travel` and `payment` are both slow, the gateway can answer 504** (it waits 5 s, booking may
+  wait up to 2 s for `travel` and 4 s for `payment`) while booking still finishes the work: the
+  booking is then `CONFIRMED` or `PENDING` without the web app knowing. Sending the same request
+  again gives the real state (200 or 202).
+- **A cancel during a capture, with a refund that gets no answer,** leaves money taken for a
+  `CANCELLED` booking. Booking logs an error with both ids; the refund is then done by hand.
 - **The travel copy lags `travel` by a few seconds** (outbox relay every second, then the reader).
   In that window My trips can still show the old title, dates or `canCancel`; `DELETE` reads the
   live date from `travel`, so a travel just moved closer can answer 409 while Cancel still shows.
 - **Capacity lowered below the current bookings** (in `travel`): existing bookings stay; new ones
   get 409 until enough are removed.
-- **Booking acts with the caller's token** when it calls `travel` and `user`; it has no service
+- **Booking acts with the caller's token** when it calls `travel`, `user` and `payment`; it has no service
   identity of its own ([auth.md](auth.md)).
 - **No retry from booking to `travel` / `user`:** in the ~20–30 s after one of their replicas is
   killed, a booking may get a 503 if Eureka still lists the dead replica (the gateway retries reads,

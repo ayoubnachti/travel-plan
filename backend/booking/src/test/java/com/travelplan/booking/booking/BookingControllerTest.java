@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.travelplan.booking.client.DependencyUnavailableException;
 import com.travelplan.booking.client.RemoteNotFoundException;
 import com.travelplan.booking.security.TestSecurity;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Every status of the bookings API (ADR-020): 200/201/204, 400, 401, 403, 404,
@@ -57,7 +59,7 @@ class BookingControllerTest {
 
     @Test
     void addGives201WithLocation() throws Exception {
-        given(service.add(ADMIN, TRAVEL, USER)).willReturn(booking);
+        given(service.add(ADMIN, TRAVEL, USER, null)).willReturn(Subscription.created(booking));
 
         admin(post("/api/bookings").content(VALID_ADD)).andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/bookings/" + booking.getId()))
@@ -74,7 +76,7 @@ class BookingControllerTest {
     void subscribeMyselfPassesTheCallerFromTheToken() throws Exception {
         for (String role : List.of("TRAVELER", "TRAVEL_MANAGER", "ADMIN")) {
             Booking mine = new Booking(TRAVEL, CALLER);
-            given(service.add(new Caller(CALLER, role), TRAVEL, null)).willReturn(mine);
+            given(service.add(new Caller(CALLER, role), TRAVEL, null, null)).willReturn(Subscription.created(mine));
 
             as(role, post("/api/bookings").content(SUBSCRIBE)).andExpect(status().isCreated())
                     .andExpect(jsonPath("$.userId").value(CALLER.toString()));
@@ -84,7 +86,7 @@ class BookingControllerTest {
     @Test
     void userIdFromSomeoneWhoIsNotAdminGives403() throws Exception {
         Caller traveler = new Caller(CALLER, "TRAVELER");
-        given(service.add(traveler, TRAVEL, USER))
+        given(service.add(traveler, TRAVEL, USER, null))
                 .willThrow(new BookingForbiddenException("Only an ADMIN can add another traveler."));
 
         expectProblem(as("TRAVELER", post("/api/bookings").content(VALID_ADD)), 403)
@@ -102,7 +104,8 @@ class BookingControllerTest {
 
     @Test
     void unknownTravelGives404() throws Exception {
-        given(service.add(ADMIN, TRAVEL, USER)).willThrow(new RemoteNotFoundException("travel", TRAVEL.toString()));
+        given(service.add(ADMIN, TRAVEL, USER, null))
+                .willThrow(new RemoteNotFoundException("travel", TRAVEL.toString()));
 
         expectProblem(admin(post("/api/bookings").content(VALID_ADD)), 404)
                 .andExpect(jsonPath("$.detail").value("No travel with id " + TRAVEL + "."));
@@ -110,7 +113,7 @@ class BookingControllerTest {
 
     @Test
     void unknownUserGives404() throws Exception {
-        given(service.add(ADMIN, TRAVEL, USER)).willThrow(new RemoteNotFoundException("user", USER.toString()));
+        given(service.add(ADMIN, TRAVEL, USER, null)).willThrow(new RemoteNotFoundException("user", USER.toString()));
 
         expectProblem(admin(post("/api/bookings").content(VALID_ADD)), 404)
                 .andExpect(jsonPath("$.detail").value("No user with id " + USER + "."));
@@ -118,7 +121,7 @@ class BookingControllerTest {
 
     @Test
     void fullTravelGives409WithTheServiceMessage() throws Exception {
-        given(service.add(ADMIN, TRAVEL, USER))
+        given(service.add(ADMIN, TRAVEL, USER, null))
                 .willThrow(new BookingConflictException("This travel is full (capacity 5)."));
 
         expectProblem(admin(post("/api/bookings").content(VALID_ADD)), 409)
@@ -127,7 +130,7 @@ class BookingControllerTest {
 
     @Test
     void uniqueConstraintGives409() throws Exception {
-        given(service.add(ADMIN, TRAVEL, USER))
+        given(service.add(ADMIN, TRAVEL, USER, null))
                 .willThrow(new DataIntegrityViolationException("bookings_active_travel_user_key"));
 
         expectProblem(admin(post("/api/bookings").content(VALID_ADD)), 409)
@@ -136,11 +139,118 @@ class BookingControllerTest {
 
     @Test
     void travelServiceDownGives503() throws Exception {
-        given(service.add(ADMIN, TRAVEL, USER))
+        given(service.add(ADMIN, TRAVEL, USER, null))
                 .willThrow(new DependencyUnavailableException("travel", new IllegalStateException("no instance")));
 
         expectProblem(admin(post("/api/bookings").content(VALID_ADD)), 503).andExpect(jsonPath("$.detail")
                 .value("The travel service is not available right now. Try again in a few seconds."));
+    }
+
+    // --- subscribe with a payment (L7)
+
+    private static final UUID PAYMENT = UUID.fromString("5e4d3c2b-1a09-4876-9543-210fedcba987");
+    private static final String PAY = "{\"travelId\":\"" + TRAVEL + "\",\"paymentId\":\"" + PAYMENT + "\"}";
+    private static final Caller TRAVELER = new Caller(CALLER, "TRAVELER");
+
+    @Test
+    void paidAndConfirmedGives201WithLocationAndNeverTheAmountDue() throws Exception {
+        Booking paid = confirmed(Booking.pending(TRAVEL, CALLER, PAYMENT, new BigDecimal("499.00")));
+        given(service.add(TRAVELER, TRAVEL, null, PAYMENT)).willReturn(Subscription.created(paid));
+
+        as("TRAVELER", post("/api/bookings").content(PAY)).andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/bookings/" + paid.getId()))
+                .andExpect(jsonPath("$.status").value("CONFIRMED")).andExpect(jsonPath("$.amountPaid").value(499.0))
+                .andExpect(jsonPath("$.paidWith").value("CARD"))
+                .andExpect(jsonPath("$.paymentId").value(PAYMENT.toString()))
+                .andExpect(jsonPath("$.amountDue").doesNotExist()).andExpect(jsonPath("$.amount_due").doesNotExist());
+    }
+
+    @Test
+    void resendOfAConfirmedPaymentGives200WithoutLocation() throws Exception {
+        Booking paid = confirmed(Booking.pending(TRAVEL, CALLER, PAYMENT, new BigDecimal("499.00")));
+        given(service.add(TRAVELER, TRAVEL, null, PAYMENT))
+                .willReturn(new Subscription(paid, Subscription.Result.RESENT));
+
+        as("TRAVELER", post("/api/bookings").content(PAY)).andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location")).andExpect(jsonPath("$.id").value(paid.getId().toString()))
+                .andExpect(jsonPath("$.amountDue").doesNotExist());
+    }
+
+    @Test
+    void paymentNotAnsweringGives202WithThePendingBooking() throws Exception {
+        Booking pending = Booking.pending(TRAVEL, CALLER, PAYMENT, new BigDecimal("499.00"));
+        given(service.add(TRAVELER, TRAVEL, null, PAYMENT))
+                .willReturn(new Subscription(pending, Subscription.Result.PENDING));
+
+        as("TRAVELER", post("/api/bookings").content(PAY)).andExpect(status().isAccepted())
+                .andExpect(header().doesNotExist("Location")).andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.amountPaid").value(0)).andExpect(jsonPath("$.paidWith").isEmpty())
+                .andExpect(jsonPath("$.amountDue").doesNotExist());
+    }
+
+    @Test
+    void userIdAndPaymentIdTogetherGive400() throws Exception {
+        String both = "{\"travelId\":\"" + TRAVEL + "\",\"userId\":\"" + USER + "\",\"paymentId\":\"" + PAYMENT + "\"}";
+        given(service.add(TRAVELER, TRAVEL, USER, PAYMENT))
+                .willThrow(new BookingBadRequestException("Send userId or paymentId, not both."));
+
+        expectProblem(as("TRAVELER", post("/api/bookings").content(both)), 400)
+                .andExpect(jsonPath("$.detail").value("Send userId or paymentId, not both."));
+    }
+
+    @Test
+    void badPaymentIdGives400() throws Exception {
+        expectProblem(as("TRAVELER", post("/api/bookings").content(PAY.replace(PAYMENT.toString(), "nope"))), 400);
+    }
+
+    @Test
+    void refusedPaymentGives402() throws Exception {
+        given(service.add(TRAVELER, TRAVEL, null, PAYMENT)).willThrow(new PaymentRefusedException(null));
+
+        expectProblem(as("TRAVELER", post("/api/bookings").content(PAY)), 402)
+                .andExpect(jsonPath("$.detail").value("The payment was refused. Start again with a new payment."));
+    }
+
+    @Test
+    void unknownPaymentGives404() throws Exception {
+        given(service.add(TRAVELER, TRAVEL, null, PAYMENT)).willThrow(PaymentNotFoundException.unknown(PAYMENT));
+
+        expectProblem(as("TRAVELER", post("/api/bookings").content(PAY)), 404)
+                .andExpect(jsonPath("$.detail").value("Payment '" + PAYMENT + "' was not found."));
+    }
+
+    @Test
+    void paymentNotPossibleGives409WithPaymentsDetail() throws Exception {
+        given(service.add(TRAVELER, TRAVEL, null, PAYMENT)).willThrow(new BookingConflictException(
+                "This payment is not approved yet. Approve it in PayPal, then try again."));
+
+        expectProblem(as("TRAVELER", post("/api/bookings").content(PAY)), 409).andExpect(
+                jsonPath("$.detail").value("This payment is not approved yet. Approve it in PayPal, then try again."));
+    }
+
+    @Test
+    void paymentIdUniqueConstraintGives409PaymentAlreadyUsed() throws Exception {
+        given(service.add(TRAVELER, TRAVEL, null, PAYMENT)).willThrow(new DataIntegrityViolationException(
+                "duplicate key value violates unique constraint \"bookings_payment_id_key\""));
+
+        expectProblem(as("TRAVELER", post("/api/bookings").content(PAY)), 409)
+                .andExpect(jsonPath("$.detail").value("This payment was already used."));
+    }
+
+    @Test
+    void refundNotGoingThroughGives503AndTheCancelText() throws Exception {
+        UUID id = UUID.randomUUID();
+        willThrow(new RefundFailedException()).given(service).cancel(TRAVELER, id);
+
+        expectProblem(as("TRAVELER", delete("/api/bookings/" + id)), 503).andExpect(
+                jsonPath("$.detail").value("The refund did not go through. Nothing was cancelled: try again."));
+    }
+
+    private static Booking confirmed(Booking booking) {
+        ReflectionTestUtils.setField(booking, "status", BookingStatus.CONFIRMED);
+        ReflectionTestUtils.setField(booking, "amountPaid", new BigDecimal("499.00"));
+        ReflectionTestUtils.setField(booking, "paidWith", PaidWith.CARD);
+        return booking;
     }
 
     // --- get, list

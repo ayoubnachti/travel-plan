@@ -242,7 +242,7 @@ erDiagram
 
 Migrations: `backend/booking/src/main/resources/db/migration`. V1 is phase 1 (TP-18). V2 (TP-103,
 Let's Travel L5) adds the booking status, the paid fields and the travel copy, on top of existing
-data: phase 1 bookings become `CONFIRMED` with 0 paid.
+data: phase 1 bookings become `CONFIRMED` with 0 paid. V4 (TP-105, L7) adds `amount_due`.
 
 ```mermaid
 erDiagram
@@ -261,6 +261,7 @@ erDiagram
         varchar paid_with "PAYPAL, CARD or null"
         uuid payment_id UK "null = no payment"
         timestamptz cancelled_at "set only when CANCELLED"
+        numeric amount_due "8,2, null = no payment (V4)"
     }
     travel_copies {
         uuid travel_id PK "id from the travel service, no FK"
@@ -282,7 +283,7 @@ erDiagram
 | Table | Why it looks like this |
 |---|---|
 | `travel_seats` | One row per travel that has (or had) bookings, or was deleted. Never deleted: a deleted travel keeps its row with `booked` 0 (TP-103). Booking reads the travel's capacity from the travel service on each booking, not from a copy. Adding a traveler locks this row (`SELECT … FOR UPDATE`, ADR-007), so two requests can't take the last place at the same time. |
-| `bookings` | One row per traveler on a travel (ADR-002). `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. Since V2 a booking has a `status` and the payment's result (`amount_paid`, `paid_with`, `payment_id`). A row is never deleted (TP-103): it is kept after a cancel (`cancelled_at`), after its travel is deleted (`CANCELLED`) and after its user is deleted (`user_id` null). `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`, like `users.role`. |
+| `bookings` | One row per traveler on a travel (ADR-002). `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. Since V2 a booking has a `status` and the payment's result (`amount_paid`, `paid_with`, `payment_id`). Since V4 it also has `amount_due`: the travel's price when the place was taken, sent with every capture of a paid booking, so a retry sends the same amount even if the price changed. `amount_paid` can't hold it (0 while `PENDING`). Nullable, internal: never in an API answer. A row is kept (TP-103) after a cancel (`cancelled_at`), after its travel is deleted (`CANCELLED`) and after its user is deleted (`user_id` null). The only delete (TP-105): a `PENDING` booking whose payment was refused or is not possible. `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`, like `users.role`. |
 | `travel_copies` (V2) | A small copy of each travel: title, dates, price, capacity, manager and version. Saved when someone subscribes (`TravelCopyWriter`, in the booking's transaction), and from `travel.saved` once its reader exists (after #114). `travel.deleted` sets `deleted_at` and keeps the details (or inserts a row with only the id and `deleted_at`). Same or higher version replaces the copy, lower is ignored, a deleted copy is never touched. For reads only (My trips, statistics): the booking rules still read start date, capacity and manager from the travel service over HTTP. No foreign key from `bookings`: the copy can arrive after the booking. `deleted_at` remembers a deleted travel ("deleted wins", contracts section 7): subscribing checks it under the seats lock and answers 404. `user.deleted` reads `start_date` to know if a travel is upcoming. My trips (`GET /api/bookings/me`) reads it in one query with the bookings, without calling `travel`. |
 | `processed_events` | Event ids already handled. RabbitMQ can deliver a message twice; the consumer writes the id in the same transaction as its work, so the second delivery does nothing (ADR-005). |
 
@@ -302,7 +303,8 @@ Constraints on `bookings` (V2):
 | Delete | Effect |
 |---|---|
 | a travel (`travel.deleted` event) | nothing is deleted (TP-103). In one transaction, the consumer creates the `travel_seats` row if missing and locks it, cancels the travel's active bookings (`CANCELLED`, `cancelled_at`), sets `booked` to 0, and sets `deleted_at` on the travel copy (details kept, first date kept). |
-| a traveler from a travel (API, `DELETE /api/bookings/{id}`) | a cancel, not a delete (TP-103): the row stays as `CANCELLED` with `cancelled_at`, `booked` goes down by one, once. The traveler can subscribe again (a new row). |
+| a traveler from a travel (API, `DELETE /api/bookings/{id}`) | a cancel, not a delete (TP-103): the row stays as `CANCELLED` with `cancelled_at`, `booked` goes down by one, once. A paid booking is refunded first (TP-105); `amount_paid` and `paid_with` stay. The traveler can subscribe again (a new row). |
+| a `PENDING` booking whose payment was refused or is not possible (TP-105) | the row is deleted, only if still `PENDING`, under the seats lock; `booked` goes down by one only if a row was deleted. |
 | a user (`user.deleted` event) | nothing is deleted (TP-103). Under each travel's seats lock, the user's active booking is cancelled and its place freed if the travel starts today or later, or has no copy; a travel that already started keeps the booking `CONFIRMED`. Then all the user's bookings, cancelled ones included, get `user_id` null. |
 
 ### Feedback and reports (booking, V3)

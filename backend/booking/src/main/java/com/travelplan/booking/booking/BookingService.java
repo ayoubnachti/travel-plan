@@ -1,5 +1,6 @@
 package com.travelplan.booking.booking;
 
+import com.travelplan.booking.client.DependencyUnavailableException;
 import com.travelplan.booking.client.RemoteNotFoundException;
 import com.travelplan.booking.client.TravelApi;
 import com.travelplan.booking.client.TravelApi.TravelInfo;
@@ -10,6 +11,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,10 +20,18 @@ import org.springframework.transaction.annotation.Transactional;
  * Subscriptions (docs/contracts.md section 4). Checks the caller, the user and
  * the travel through their services, then lets {@link BookingWriter} change the
  * database under the travel's row lock. The calls to travel and user happen
- * before that transaction.
+ * before that transaction; the call to payment ({@link BookingPayments}) after
+ * it, outside any transaction.
  */
 @Service
 public class BookingService {
+
+    private static final Logger log = LoggerFactory.getLogger(BookingService.class);
+
+    static final String FREE_WITH_PAYMENT = "This travel is free: subscribe without a payment.";
+    static final String PAYMENT_NEEDED = "This travel must be paid: a payment is needed.";
+    static final String PAYMENT_FOR_ANOTHER_TRAVEL = "This payment is for another travel.";
+    static final String PAYMENT_ALREADY_USED = "This payment was already used.";
 
     private final UserApi users;
     private final TravelApi travels;
@@ -28,13 +39,15 @@ public class BookingService {
     private final BookingRepository bookings;
     private final TravelSeatsRepository seats;
     private final MyTripsReader trips;
+    private final BookingPayments payments;
     private final Clock clock;
 
     BookingService(UserApi users, TravelApi travels, BookingWriter writer, BookingRepository bookings,
-            TravelSeatsRepository seats, MyTripsReader trips, Clock clock) {
+            TravelSeatsRepository seats, MyTripsReader trips, BookingPayments payments, Clock clock) {
         this.users = users;
         this.travels = travels;
         this.writer = writer;
+        this.payments = payments;
         this.bookings = bookings;
         this.seats = seats;
         this.trips = trips;
@@ -42,22 +55,43 @@ public class BookingService {
     }
 
     /**
-     * {@code POST /api/bookings}. Without {@code userId}: subscribe myself. With
-     * it: an ADMIN adds a traveler (phase 1 rules). Checks in the contract's order:
-     * 403, 404 (user, travel), then 409.
+     * {@code POST /api/bookings}. Without {@code userId}: subscribe myself, with or
+     * without a payment. With it: an ADMIN adds a traveler (phase 1 rules, no
+     * payment). Checks in the contract's order: 400 ({@code userId} and
+     * {@code paymentId} together), 403, 404 (user, travel), then 409.
      */
-    public Booking add(Caller caller, UUID travelId, UUID userId) {
+    public Subscription add(Caller caller, UUID travelId, UUID userId, UUID paymentId) {
+        if (userId != null && paymentId != null) {
+            throw new BookingBadRequestException("Send userId or paymentId, not both.");
+        }
         if (userId == null) {
-            return subscribe(caller, travelId);
+            return subscribe(caller, travelId, paymentId);
         }
         if (!caller.isAdmin()) {
             throw new BookingForbiddenException("Only an ADMIN can add another traveler.");
         }
-        return addTraveler(travelId, userId);
+        return Subscription.created(addTraveler(travelId, userId));
     }
 
-    /** Does not ask the user service: the caller's token is enough. */
-    private Booking subscribe(Caller caller, UUID travelId) {
+    /**
+     * Subscribe myself. Does not ask the user service: the caller's token is
+     * enough.
+     * <ul>
+     * <li>A: a booking already has this {@code paymentId}: finish it, without a
+     * call to travel and without checking the price, the date or the places again
+     * (the money may already be taken).</li>
+     * <li>B: a new subscription: today's checks, then the price. A free travel is
+     * confirmed at once; a paid one takes the place as {@code PENDING}, then the
+     * money is captured.</li>
+     * </ul>
+     */
+    private Subscription subscribe(Caller caller, UUID travelId, UUID paymentId) {
+        if (paymentId != null) {
+            Optional<Booking> existing = bookings.findByPaymentId(paymentId);
+            if (existing.isPresent()) {
+                return resend(caller, travelId, paymentId, existing.get());
+            }
+        }
         TravelInfo travel = travels.get(travelId);
         if (caller.id().equals(travel.managerId())) {
             throw new BookingConflictException("You manage this travel: you can't subscribe to it.");
@@ -67,7 +101,43 @@ public class BookingService {
                     "Subscriptions close " + ThreeDayRule.DAYS + " days before the travel starts.");
         }
         requireNotStarted(travel);
-        return writer.add(travel, caller.id());
+        if (travel.price() == null) {
+            // Free by default would give a paid trip away: no subscription without a price.
+            log.warn("travel {} sent no price: subscription answered with 503", travelId);
+            throw new DependencyUnavailableException("travel", null);
+        }
+        boolean free = travel.price().signum() == 0;
+        if (free && paymentId != null) {
+            throw new BookingConflictException(FREE_WITH_PAYMENT);
+        }
+        if (!free && paymentId == null) {
+            throw new BookingConflictException(PAYMENT_NEEDED);
+        }
+        if (free) {
+            return Subscription.created(writer.add(travel, caller.id()));
+        }
+        BookingWriter.Pending pending = writer.addPending(travel, caller.id(), paymentId, travel.price());
+        if (!pending.created()) {
+            // An identical request took the place first: continue as A.
+            return resend(caller, travelId, paymentId, pending.booking());
+        }
+        return payments.capture(pending.booking(), true);
+    }
+
+    /** A: this {@code paymentId} already has a booking. */
+    private Subscription resend(Caller caller, UUID travelId, UUID paymentId, Booking booking) {
+        if (!caller.id().equals(booking.getUserId())) {
+            // Same answer as an unknown payment: don't tell that it exists.
+            throw PaymentNotFoundException.unknown(paymentId);
+        }
+        if (!booking.getTravelId().equals(travelId)) {
+            throw new BookingConflictException(PAYMENT_FOR_ANOTHER_TRAVEL);
+        }
+        return switch (booking.getStatus()) {
+            case CONFIRMED -> new Subscription(booking, Subscription.Result.RESENT);
+            case CANCELLED -> throw new BookingConflictException(PAYMENT_ALREADY_USED);
+            case PENDING -> payments.capture(booking, false);
+        };
     }
 
     /** No 3-day rule here: an ADMIN can add a traveler until the travel starts. */
@@ -92,6 +162,8 @@ public class BookingService {
      * before the date.</li>
      * <li>Travel gone (travel answers 404): the subscriber and an ADMIN can still
      * cancel, a manager can't be recognised and gets 403.</li>
+     * <li>A booking with a payment is refunded first ({@link BookingPayments}).
+     * {@code amount_paid} and {@code paid_with} stay after the cancel.</li>
      * </ul>
      */
     public void cancel(Caller caller, UUID id) {
@@ -122,8 +194,10 @@ public class BookingService {
                         "Too late to cancel: the travel starts in less than " + ThreeDayRule.DAYS + " days.");
             }
         }
-        // L7: refund a paid booking here, before the cancel. If the refund fails,
-        // answer 503 and change nothing (docs/contracts.md section 4).
+        // Refund first, cancel after: if the refund fails, 503 and nothing changes. If
+        // booking stops in between, the same cancel again is safe: payment refunds
+        // once.
+        payments.refundBeforeCancel(booking);
         writer.cancel(booking.getId(), booking.getTravelId());
     }
 
