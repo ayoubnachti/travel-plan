@@ -2,6 +2,7 @@ package com.travelplan.payment.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -15,8 +16,9 @@ import org.springframework.security.web.SecurityFilterChain;
  * Access rules of the payment service (ADR-013). A resource server: it checks
  * the access token signed by the user service on every request, even when the
  * gateway already did, so a request that skips the gateway is still refused.
- * Every API still needs the ADMIN role. Paying opens to the other roles here
- * with their own ticket (docs/contracts.md, section 9).
+ * Every API needs the ADMIN role, except paying:
+ * {@code GET /api/payments/config} and {@code POST /api/payments} are open to
+ * any role (TP-105, docs/contracts.md section 9).
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
@@ -29,7 +31,10 @@ public class SecurityConfig {
                 // header.
                 .csrf(csrf -> csrf.disable()).authorizeHttpRequests(auth -> auth
                         // Container health check. Actuator is not routed by Caddy or the gateway.
-                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll().anyRequest()
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // Paying (L7, docs/contracts.md section 9): any role, by method and path.
+                        .requestMatchers(HttpMethod.GET, "/api/payments/config").hasRole("TRAVELER")
+                        .requestMatchers(HttpMethod.POST, "/api/payments").hasRole("TRAVELER").anyRequest()
                         .hasRole("ADMIN"))
                 .oauth2ResourceServer(
                         oauth -> oauth.jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))

@@ -28,7 +28,7 @@ phase 2 recommendations. How they run and how to connect: [ops/data-stores.md](o
    subscribe again after cancelling (TP-103, V2).
 5. **Why can't a payment method in use be deleted?** Anything that points to it uses
    `ON DELETE RESTRICT`, so payment history can't disappear with its method. The API answers 409
-   (ADR-022). In phase 1 the only such table is `payment_method_references`.
+   (ADR-022). Since TP-105 that table is `payments`.
 6. **Who changes the schema?** Flyway, with versioned SQL files in each service's
    `src/main/resources/db/migration`. Hibernate only checks the schema (`ddl-auto=validate`).
 7. **Why Neo4j, and why is it empty?** Phase 2 recommends travels from past bookings and ratings,
@@ -66,11 +66,11 @@ Migrations: `backend/payment/src/main/resources/db/migration`.
 
 ```mermaid
 erDiagram
-    payment_methods ||--o{ payment_method_references : "may be referenced by"
+    payment_methods ||--o{ payments : "pays with"
 
     payment_methods {
         uuid id PK
-        varchar provider UK "STRIPE | PAYPAL"
+        varchar provider UK "STRIPE | PAYPAL | CARD"
         varchar display_name
         boolean available
         boolean enabled
@@ -78,17 +78,28 @@ erDiagram
         timestamptz updated_at
     }
 
-    payment_method_references {
+    payments {
         uuid id PK
+        uuid user_id
+        uuid travel_id
         uuid payment_method_id FK
+        varchar method "PAYPAL | CARD"
+        numeric amount "> 0"
+        varchar currency
+        varchar status "CREATED | CAPTURED | REFUSED | REFUNDED | CLOSED"
+        varchar paypal_order_id UK
+        uuid booking_id UK "null until captured"
+        varchar paypal_capture_id UK "null until captured"
+        varchar paid_with "null | PAYPAL | CARD"
         timestamptz created_at
+        timestamptz updated_at
     }
 ```
 
 | Table | Why it looks like this |
 |---|---|
-| `payment_methods` | One admin-managed record per provider. `available` is provider/system availability for the current region; Stripe is always unavailable in Morocco. `enabled` is the administrator's enable/disable setting. |
-| `payment_method_references` | Minimal reference-only table used to prove and enforce `ON DELETE RESTRICT`. Future transaction records or references can point to a payment method; they must not cascade-delete payment history. |
+| `payment_methods` | One admin-managed record per provider. V2 adds `CARD` to the provider CHECK and inserts `PAYPAL` and `CARD` (available, enabled) unless the provider already has a row. `available` is provider/system availability for the current region; Stripe is always unavailable in Morocco. `enabled` is the administrator's enable/disable setting. |
+| `payments` | One row per PayPal order (TP-105, V2). It replaces the TP-21 stand-in `payment_method_references`. `user_id` and `travel_id` are ids from other services, so there is no foreign key to them. `payment_method_id` is a foreign key `ON DELETE RESTRICT`, indexed: a method that has payments can't be deleted (409). `amount` is `numeric(8,2)` and must be above 0; it comes from `travel`, never from the browser. `paypal_order_id` is unique. `booking_id`, `paypal_capture_id` and `paid_with` stay null until the capture (TP-105 step 2); `booking_id` and `paypal_capture_id` are unique, so one payment pays for one booking. `method`, `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`. |
 
 
 ### `travel_db` (TP-20)
