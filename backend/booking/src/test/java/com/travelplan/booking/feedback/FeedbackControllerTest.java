@@ -56,9 +56,10 @@ class FeedbackControllerTest {
     @Test
     void refusesFeedbackBeforeAConfirmedTripHasEnded() {
         given(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).willReturn(false);
+        Jwt traveler = jwt("TRAVELER");
+        FeedbackController.CreateFeedback request = new FeedbackController.CreateFeedback(TRAVEL, 4, null);
 
-        assertThatThrownBy(
-                () -> controller.create(jwt("TRAVELER"), new FeedbackController.CreateFeedback(TRAVEL, 4, null)))
+        assertThatThrownBy(() -> controller.create(traveler, request))
                 .isInstanceOf(com.travelplan.booking.booking.BookingConflictException.class)
                 .hasMessageContaining("after a confirmed trip has ended");
     }
@@ -66,9 +67,10 @@ class FeedbackControllerTest {
     @Test
     void refusesDuplicateRating() {
         given(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).willReturn(true, true);
+        Jwt traveler = jwt("TRAVELER");
+        FeedbackController.CreateFeedback request = new FeedbackController.CreateFeedback(TRAVEL, 4, null);
 
-        assertThatThrownBy(
-                () -> controller.create(jwt("TRAVELER"), new FeedbackController.CreateFeedback(TRAVEL, 4, null)))
+        assertThatThrownBy(() -> controller.create(traveler, request))
                 .isInstanceOf(com.travelplan.booking.booking.BookingConflictException.class)
                 .hasMessageContaining("already rated");
     }
@@ -84,8 +86,7 @@ class FeedbackControllerTest {
         assertThat(result.totalElements()).isEqualTo(21);
         assertThat(result.totalPages()).isEqualTo(3);
         assertThat(result.page()).isEqualTo(1);
-        verify(jdbc).queryForObject(eq("select count(*) from feedback f where f.travel_id=?"), eq(Long.class),
-                eq(TRAVEL));
+        verify(jdbc).queryForObject("select count(*) from feedback f where f.travel_id=?", Long.class, TRAVEL);
     }
 
     @Test
@@ -97,14 +98,15 @@ class FeedbackControllerTest {
         var result = controller.list(jwt("TRAVEL_MANAGER"), null, MANAGER, 0, 20);
 
         assertThat(result.totalPages()).isZero();
-        verify(jdbc).queryForObject(eq(
-                "select count(*) from feedback f join travel_copies c on c.travel_id=f.travel_id where c.manager_id=?"),
-                eq(Long.class), eq(MANAGER));
+        verify(jdbc).queryForObject(
+                "select count(*) from feedback f join travel_copies c on c.travel_id=f.travel_id where c.manager_id=?",
+                Long.class, MANAGER);
     }
 
     @Test
     void onlyAdminCanListUnfilteredFeedback() {
-        assertThatThrownBy(() -> controller.list(jwt("TRAVELER"), null, null, 0, 20))
+        Jwt traveler = jwt("TRAVELER");
+        assertThatThrownBy(() -> controller.list(traveler, null, null, 0, 20))
                 .isInstanceOf(com.travelplan.booking.booking.BookingForbiddenException.class);
 
         given(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).willReturn(1L);
@@ -115,11 +117,12 @@ class FeedbackControllerTest {
 
     @Test
     void rejectsInvalidPaginationAndConflictingFilters() {
-        assertThatThrownBy(() -> controller.list(jwt("ADMIN"), TRAVEL, null, -1, 20))
+        Jwt admin = jwt("ADMIN");
+        assertThatThrownBy(() -> controller.list(admin, TRAVEL, null, -1, 20))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> controller.list(jwt("ADMIN"), TRAVEL, MANAGER, 0, 20))
+        assertThatThrownBy(() -> controller.list(admin, TRAVEL, MANAGER, 0, 20))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> controller.list(jwt("ADMIN"), null, null, 0, 101))
+        assertThatThrownBy(() -> controller.list(admin, null, null, 0, 101))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
