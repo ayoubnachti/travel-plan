@@ -24,6 +24,18 @@ FOR (a:Activity) REQUIRE a.key IS UNIQUE;
 CREATE CONSTRAINT accommodation_key IF NOT EXISTS
 FOR (a:Accommodation) REQUIRE a.key IS UNIQUE;
 
+// Event ids guard each graph transaction against duplicate RabbitMQ deliveries.
+CREATE CONSTRAINT processed_event_id IF NOT EXISTS
+FOR (e:ProcessedEvent) REQUIRE e.id IS UNIQUE;
+
+// Booking nodes retain cancellation state even after the BOOKED edge is removed.
+CREATE CONSTRAINT booking_id IF NOT EXISTS
+FOR (b:Booking) REQUIRE b.id IS UNIQUE;
+
+// Deletion tombstones prevent a delayed booking event from recreating a deleted user.
+CREATE CONSTRAINT deleted_user_id IF NOT EXISTS
+FOR (u:DeletedUser) REQUIRE u.id IS UNIQUE;
+
 // Recommendations only suggest travels that have not started yet.
 CREATE INDEX travel_start_date IF NOT EXISTS
 FOR (t:Travel) ON (t.startDate);
