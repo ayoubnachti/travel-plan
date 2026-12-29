@@ -9,6 +9,7 @@ import {
   TravelerStats,
 } from '../../core/feedback/feedback.service';
 import { problemMessage } from '../../core/http/problem-message';
+import { PageNavigation } from './page-navigation';
 
 @Component({
   selector: 'app-traveler-profile',
@@ -175,6 +176,7 @@ export class ManagerPage {
 
 @Component({
   selector: 'app-feedback-list',
+  imports: [PageNavigation],
   template: `<main class="container py-4">
     <h1 class="h3">Feedback</h1>
     @if (error()) {
@@ -192,23 +194,7 @@ export class ManagerPage {
     } @empty {
       <p>No feedback yet.</p>
     }
-    <nav class="d-flex align-items-center gap-2" aria-label="Feedback pages">
-      <button
-        class="btn btn-sm btn-outline-secondary"
-        (click)="load(page() - 1)"
-        [disabled]="page() < 1"
-      >
-        Previous
-      </button>
-      <span>Page {{ page() + 1 }} of {{ totalPages() }}</span>
-      <button
-        class="btn btn-sm btn-outline-secondary"
-        (click)="load(page() + 1)"
-        [disabled]="page() + 1 >= totalPages()"
-      >
-        Next
-      </button>
-    </nav>
+    <app-page-navigation [page]="page()" [totalPages]="totalPages()" (pageChange)="load($event)" />
   </main>`,
 })
 export class FeedbackListPage {
@@ -237,6 +223,7 @@ export class FeedbackListPage {
 
 @Component({
   selector: 'app-reports-list',
+  imports: [PageNavigation],
   template: `<main class="container py-4">
     <h1 class="h3">Reports</h1>
     @if (error()) {
@@ -254,23 +241,7 @@ export class FeedbackListPage {
     } @empty {
       <p>No reports yet.</p>
     }
-    <nav class="d-flex align-items-center gap-2" aria-label="Report pages">
-      <button
-        class="btn btn-sm btn-outline-secondary"
-        (click)="load(page() - 1)"
-        [disabled]="page() < 1"
-      >
-        Previous
-      </button>
-      <span>Page {{ page() + 1 }} of {{ totalPages() }}</span>
-      <button
-        class="btn btn-sm btn-outline-secondary"
-        (click)="load(page() + 1)"
-        [disabled]="page() + 1 >= totalPages()"
-      >
-        Next
-      </button>
-    </nav>
+    <app-page-navigation [page]="page()" [totalPages]="totalPages()" (pageChange)="load($event)" />
   </main>`,
 })
 export class ReportsPage {
