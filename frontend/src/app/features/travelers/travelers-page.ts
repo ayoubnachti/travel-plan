@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 
 import { CurrentUser } from '../../core/auth/auth.models';
@@ -30,7 +31,7 @@ export interface SubscriberRow {
  */
 @Component({
   selector: 'app-travelers-page',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   styleUrl: './travelers-page.scss',
   templateUrl: './travelers-page.html',
 })

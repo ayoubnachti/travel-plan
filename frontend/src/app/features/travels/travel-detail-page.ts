@@ -9,6 +9,7 @@ import { problemMessage } from '../../core/http/problem-message';
 import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { UsersService } from '../../core/users/users.service';
+import { Feedback, FeedbackService } from '../../core/feedback/feedback.service';
 import { SubscribePanel } from './subscribe-panel';
 
 type TravelLoadResult = { travel: Travel } | { error: unknown };
@@ -24,6 +25,7 @@ export class TravelDetailPage {
   private readonly destroyRef = inject(DestroyRef);
   private readonly travelsService = inject(TravelsService);
   private readonly usersService = inject(UsersService);
+  private readonly feedbackService = inject(FeedbackService);
 
   readonly travel = signal<Travel | null>(null);
   readonly managerName = signal<string | null>(null);
@@ -31,6 +33,10 @@ export class TravelDetailPage {
   readonly managerNameResolved = signal(false);
   readonly loading = signal(true);
   readonly errorMessage = signal('');
+  readonly feedback = signal<Feedback[]>([]);
+  readonly reportReason = signal('');
+  readonly reportSent = signal(false);
+  readonly feedbackError = signal('');
 
   constructor() {
     this.route.paramMap
@@ -66,7 +72,25 @@ export class TravelDetailPage {
 
         this.travel.set(result.travel);
         this.loadManagerName(result.travel);
+        this.feedbackService.feedback({ travelId: result.travel.id }).subscribe({
+          next: (page) => this.feedback.set(page.content),
+          error: (error: unknown) =>
+            this.feedbackError.set(problemMessage(error, 'Unable to load ratings.')),
+        });
       });
+  }
+
+  sendReport(): void {
+    const travel = this.travel();
+    if (!travel || !this.reportReason().trim()) return;
+    this.feedbackService.report('TRAVEL', travel.id, this.reportReason()).subscribe({
+      next: () => {
+        this.reportReason.set('');
+        this.reportSent.set(true);
+      },
+      error: (error: unknown) =>
+        this.feedbackError.set(problemMessage(error, 'Unable to submit report.')),
+    });
   }
 
   private loadManagerName(travel: Travel): void {

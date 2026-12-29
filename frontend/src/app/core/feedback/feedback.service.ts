@@ -5,18 +5,23 @@ import { Observable } from 'rxjs';
 export interface Feedback {
   id: string;
   travelId: string;
-  userId: string;
+  userId?: string | null;
   rating: number;
   comment: string | null;
   createdAt: string;
+  travelTitle?: string | null;
+  userName?: string | null;
 }
 export interface Report {
   id: string;
-  reporterId: string;
+  reporterId?: string | null;
   targetType: 'TRAVEL' | 'MANAGER' | 'TRAVELER';
   targetId: string;
   reason: string;
   createdAt: string;
+  travelTitle?: string | null;
+  reporterName?: string | null;
+  targetName?: string | null;
 }
 export interface Page<T> {
   content: T[];
@@ -29,7 +34,7 @@ export interface TravelerStats {
   pastTrips: { travelId: string; title: string; startDate: string; endDate: string }[];
   cancellations: number;
   feedback: Feedback[];
-  reports: Report[];
+  reports?: Report[];
   preferredPaymentMethod: string | null;
 }
 export interface ManagerStats {

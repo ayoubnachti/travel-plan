@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { MyTrip, MyTripTravel } from '../../core/bookings/booking.models';
 import { BookingsService } from '../../core/bookings/bookings.service';
 import { FeedbackService } from '../../core/feedback/feedback.service';
+import { AuthService } from '../../core/auth/auth.service';
 import { problemMessage } from '../../core/http/problem-message';
 
 /** The current time. Tests replace it to fix "today". */
@@ -35,6 +36,7 @@ interface SortedTrips {
 export class MyTripsPage {
   private readonly bookingsService = inject(BookingsService);
   private readonly feedbackService = inject(FeedbackService);
+  private readonly auth = inject(AuthService);
   private readonly now = inject(MY_TRIPS_NOW);
 
   readonly trips = signal<MyTrip[]>([]);
@@ -88,6 +90,24 @@ export class MyTripsPage {
     this.bookingsService.myTrips().subscribe({
       next: (trips) => {
         this.trips.set(trips);
+        const userId = this.auth.getCurrentUserSnapshot()?.id;
+        if (userId) {
+          this.feedbackService.traveler(userId).subscribe({
+            next: (stats) => {
+              const existing: Record<string, boolean> = {};
+              const ratings: Record<string, number> = {};
+              const comments: Record<string, string> = {};
+              for (const item of stats.feedback) {
+                existing[item.travelId] = true;
+                ratings[item.travelId] = item.rating;
+                comments[item.travelId] = item.comment ?? '';
+              }
+              this.rated.set(existing);
+              this.ratings.set(ratings);
+              this.comments.set(comments);
+            },
+          });
+        }
         this.loaded.set(true);
         this.loading.set(false);
       },

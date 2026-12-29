@@ -38,11 +38,11 @@ import { problemMessage } from '../../core/http/problem-message';
           <p>No feedback yet.</p>
         }
       </section>
-      @if (own) {
+      @if (own || isAdmin) {
         <section class="card card-body mb-3">
           <h2 class="h5">Reports made</h2>
-          @for (r of s.reports; track r.id) {
-            <p>{{ r.targetType }} · {{ r.reason }}</p>
+          @for (r of s.reports ?? []; track r.id) {
+            <p>{{ r.targetName || r.travelTitle || r.targetType }} · {{ r.reason }}</p>
           } @empty {
             <p>No reports made.</p>
           }
@@ -64,6 +64,9 @@ import { problemMessage } from '../../core/http/problem-message';
         >
           Report
         </button>
+        @if (reportSent()) {
+          <p class="text-success mt-2">Report sent</p>
+        }
       }
     }
   </main>`,
@@ -75,9 +78,11 @@ export class TravelerProfilePage {
   readonly id =
     this.route.snapshot.paramMap.get('id') ?? this.auth.getCurrentUserSnapshot()?.id ?? '';
   readonly own = !this.route.snapshot.paramMap.has('id');
+  readonly isAdmin = this.auth.getCurrentUserSnapshot()?.role === 'ADMIN';
   readonly stats = signal<TravelerStats | null>(null);
   readonly error = signal('');
   readonly reason = signal('');
+  readonly reportSent = signal(false);
   constructor() {
     this.api.traveler(this.id).subscribe({
       next: (v) => this.stats.set(v),
@@ -86,7 +91,10 @@ export class TravelerProfilePage {
   }
   sendReport() {
     this.api.report('TRAVELER', this.id, this.reason()).subscribe({
-      next: () => this.reason.set(''),
+      next: () => {
+        this.reason.set('');
+        this.reportSent.set(true);
+      },
       error: (e) => this.error.set(problemMessage(e, 'Unable to submit report.')),
     });
   }
@@ -130,6 +138,9 @@ export class TravelerProfilePage {
     >
       Report manager
     </button>
+    @if (reportSent()) {
+      <p class="text-success mt-2">Report sent</p>
+    }
   </main>`,
 })
 export class ManagerPage {
@@ -140,6 +151,7 @@ export class ManagerPage {
   readonly feedback = signal<import('../../core/feedback/feedback.service').Feedback[]>([]);
   readonly error = signal('');
   readonly reason = signal('');
+  readonly reportSent = signal(false);
   constructor() {
     this.api.manager(this.id).subscribe({
       next: (v) => this.stats.set(v),
@@ -152,7 +164,10 @@ export class ManagerPage {
   }
   sendReport() {
     this.api.report('MANAGER', this.id, this.reason()).subscribe({
-      next: () => this.reason.set(''),
+      next: () => {
+        this.reason.set('');
+        this.reportSent.set(true);
+      },
       error: (e) => this.error.set(problemMessage(e, 'Unable to submit report.')),
     });
   }
@@ -167,25 +182,56 @@ export class ManagerPage {
     }
     @for (f of items(); track f.id) {
       <article class="card card-body mb-2">
-        <strong>{{ f.rating }} / 5</strong>
+        <strong
+          >{{ f.travelTitle || 'Travel' }} · {{ f.userName || 'Deleted user' }} · {{ f.rating }} /
+          5</strong
+        >
         <p class="mb-0">{{ f.comment || 'No comment' }}</p>
         <small>{{ f.createdAt }}</small>
       </article>
     } @empty {
       <p>No feedback yet.</p>
     }
+    <nav class="d-flex align-items-center gap-2" aria-label="Feedback pages">
+      <button
+        class="btn btn-sm btn-outline-secondary"
+        (click)="load(page() - 1)"
+        [disabled]="page() < 1"
+      >
+        Previous
+      </button>
+      <span>Page {{ page() + 1 }} of {{ totalPages() }}</span>
+      <button
+        class="btn btn-sm btn-outline-secondary"
+        (click)="load(page() + 1)"
+        [disabled]="page() + 1 >= totalPages()"
+      >
+        Next
+      </button>
+    </nav>
   </main>`,
 })
 export class FeedbackListPage {
   private readonly api = inject(FeedbackService);
   readonly items = signal<import('../../core/feedback/feedback.service').Feedback[]>([]);
   readonly error = signal('');
+  readonly page = signal(0);
+  readonly totalPages = signal(1);
+  private readonly user = inject(AuthService).getCurrentUserSnapshot();
   constructor() {
-    const id = inject(AuthService).getCurrentUserSnapshot();
-    this.api.feedback(id?.role === 'ADMIN' ? {} : { managerId: id?.id }).subscribe({
-      next: (v) => this.items.set(v.content),
-      error: (e) => this.error.set(problemMessage(e, 'Unable to load feedback.')),
-    });
+    this.load(0);
+  }
+  load(page: number) {
+    this.api
+      .feedback(this.user?.role === 'ADMIN' ? { page } : { managerId: this.user?.id, page })
+      .subscribe({
+        next: (v) => {
+          this.items.set(v.content);
+          this.page.set(v.page);
+          this.totalPages.set(Math.max(1, v.totalPages));
+        },
+        error: (e) => this.error.set(problemMessage(e, 'Unable to load feedback.')),
+      });
   }
 }
 
@@ -198,22 +244,51 @@ export class FeedbackListPage {
     }
     @for (r of items(); track r.id) {
       <article class="card card-body mb-2">
-        <strong>{{ r.targetType }} · {{ r.targetId }}</strong>
+        <strong
+          >{{ r.targetType }} · {{ r.targetName || r.travelTitle || 'Deleted target' }}</strong
+        >
+        <p class="small">By {{ r.reporterName || 'Deleted user' }}</p>
         <p class="mb-1">{{ r.reason }}</p>
         <small>Reported {{ r.createdAt }}</small>
       </article>
     } @empty {
       <p>No reports yet.</p>
     }
+    <nav class="d-flex align-items-center gap-2" aria-label="Report pages">
+      <button
+        class="btn btn-sm btn-outline-secondary"
+        (click)="load(page() - 1)"
+        [disabled]="page() < 1"
+      >
+        Previous
+      </button>
+      <span>Page {{ page() + 1 }} of {{ totalPages() }}</span>
+      <button
+        class="btn btn-sm btn-outline-secondary"
+        (click)="load(page() + 1)"
+        [disabled]="page() + 1 >= totalPages()"
+      >
+        Next
+      </button>
+    </nav>
   </main>`,
 })
 export class ReportsPage {
   private readonly api = inject(FeedbackService);
   readonly items = signal<Report[]>([]);
   readonly error = signal('');
+  readonly page = signal(0);
+  readonly totalPages = signal(1);
   constructor() {
-    this.api.reports().subscribe({
-      next: (v) => this.items.set(v.content),
+    this.load(0);
+  }
+  load(page: number) {
+    this.api.reports(page).subscribe({
+      next: (v) => {
+        this.items.set(v.content);
+        this.page.set(v.page);
+        this.totalPages.set(Math.max(1, v.totalPages));
+      },
       error: (e) => this.error.set(problemMessage(e, 'Unable to load reports.')),
     });
   }

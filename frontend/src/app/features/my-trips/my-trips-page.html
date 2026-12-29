@@ -158,7 +158,12 @@
         }
       } @else if (section === 'past') {
         @if (rated()[trip.travelId]) {
-          <p class="text-success small mt-3 mb-0">Thanks for your rating.</p>
+          <p class="text-success small mt-3 mb-0">
+            Your rating: {{ ratings()[trip.travelId] }} / 5
+          </p>
+          @if (comments()[trip.travelId]) {
+            <p class="small">{{ comments()[trip.travelId] }}</p>
+          }
         } @else {
           <div class="mt-3">
             <label class="form-label" [for]="'rating-' + trip.travelId">Rate this trip</label>

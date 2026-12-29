@@ -79,6 +79,39 @@
           </ul>
         }
 
+        <section class="mt-4" aria-labelledby="travel-feedback-heading">
+          <h2 id="travel-feedback-heading" class="h5">Ratings and comments</h2>
+          @if (feedbackError()) {
+            <p class="text-danger">{{ feedbackError() }}</p>
+          }
+          @for (rating of feedback(); track rating.id) {
+            <article class="border rounded p-3 mb-2">
+              <strong>{{ rating.rating }} / 5 · {{ rating.userName || 'Deleted user' }}</strong>
+              <p class="mb-0">{{ rating.comment || 'No comment' }}</p>
+            </article>
+          } @empty {
+            <p>No ratings yet.</p>
+          }
+          <label class="form-label mt-3" for="travel-report-reason">Report this travel</label>
+          <textarea
+            id="travel-report-reason"
+            class="form-control"
+            maxlength="2000"
+            [value]="reportReason()"
+            (input)="reportReason.set($any($event.target).value)"
+          ></textarea>
+          <button
+            class="btn btn-outline-danger mt-2"
+            (click)="sendReport()"
+            [disabled]="!reportReason().trim()"
+          >
+            Report
+          </button>
+          @if (reportSent()) {
+            <p class="text-success mt-2">Report sent</p>
+          }
+        </section>
+
         <app-subscribe-panel [travel]="selectedTravel" />
       </div>
     </article>
