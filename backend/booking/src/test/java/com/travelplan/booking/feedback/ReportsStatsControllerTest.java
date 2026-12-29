@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 
-import com.travelplan.booking.booking.Caller;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -49,13 +48,16 @@ class ReportsStatsControllerTest {
 
     @Test
     void refusesSelfAndDuplicateReports() {
-        assertThatThrownBy(() -> controller.report(jwt("TRAVELER"),
-                new ReportsStatsController.CreateReport(ReportsStatsController.TargetType.TRAVELER, USER, "Reason")))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cannot report yourself");
+        Jwt traveler = jwt("TRAVELER");
+        ReportsStatsController.CreateReport selfReport = new ReportsStatsController.CreateReport(
+                ReportsStatsController.TargetType.TRAVELER, USER, "Reason");
+        assertThatThrownBy(() -> controller.report(traveler, selfReport)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("cannot report yourself");
 
         given(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).willReturn(true);
-        assertThatThrownBy(() -> controller.report(jwt("TRAVELER"),
-                new ReportsStatsController.CreateReport(ReportsStatsController.TargetType.MANAGER, MANAGER, "Reason")))
+        ReportsStatsController.CreateReport duplicateReport = new ReportsStatsController.CreateReport(
+                ReportsStatsController.TargetType.MANAGER, MANAGER, "Reason");
+        assertThatThrownBy(() -> controller.report(traveler, duplicateReport))
                 .isInstanceOf(com.travelplan.booking.booking.BookingConflictException.class)
                 .hasMessageContaining("already reported");
     }
@@ -132,10 +134,12 @@ class ReportsStatsControllerTest {
 
     @Test
     void deniesUnrelatedManagerAndOtherTraveler() {
+        Jwt manager = jwt("TRAVEL_MANAGER", MANAGER);
+        Jwt traveler = jwt("TRAVELER");
         given(jdbc.queryForObject(anyString(), eq(Boolean.class), eq(OTHER_USER), eq(MANAGER))).willReturn(false);
-        assertThatThrownBy(() -> controller.traveler(jwt("TRAVEL_MANAGER", MANAGER), OTHER_USER))
+        assertThatThrownBy(() -> controller.traveler(manager, OTHER_USER))
                 .isInstanceOf(com.travelplan.booking.booking.BookingForbiddenException.class);
-        assertThatThrownBy(() -> controller.traveler(jwt("TRAVELER"), OTHER_USER))
+        assertThatThrownBy(() -> controller.traveler(traveler, OTHER_USER))
                 .isInstanceOf(com.travelplan.booking.booking.BookingForbiddenException.class);
     }
 
