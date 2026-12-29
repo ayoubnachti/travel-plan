@@ -19,14 +19,14 @@ class InfrastructureTrafficPredicateTest {
     private final InfrastructureTrafficPredicate predicate = new InfrastructureTrafficPredicate();
 
     @ParameterizedTest
-    @ValueSource(strings = { "/actuator", "/actuator/health", "/actuator/health/readiness", "/eureka",
-            "/eureka/apps/USER" })
+    @ValueSource(strings = {"/actuator", "/actuator/health", "/actuator/health/readiness", "/eureka",
+            "/eureka/apps/USER"})
     void skipsHealthAndEurekaRequests(String path) {
         assertThat(predicate.test("http.server.requests", server(path))).isFalse();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "/api/users", "/", "/actuatorx", "/eurekas/apps", "/api/actuator/health" })
+    @ValueSource(strings = {"/api/users", "/", "/actuatorx", "/eurekas/apps", "/api/actuator/health"})
     void keepsOtherRequests(String path) {
         assertThat(predicate.test("http.server.requests", server(path))).isTrue();
     }
