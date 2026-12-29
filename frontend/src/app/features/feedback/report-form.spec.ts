@@ -90,4 +90,39 @@ describe('ReportFormComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Report sent');
     expect(textarea.value).toBe('Unsafe behavior');
   });
+
+  it('clears an earlier error when a later submission succeeds', () => {
+    const response = new Subject<Report>();
+    reportRequest
+      .mockReturnValueOnce(
+        throwError(
+          () => new HttpErrorResponse({ status: 503, error: { detail: 'Try again later.' } }),
+        ),
+      )
+      .mockReturnValueOnce(response.asObservable());
+    const textarea = reasonInput();
+    textarea.value = 'Unsafe behavior';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    reportButton().click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Try again later.');
+
+    reportButton().click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Try again later.');
+    expect(fixture.nativeElement.textContent).not.toContain('Report sent');
+
+    response.next({
+      id: 'report-2',
+      reporterId: 'reporter-1',
+      targetType: 'TRAVELER',
+      targetId: 'traveler-1',
+      reason: 'Unsafe behavior',
+      createdAt: '2027-01-18T08:00:00Z',
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Report sent');
+    expect(fixture.nativeElement.textContent).not.toContain('Try again later.');
+  });
 });
