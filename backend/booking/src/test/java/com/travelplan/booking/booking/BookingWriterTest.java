@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 
 import com.travelplan.booking.client.RemoteNotFoundException;
 import com.travelplan.booking.client.TravelApi.TravelInfo;
+import com.travelplan.booking.messaging.outbox.BookingOutboxService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Optional;
@@ -33,7 +34,8 @@ class BookingWriterTest {
     private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
     private final BookingRepository bookings = mock(BookingRepository.class);
     private final TravelCopyWriter copies = mock(TravelCopyWriter.class);
-    private final BookingWriter writer = new BookingWriter(seats, bookings, copies);
+    private final BookingOutboxService outbox = mock(BookingOutboxService.class);
+    private final BookingWriter writer = new BookingWriter(seats, bookings, copies, outbox);
     private final TravelSeats row = new TravelSeats(TRAVEL);
 
     @Test
@@ -54,6 +56,7 @@ class BookingWriterTest {
         // Missing price (before L4): saved as 0.
         order.verify(copies)
                 .save(new TravelCopy(TRAVEL, 7, "Desert week", START, START.plusDays(6), BigDecimal.ZERO, 2, MANAGER));
+        verify(outbox).confirmed(booking);
     }
 
     @Test
@@ -119,10 +122,15 @@ class BookingWriterTest {
         row.tryBook(5);
         given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
         given(bookings.cancelNow(eq(id), any())).willReturn(1);
+        Booking current = mock(Booking.class);
+        given(current.getStatus()).willReturn(BookingStatus.CONFIRMED);
+        given(current.getUserId()).willReturn(USER);
+        given(bookings.findById(id)).willReturn(Optional.of(current));
 
         writer.cancel(id, TRAVEL);
 
         assertThat(row.getBooked()).isZero();
+        verify(outbox).cancelled(current);
     }
 
     @Test
@@ -135,6 +143,22 @@ class BookingWriterTest {
         writer.cancel(id, TRAVEL);
 
         assertThat(row.getBooked()).isEqualTo(1);
+        verify(outbox, never()).cancelled(any());
+    }
+
+    @Test
+    void cancellingPendingBookingDoesNotPublishCancellationEvent() {
+        UUID id = UUID.randomUUID();
+        row.tryBook(5);
+        given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
+        given(bookings.cancelNow(eq(id), any())).willReturn(1);
+        Booking current = mock(Booking.class);
+        given(current.getStatus()).willReturn(BookingStatus.PENDING);
+        given(bookings.findById(id)).willReturn(Optional.of(current));
+
+        writer.cancel(id, TRAVEL);
+
+        verify(outbox, never()).cancelled(any());
     }
 
     @Test
