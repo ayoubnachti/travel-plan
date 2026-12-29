@@ -93,3 +93,11 @@ Routing through the gateway starts about 60-90 s after "healthy" (Eureka refresh
   Status: docker compose -f compose.yaml -f compose.dev.yaml ps
   Stop:   docker compose -f compose.yaml -f compose.dev.yaml down
 EOF
+
+# Last, so it stays visible: the stack runs with the fake PayPal keys, only paying does not.
+case "$(sed -nE 's/^PAYPAL_CLIENT_(ID|SECRET)=//p' .env)" in
+  *dev-only-paypal*)
+    printf '\nWARNING: .env still has the fake PayPal keys: paying answers 503, the rest works.\n'
+    printf '  Put a SANDBOX app from developer.paypal.com in PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET,\n'
+    printf '  then run ./scripts/dev-up.sh again.\n' ;;
+esac
