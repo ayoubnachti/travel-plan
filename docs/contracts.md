@@ -659,25 +659,35 @@ Paths and access are set, because the gateway routes are made in L3. Fields can 
   "rating", "comment", "createdAt" }`. The caller needs a confirmed booking for this travel and
   the travel must have ended. **409** when either condition fails, or the caller has already rated it.
 - `GET /api/feedback?travelId=` or `?managerId=`: any role. Exactly one filter at a time. A page of
-  `{ "id", "travelId", "userId", "rating", "comment", "createdAt" }`, newest first. Without a
-  filter, `ADMIN` only. `page` and `size` follow the common page rules.
+  `{ "id", "travelId", "userId", "rating", "comment", "createdAt", "travelTitle", "userName" }`,
+  newest first. A deleted user's `userName` is null. Without a filter, `ADMIN` only; other roles get
+  **403**. `page` and `size`
+  follow the common page rules.
 - `POST /api/reports`: any role. `{ "targetType": "TRAVEL" | "MANAGER" | "TRAVELER", "targetId": UUID,
   "reason": string }`. Reason is required, 1 to 2000 characters. **201** returns `{ "id", "reporterId",
   "targetType", "targetId", "reason", "createdAt" }`. **409** when the same person already reported
-  the same target. A person cannot report themself (**400**).
+  the same target or the target has the wrong role. A person cannot report themself (**400**). An unknown
+  target returns **404**. Travel targets must exist as a non-deleted travel copy; manager and traveler
+  targets are looked up through `GET /api/users/names?ids=` and must have the matching role.
 - `GET /api/reports`: `ADMIN`. A page of `{ "id", "reporterId", "targetType", "targetId", "reason",
-  "createdAt" }`, newest first. `page` and `size` follow the common page rules.
+  "createdAt", "travelTitle", "reporterName", "targetName" }`, newest first. `page` and `size` follow
+  the common page rules. For a travel target, `travelTitle` and `targetName` contain its title. For
+  MANAGER or TRAVELER targets, `targetName` is the user's name. Deleted users have null `reporterName`
+  and a `targetName` fallback of `Deleted user`.
 
 ### Statistics (`booking`)
 
 - `GET /api/stats/managers/{id}` (L8): the manager page. Any role. `{ "travelCount", "travelerCount",
-  "averageRating", "ratingCount", "reportCount" }`. Counts use the booking service's travel and
-  feedback copies. No income.
+  "averageRating", "ratingCount", "reportCount" }`. `travelerCount` counts distinct users with
+  CONFIRMED bookings only. Counts use the booking service's travel and feedback copies. No income.
 - `GET /api/stats/travelers/{id}` (L8): the traveler profile. That traveler, a manager who has them on
   a travel, or `ADMIN`. `{ "pastTrips": [{ "travelId", "title", "startDate", "endDate" }],
   "cancellations", "feedback": [{ "id", "travelId", "rating", "comment", "createdAt" }],
-  "reports": [{ "id", "reporterId", "targetType", "targetId", "reason", "createdAt" }],
-  "preferredPaymentMethod" }`. Past trips are confirmed bookings whose copied end date is before today;
+  "reports": [{ "id", "reporterId", "targetType", "targetId", "reason", "createdAt",
+  "travelTitle", "reporterName", "targetName" }], "preferredPaymentMethod" }`. The `reports` field is
+  returned only to `ADMIN` and to the traveler themself; it is omitted for managers. Managers can view
+  profiles only when the traveler has a pending or confirmed booking on one of their travels. Past trips
+  are confirmed bookings whose copied end date is before today;
   the preferred method is the most used non-null payment method, or null when there is none.
 - `GET /api/stats/managers/me` (L10): the manager's dashboard. Manager. Income, trips, travelers,
   ratings per travel.
