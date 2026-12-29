@@ -137,7 +137,10 @@ export class MyTripsPage {
     this.feedbackService
       .rate(trip.travelId, rating, this.comments()[trip.travelId] ?? '')
       .subscribe({
-        next: () => this.rated.update((value) => ({ ...value, [trip.travelId]: true })),
+        next: () => {
+          this.ratings.update((value) => ({ ...value, [trip.travelId]: rating }));
+          this.rated.update((value) => ({ ...value, [trip.travelId]: true }));
+        },
         error: (error: unknown) =>
           this.feedbackError.update((value) => ({
             ...value,
