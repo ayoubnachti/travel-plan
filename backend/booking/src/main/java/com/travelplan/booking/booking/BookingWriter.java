@@ -2,6 +2,7 @@ package com.travelplan.booking.booking;
 
 import com.travelplan.booking.client.RemoteNotFoundException;
 import com.travelplan.booking.client.TravelApi.TravelInfo;
+import com.travelplan.booking.messaging.outbox.BookingOutboxService;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,11 +21,14 @@ class BookingWriter {
     private final TravelSeatsRepository seats;
     private final BookingRepository bookings;
     private final TravelCopyWriter copies;
+    private final BookingOutboxService outbox;
 
-    BookingWriter(TravelSeatsRepository seats, BookingRepository bookings, TravelCopyWriter copies) {
+    BookingWriter(TravelSeatsRepository seats, BookingRepository bookings, TravelCopyWriter copies,
+            BookingOutboxService outbox) {
         this.seats = seats;
         this.bookings = bookings;
         this.copies = copies;
+        this.outbox = outbox;
     }
 
     /**
@@ -55,6 +59,7 @@ class BookingWriter {
         Booking booking = bookings.save(new Booking(travelId, userId));
         copies.save(new TravelCopy(travelId, travel.version(), travel.title(), travel.startDate(), travel.endDate(),
                 travel.priceOrZero(), travel.capacity(), travel.managerId()));
+        outbox.confirmed(booking);
         return booking;
     }
 
@@ -70,8 +75,12 @@ class BookingWriter {
         if (row.isEmpty()) {
             return;
         }
+        Booking current = bookings.findById(bookingId).orElse(null);
         if (bookings.cancelNow(bookingId, Instant.now()) == 1) {
             row.get().release();
+            if (current != null && current.getStatus() == BookingStatus.CONFIRMED && current.getUserId() != null) {
+                outbox.cancelled(current);
+            }
         }
     }
 }

@@ -24,6 +24,10 @@ spring:
     # username/password come from Vault (secret/booking/rabbitmq, prefix spring.rabbitmq.).
     host: ${RABBITMQ_HOST:rabbitmq}
     virtual-host: travel-plan
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
     listener:
       simple:
         # A message that keeps failing goes to the dead-letter queue instead of looping forever:
