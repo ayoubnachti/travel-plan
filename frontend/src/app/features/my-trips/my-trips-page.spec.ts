@@ -408,6 +408,30 @@ describe('MyTripsPage', () => {
     expect(card('Past trip').querySelector('textarea')).toBeNull();
   });
 
+  it('should display the default 5-star rating after submitting without changing the select', () => {
+    render([trip('past', travel('Past trip', '2026-12-01', '2026-12-07'))]);
+
+    button(card('Past trip'), 'Submit rating')!.click();
+    fixture.detectChanges();
+
+    expect(ratingRequests.map(({ travelId, rating }) => [travelId, rating])).toEqual([
+      ['travel-past', 5],
+    ]);
+    ratingRequests[0].response$.next({
+      id: 'feedback-5-star',
+      travelId: 'travel-past',
+      userId: 'traveler-1',
+      rating: 5,
+      comment: '',
+      createdAt: '2027-01-18T08:00:00Z',
+    });
+    fixture.detectChanges();
+
+    expect(card('Past trip').textContent?.replace(/\s+/g, ' ').trim()).toContain(
+      'Your rating: 5 / 5',
+    );
+  });
+
   it('should show the saved rating and comment after a reload', () => {
     render([trip('past', travel('Past trip', '2026-12-01', '2026-12-07'))]);
     travelerRequests[0].next({
