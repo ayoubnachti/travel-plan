@@ -1,0 +1,224 @@
+import { DecimalPipe } from '@angular/common';
+import { Component, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { Observable } from 'rxjs';
+import { AuthService } from '../../core/auth/auth.service';
+import {
+  Feedback,
+  FeedbackService,
+  ManagerStats,
+  Page,
+  Report,
+  TravelerStats,
+} from '../../core/feedback/feedback.service';
+import { problemMessage } from '../../core/http/problem-message';
+import { PageNavigation } from './page-navigation';
+import { ReportFormComponent } from './report-form';
+
+@Component({
+  selector: 'app-traveler-profile',
+  imports: [ReportFormComponent],
+  template: ` <main class="container py-4">
+    <h1 class="h3">{{ own ? 'My profile' : 'Traveler profile' }}</h1>
+    @if (error()) {
+      <div class="alert alert-danger">{{ error() }}</div>
+    }
+    @if (stats(); as s) {
+      <section class="card card-body mb-3">
+        <h2 class="h5">Trip history</h2>
+        <p>
+          Cancellations: {{ s.cancellations }} · Preferred payment:
+          {{ s.preferredPaymentMethod ?? 'None yet' }}
+        </p>
+        @for (t of s.pastTrips; track t.travelId) {
+          <p class="mb-1">{{ t.title }} · {{ t.startDate }} to {{ t.endDate }}</p>
+        } @empty {
+          <p>No completed trips.</p>
+        }
+      </section>
+      <section class="card card-body mb-3">
+        <h2 class="h5">Feedback given</h2>
+        @for (f of s.feedback; track f.id) {
+          <p>{{ f.rating }} / 5 · {{ f.comment || 'No comment' }}</p>
+        } @empty {
+          <p>No feedback yet.</p>
+        }
+      </section>
+      @if (own || isAdmin) {
+        <section class="card card-body mb-3">
+          <h2 class="h5">Reports made</h2>
+          @for (r of s.reports ?? []; track r.id) {
+            <p>{{ r.targetName || r.travelTitle || r.targetType }} · {{ r.reason }}</p>
+          } @empty {
+            <p>No reports made.</p>
+          }
+        </section>
+      }
+      @if (!own) {
+        <app-report-form
+          targetType="TRAVELER"
+          [targetId]="id"
+          label="Report this traveler"
+          buttonLabel="Report"
+          reasonId="traveler-report-reason"
+        />
+      }
+    }
+  </main>`,
+})
+export class TravelerProfilePage {
+  private readonly api = inject(FeedbackService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly auth = inject(AuthService);
+  readonly id =
+    this.route.snapshot.paramMap.get('id') ?? this.auth.getCurrentUserSnapshot()?.id ?? '';
+  readonly own = !this.route.snapshot.paramMap.has('id');
+  readonly isAdmin = this.auth.getCurrentUserSnapshot()?.role === 'ADMIN';
+  readonly stats = signal<TravelerStats | null>(null);
+  readonly error = signal('');
+  constructor() {
+    this.api.traveler(this.id).subscribe({
+      next: (v) => this.stats.set(v),
+      error: (e) => this.error.set(problemMessage(e, 'Unable to load profile.')),
+    });
+  }
+}
+
+@Component({
+  selector: 'app-manager-page',
+  imports: [DecimalPipe, ReportFormComponent],
+  template: ` <main class="container py-4">
+    <h1 class="h3">Manager page</h1>
+    @if (error()) {
+      <div class="alert alert-danger">{{ error() }}</div>
+    }
+    @if (stats(); as s) {
+      <div class="card card-body mb-3">
+        <p>Travels: {{ s.travelCount }} · Travelers: {{ s.travelerCount }}</p>
+        <p>
+          Average rating: {{ s.averageRating | number: '1.1-2' }} / 5 ({{ s.ratingCount }} ratings)
+        </p>
+        <p>Reports: {{ s.reportCount }}</p>
+      </div>
+    }
+    <h2 class="h5">Ratings</h2>
+    @for (f of feedback(); track f.id) {
+      <p>{{ f.rating }} / 5 · {{ f.comment || 'No comment' }}</p>
+    } @empty {
+      <p>No ratings yet.</p>
+    }
+    <app-report-form
+      targetType="MANAGER"
+      [targetId]="id"
+      label="Report this manager"
+      buttonLabel="Report manager"
+      reasonId="manager-report-reason"
+    />
+  </main>`,
+})
+export class ManagerPage {
+  private readonly api = inject(FeedbackService);
+  private readonly route = inject(ActivatedRoute);
+  readonly id = this.route.snapshot.paramMap.get('id')!;
+  readonly stats = signal<ManagerStats | null>(null);
+  readonly feedback = signal<import('../../core/feedback/feedback.service').Feedback[]>([]);
+  readonly error = signal('');
+  constructor() {
+    this.api.manager(this.id).subscribe({
+      next: (v) => this.stats.set(v),
+      error: (e) => this.error.set(problemMessage(e, 'Unable to load manager page.')),
+    });
+    this.api.feedback({ managerId: this.id }).subscribe({
+      next: (v) => this.feedback.set(v.content),
+      error: (e) => this.error.set(problemMessage(e, 'Unable to load ratings.')),
+    });
+  }
+}
+
+abstract class PagedList<T> {
+  readonly items = signal<T[]>([]);
+  readonly error = signal('');
+  readonly page = signal(0);
+  readonly totalPages = signal(1);
+
+  protected loadPage(request: Observable<Page<T>>, fallback: string): void {
+    request.subscribe({
+      next: (result) => {
+        this.items.set(result.content);
+        this.page.set(result.page);
+        this.totalPages.set(Math.max(1, result.totalPages));
+      },
+      error: (error: unknown) => this.error.set(problemMessage(error, fallback)),
+    });
+  }
+}
+
+@Component({
+  selector: 'app-feedback-list',
+  imports: [PageNavigation],
+  template: `<main class="container py-4">
+    <h1 class="h3">Feedback</h1>
+    @if (error()) {
+      <div class="alert alert-danger">{{ error() }}</div>
+    }
+    @for (f of items(); track f.id) {
+      <article class="card card-body mb-2">
+        <strong
+          >{{ f.travelTitle || 'Travel' }} · {{ f.userName || 'Deleted user' }} · {{ f.rating }} /
+          5</strong
+        >
+        <p class="mb-0">{{ f.comment || 'No comment' }}</p>
+        <small>{{ f.createdAt }}</small>
+      </article>
+    } @empty {
+      <p>No feedback yet.</p>
+    }
+    <app-page-navigation [page]="page()" [totalPages]="totalPages()" (pageChange)="load($event)" />
+  </main>`,
+})
+export class FeedbackListPage extends PagedList<Feedback> {
+  private readonly api = inject(FeedbackService);
+  private readonly user = inject(AuthService).getCurrentUserSnapshot();
+  constructor() {
+    super();
+    this.load(0);
+  }
+  load(page: number) {
+    const filters = this.user?.role === 'ADMIN' ? { page } : { managerId: this.user?.id, page };
+    this.loadPage(this.api.feedback(filters), 'Unable to load feedback.');
+  }
+}
+
+@Component({
+  selector: 'app-reports-list',
+  imports: [PageNavigation],
+  template: `<main class="container py-4">
+    <h1 class="h3">Reports</h1>
+    @if (error()) {
+      <div class="alert alert-danger">{{ error() }}</div>
+    }
+    @for (r of items(); track r.id) {
+      <article class="card card-body mb-2">
+        <strong
+          >{{ r.targetType }} · {{ r.targetName || r.travelTitle || 'Deleted target' }}</strong
+        >
+        <p class="small">By {{ r.reporterName || 'Deleted user' }}</p>
+        <p class="mb-1">{{ r.reason }}</p>
+        <small>Reported {{ r.createdAt }}</small>
+      </article>
+    } @empty {
+      <p>No reports yet.</p>
+    }
+    <app-page-navigation [page]="page()" [totalPages]="totalPages()" (pageChange)="load($event)" />
+  </main>`,
+})
+export class ReportsPage extends PagedList<Report> {
+  private readonly api = inject(FeedbackService);
+  constructor() {
+    super();
+    this.load(0);
+  }
+  load(page: number) {
+    this.loadPage(this.api.reports(page), 'Unable to load reports.');
+  }
+}

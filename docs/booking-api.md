@@ -50,7 +50,8 @@ format: ADR-020. Cross-service consistency: ADR-005.
    starts today or later (from booking's copy: the consumer has no token to ask `travel`), or has no
    copy, it cancels the booking without a refund and gives the place back. A travel that already
    started keeps its `CONFIRMED` booking. Then every booking of the user, cancelled ones included,
-   gets `user_id = null`.
+   gets `user_id = null`. Feedback rows keep their rating and comment with `feedback.user_id = null`;
+   reports keep their reason and target with `reports.reporter_id = null`.
 8. **Each event is handled once:** RabbitMQ can deliver a message twice. The consumer writes the
    event id in `processed_events` in the same transaction as its work; the second delivery finds
    it and does nothing. A message that keeps failing is retried 3 times, then moved to a
@@ -61,6 +62,42 @@ format: ADR-020. Cross-service consistency: ADR-005.
    the new title and dates within seconds, and `canCancel` follows the new start date.
 
 ## Endpoints
+
+### Feedback and reports (L8)
+
+`POST /api/feedback` returns 201 with `{id, travelId, userId, rating, comment, createdAt}`. Ratings
+are 1–5, comments are optional and limited to 2000 characters, and the caller needs a confirmed
+booking whose copied travel end date is in the past. A second rating for the same user and travel is
+409. `GET /api/feedback` accepts either `travelId` or `managerId`, or no filter for admins. It returns
+pages of `{id, travelId, userId, rating, comment, createdAt, travelTitle, userName}`. Deleted users
+have a null `userName`.
+
+`POST /api/reports` accepts `TRAVEL`, `MANAGER` or `TRAVELER`, with a 1–2000 character reason. It
+returns 201 with `{id, reporterId, targetType, targetId, reason, createdAt}`. Self reports return 400;
+duplicate reports and targets with the wrong role return 409; unknown targets return 404. Travel
+targets must exist in `travel_copies` and not be deleted. Manager/traveler IDs are checked with
+`GET /api/users/names?ids=` and must have the corresponding role. `GET /api/reports` is admin only and
+returns pages of `{id, reporterId, targetType, targetId, reason, createdAt, travelTitle,
+reporterName, targetName}`. Deleted reporters have a null `reporterName`; deleted user targets show
+`Deleted user`. `page` defaults to 0 and `size` to 20 (maximum 100); both lists have Previous/Next
+navigation in the frontend.
+
+Traveler stats include `reports` only for admins and for the traveler themself; the field is omitted
+for managers. Managers can view profiles only when the traveler has a pending or confirmed booking on
+one of their travels. Manager `travelerCount` counts distinct users with confirmed bookings only.
+See [contracts.md](contracts.md#feedback-and-reports-booking-l8).
+
+V3 is still a development migration. If its old version has already been applied to the dev database,
+remove the two L8 tables and the recorded V3 migration before rebuilding booking:
+
+```sql
+DROP TABLE feedback;
+DROP TABLE reports;
+DELETE FROM flyway_schema_history WHERE version = '3';
+```
+
+Run those statements in `booking_db` only when resetting the development schema; they remove the
+existing L8 rows.
 
 All need `Authorization: Bearer <access token>`. Every error body is `application/problem+json`.
 

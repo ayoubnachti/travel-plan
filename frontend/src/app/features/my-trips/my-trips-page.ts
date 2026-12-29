@@ -4,6 +4,8 @@ import { RouterLink } from '@angular/router';
 
 import { MyTrip, MyTripTravel } from '../../core/bookings/booking.models';
 import { BookingsService } from '../../core/bookings/bookings.service';
+import { FeedbackService } from '../../core/feedback/feedback.service';
+import { AuthService } from '../../core/auth/auth.service';
 import { problemMessage } from '../../core/http/problem-message';
 
 /** The current time. Tests replace it to fix "today". */
@@ -33,6 +35,8 @@ interface SortedTrips {
 })
 export class MyTripsPage {
   private readonly bookingsService = inject(BookingsService);
+  private readonly feedbackService = inject(FeedbackService);
+  private readonly auth = inject(AuthService);
   private readonly now = inject(MY_TRIPS_NOW);
 
   readonly trips = signal<MyTrip[]>([]);
@@ -43,6 +47,10 @@ export class MyTripsPage {
   readonly confirmingTrip = signal<MyTrip | null>(null);
   readonly cancelling = signal(false);
   readonly cancelError = signal('');
+  readonly ratings = signal<Record<string, number>>({});
+  readonly comments = signal<Record<string, string>>({});
+  readonly rated = signal<Record<string, boolean>>({});
+  readonly feedbackError = signal<Record<string, string>>({});
 
   /** Recomputed on every load, so "today" moves forward with a reload. */
   readonly sections = computed<SortedTrips>(() => {
@@ -82,6 +90,24 @@ export class MyTripsPage {
     this.bookingsService.myTrips().subscribe({
       next: (trips) => {
         this.trips.set(trips);
+        const userId = this.auth.getCurrentUserSnapshot()?.id;
+        if (userId) {
+          this.feedbackService.traveler(userId).subscribe({
+            next: (stats) => {
+              const existing: Record<string, boolean> = {};
+              const ratings: Record<string, number> = {};
+              const comments: Record<string, string> = {};
+              for (const item of stats.feedback) {
+                existing[item.travelId] = true;
+                ratings[item.travelId] = item.rating;
+                comments[item.travelId] = item.comment ?? '';
+              }
+              this.rated.set(existing);
+              this.ratings.set(ratings);
+              this.comments.set(comments);
+            },
+          });
+        }
         this.loaded.set(true);
         this.loading.set(false);
       },
@@ -90,6 +116,34 @@ export class MyTripsPage {
         this.loading.set(false);
       },
     });
+  }
+
+  updateRating(travelId: string, value: string): void {
+    this.ratings.update((current) => ({
+      ...current,
+      [travelId]: Number(value),
+    }));
+  }
+
+  updateComment(travelId: string, value: string): void {
+    this.comments.update((current) => ({
+      ...current,
+      [travelId]: value,
+    }));
+  }
+
+  rate(trip: MyTrip): void {
+    const rating = this.ratings()[trip.travelId] ?? 5;
+    this.feedbackService
+      .rate(trip.travelId, rating, this.comments()[trip.travelId] ?? '')
+      .subscribe({
+        next: () => this.rated.update((value) => ({ ...value, [trip.travelId]: true })),
+        error: (error: unknown) =>
+          this.feedbackError.update((value) => ({
+            ...value,
+            [trip.travelId]: problemMessage(error, 'Unable to submit feedback.'),
+          })),
+      });
   }
 
   /** Why an upcoming trip with details has no Cancel button. */

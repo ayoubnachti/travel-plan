@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { Observable, Subject, merge, of } from 'rxjs';
 
 import { CurrentUser } from '../../core/auth/auth.models';
@@ -151,6 +152,7 @@ describe('TravelersPage', () => {
     await TestBed.configureTestingModule({
       imports: [TravelersPage],
       providers: [
+        provideRouter([]),
         { provide: AuthService, useValue: authServiceMock },
         { provide: TravelsService, useValue: travelsServiceMock },
         { provide: UsersService, useValue: usersServiceMock },
@@ -325,6 +327,9 @@ describe('TravelersPage', () => {
       expect(element().textContent).not.toContain('Add traveler');
       expect(headers()).toEqual(['Traveler', 'Actions']);
       expect(rows()).toEqual(['Alice Smith Remove', 'Bob Stone Remove']);
+      expect(element().querySelector('a[href="/travelers/traveler-1"]')?.textContent?.trim()).toBe(
+        'Alice Smith',
+      );
       expect(namesRequests.map((request) => request.ids)).toEqual([['traveler-1', 'traveler-2']]);
     });
 

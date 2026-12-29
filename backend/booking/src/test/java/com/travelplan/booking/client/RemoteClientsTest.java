@@ -10,12 +10,14 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.travelplan.booking.client.TravelApi.TravelInfo;
+import com.travelplan.booking.client.UserApi.UserName;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.time.Instant;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,12 +40,14 @@ class RemoteClientsTest {
 
     private MockRestServiceServer server;
     private TravelApi travels;
+    private UserApi users;
 
     @BeforeEach
     void setUp() {
         RestClient.Builder builder = new RemoteClientsConfig().loadBalancedRestClientBuilder();
         server = MockRestServiceServer.bindTo(builder).build();
         travels = RemoteClientsConfig.client(builder, "http://travel", "travel", TravelApi.class);
+        users = RemoteClientsConfig.client(builder, "http://user", "user", UserApi.class);
         Jwt jwt = new Jwt("caller-token", Instant.now(), Instant.now().plusSeconds(60), Map.of("alg", "RS256"),
                 Map.of("sub", "admin"));
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
@@ -107,5 +111,17 @@ class RemoteClientsTest {
 
         assertThatThrownBy(() -> travels.get(ID)).isInstanceOf(DependencyUnavailableException.class)
                 .hasCauseInstanceOf(IOException.class);
+    }
+
+    @Test
+    void getsUserNamesByIdsAndForwardsTheCallersToken() {
+        server.expect(requestTo("http://user/api/users/names?ids=" + ID))
+                .andExpect(header("Authorization", "Bearer caller-token"))
+                .andRespond(withSuccess(
+                        "[{\"id\":\"" + ID + "\",\"fullName\":\"Manager One\",\"role\":\"TRAVEL_MANAGER\"}]",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(users.names(List.of(ID))).containsExactly(new UserName(ID, "Manager One", "TRAVEL_MANAGER"));
+        server.verify();
     }
 }

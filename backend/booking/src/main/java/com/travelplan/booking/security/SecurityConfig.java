@@ -25,6 +25,7 @@ public class SecurityConfig {
 
     /** The lowest role: with the hierarchy, every signed-in user has it. */
     private static final String TRAVELER = "TRAVELER";
+    private static final String ADMIN = "ADMIN";
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder jwtDecoder) {
@@ -36,7 +37,7 @@ public class SecurityConfig {
                         // Container health check. Actuator is not routed by Caddy or the gateway.
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         // Before /api/bookings/{id}, which matches it too.
-                        .requestMatchers("/api/bookings/ping").hasRole("ADMIN")
+                        .requestMatchers("/api/bookings/ping").hasRole(ADMIN)
                         // Subscribe and cancel (TP-103): any role. Ownership is checked in
                         // BookingService.
                         .requestMatchers(HttpMethod.POST, "/api/bookings").hasRole(TRAVELER)
@@ -48,11 +49,15 @@ public class SecurityConfig {
                         .hasRole(TRAVELER)
                         // The subscriber list: managers (their own travels) and ADMIN.
                         .requestMatchers(HttpMethod.GET, "/api/bookings").hasRole("TRAVEL_MANAGER")
+                        .requestMatchers(HttpMethod.POST, "/api/feedback", "/api/reports").hasRole(TRAVELER)
+                        .requestMatchers(HttpMethod.GET, "/api/feedback", "/api/stats/managers/{id}").hasRole(TRAVELER)
+                        .requestMatchers(HttpMethod.GET, "/api/stats/travelers/{id}").hasRole(TRAVELER)
+                        .requestMatchers(HttpMethod.GET, "/api/reports").hasRole(ADMIN)
                         // travel asks before a delete, with the token of the person deleting. Never
                         // routed by the gateway (docs/contracts.md section 1).
                         .requestMatchers(HttpMethod.GET, "/internal/bookings/active").hasRole("TRAVEL_MANAGER")
                         // Everything else, the ping routes included.
-                        .anyRequest().hasRole("ADMIN"))
+                        .anyRequest().hasRole(ADMIN))
                 .oauth2ResourceServer(
                         oauth -> oauth.jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))
                                 .authenticationEntryPoint(problems).accessDeniedHandler(problems))

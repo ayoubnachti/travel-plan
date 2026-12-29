@@ -5,6 +5,7 @@ import com.travelplan.booking.booking.BookingRepository;
 import com.travelplan.booking.booking.TravelCopyWriter;
 import com.travelplan.booking.booking.TravelSeats;
 import com.travelplan.booking.booking.TravelSeatsRepository;
+import com.travelplan.booking.feedback.FeedbackDataRetentionService;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -50,9 +51,11 @@ public class UserDeletedListener {
     private final TravelCopyWriter copies;
     private final TraceContextHandler traceContext;
     private final Clock clock;
+    private final FeedbackDataRetentionService feedbackDataRetention;
 
     UserDeletedListener(JsonMapper json, ProcessedEventRepository processedEvents, TravelSeatsRepository seats,
-            BookingRepository bookings, TravelCopyWriter copies, TraceContextHandler traceContext, Clock clock) {
+            BookingRepository bookings, TravelCopyWriter copies, TraceContextHandler traceContext, Clock clock,
+            FeedbackDataRetentionService feedbackDataRetention) {
         this.json = json;
         this.processedEvents = processedEvents;
         this.seats = seats;
@@ -60,6 +63,7 @@ public class UserDeletedListener {
         this.copies = copies;
         this.traceContext = traceContext;
         this.clock = clock;
+        this.feedbackDataRetention = feedbackDataRetention;
     }
 
     /** Body sent by user's outbox relay. {@code occurredAt} is not needed here. */
@@ -101,6 +105,7 @@ public class UserDeletedListener {
             }
         }
         int kept = bookings.removeUserNow(event.userId());
+        feedbackDataRetention.anonymizeUser(event.userId());
         log.info("user.deleted {}: user {} gone, {} booking(s) cancelled, {} kept without a user", event.eventId(),
                 event.userId(), cancelled, kept);
     }
