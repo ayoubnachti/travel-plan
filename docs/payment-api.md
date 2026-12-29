@@ -6,9 +6,9 @@ in the `payment` service, behind the gateway at `https://travel.ayoubnachti.dev/
 section 5. Login and tokens: [auth.md](auth.md). Tables: [schema.md](schema.md#payment_db-tp-21).
 Error format: ADR-020. Decisions: ADR-022 (payments), ADR-007 (`ON DELETE RESTRICT`).
 
-**Scope (TP-105 step 1):** the pay screen's settings and creating a PayPal sandbox order. Capture,
-refund, the `/internal/**` routes and the link to `booking` come in the next steps. No money moves
-yet. Stripe is a record marked unavailable (not offered in Morocco).
+**Scope (TP-105 steps 1 and 2):** the pay screen's settings, creating a PayPal sandbox order, and
+the two internal routes that take the money for a booking and give it back. `booking` starts calling
+them in the next step. Stripe is a record marked unavailable (not offered in Morocco).
 
 ## Explain it in the audit
 
@@ -42,7 +42,12 @@ yet. Stripe is a record marked unavailable (not offered in Morocco).
    secret and PayPal's access token are never logged (`toString()` hides them).
 9. **PayPal never sees our user's token.** The PayPal client has its own `RestClient`, built fresh,
    not the load-balanced one that forwards the user's JWT to `travel`. A test checks the
-   `Authorization` header of both PayPal calls with a JWT in the security context.
+   `Authorization` header of every PayPal call with a JWT in the security context.
+10. **Capture and refund can be sent again.** The money is taken once and given back once: the
+    payment row says what already happened, PayPal gets a request id, and two requests for the same
+    payment never run at the same time (row lock). See "Sent again" below.
+11. **402 only means "refused".** PayPal declined, or the order expired. The payment can't be used
+    again: the traveler starts with a new payment.
 
 ## Endpoints
 
@@ -81,6 +86,85 @@ Timeouts: `travel` 1 s connect and 2 s read, PayPal 1 s connect and 3 s read (th
 after 5 s). A timeout, a 4xx, a 5xx or an answer without an order id is 503; the log gets the
 status, PayPal's `debug_id` and the issue names.
 
+### Capture and refund (internal, called by `booking`)
+
+The gateway never routes `/internal/**`: `booking` calls `payment` inside the Docker network and
+forwards the user's token (the traveler's, or the manager's or admin's for a cancel). Open to
+`TRAVELER` and up, by method and path; 401 without a valid token.
+
+| Method and path | Request | Success | Errors |
+|---|---|---|---|
+| `POST /internal/payments/{id}/capture` | `{"bookingId","userId","travelId","amount"}`, all required | 200 `{"status":"CAPTURED","amount":499.00,"paidWith":"CARD"}` | 400 bad JSON, a missing field or a bad UUID; 402 refused; 404 unknown payment or not this user's; 409 another travel or amount, another booking, not approved, or already refunded or closed; 503 busy, PayPal did not answer, or PayPal still processing |
+| `POST /internal/payments/{id}/refund` | `{"bookingId"}` | 200 `{"status":"REFUNDED","amount":499.00}` or `{"status":"CLOSED","amount":0}` | 400; 404 unknown payment; 409 another booking; 503 busy, PayPal did not answer, or PayPal still processing |
+
+- **Capture checks, in order:** unknown payment or other user (404); other travel or other amount
+  (409, compared with `compareTo`, so `499` equals `499.00`); `booking_id` already another booking
+  (409); then the status: `CAPTURED` answers 200 from the row, `REFUSED` 402, `REFUNDED` or `CLOSED`
+  409, all without calling PayPal. Only `CREATED` goes on.
+- **First try:** `booking_id` is saved (and flushed, so a booking id already on another payment is
+  409 before PayPal is called), then `POST /v2/checkout/orders/{id}/capture` with
+  `Prefer: return=representation` and `PayPal-Request-Id: <payment id>-<booking id>`.
+  **Retry** (`booking_id` already this booking): the order is read first
+  (`GET /v2/checkout/orders/{id}`). A capture in it is used as it is; a `VOIDED` order is refused;
+  otherwise the capture is tried again and PayPal decides.
+- **The capture decides, never the order's own status** (an order can be `COMPLETED` with a
+  `DECLINED` capture): `COMPLETED` → `CAPTURED` with the capture id and `paidWith` (from
+  `payment_source`, else the payment's method), 200; `DECLINED` or `FAILED` → `REFUSED`, 402;
+  `PENDING` → 503, nothing changes; `REFUNDED` or `PARTIALLY_REFUNDED` → `REFUNDED`, 409; anything
+  else, or no capture → 503, logged.
+- **PayPal errors on capture:** 422 `ORDER_ALREADY_CAPTURED` → read the order, then the line above;
+  422 `ORDER_NOT_APPROVED` or `PAYER_ACTION_REQUIRED` → 409 and `booking_id` back to null (`booking`
+  removes its row; the traveler approves and tries again with a new booking id and the same
+  payment); 422 `ORDER_COMPLETION_IN_PROGRESS` → 503; any other 422 → `REFUSED`, 402; 404 (order
+  expired) → `REFUSED`, 402; 400, 401, 403, 429, 5xx or a timeout → 503 and `booking_id` kept.
+- **Reading the order** fails the same way everywhere (retry, after `ORDER_ALREADY_CAPTURED`, refund
+  of a `CREATED` payment): 404 means the order expired; any other error or a timeout is 503 with
+  nothing changed.
+- **Refund, by status:** `REFUNDED` → 200 with the amount; `CLOSED` or `REFUSED` → 200 `CLOSED`, 0,
+  status kept; `CAPTURED` → `POST /v2/payments/captures/{capture id}/refund` with an empty body (a
+  full refund) and `PayPal-Request-Id: <payment id>-refund`. Refund `COMPLETED` or `PENDING`, or 422
+  `CAPTURE_FULLY_REFUNDED` → `REFUNDED`, 200 (the refund id is logged); anything else → 503, stays
+  `CAPTURED`, PayPal's status, `debug_id` and issue logged.
+- **Refund of a `CREATED` payment:** the money may have been taken without us getting the answer,
+  so the order is read. Capture `COMPLETED` → saved as `CAPTURED`, then refunded (if the refund
+  fails, `CAPTURED` and the capture id stay saved); `REFUNDED` or `PARTIALLY_REFUNDED` →
+  `REFUNDED`; no capture, `DECLINED`, `FAILED` or 404 → `CLOSED` with the booking id, 200 `CLOSED`,
+  0; `PENDING` or unknown → 503.
+
+Error details: `The payment was refused. Start again with a new payment.`, `This payment is not
+approved yet. Approve it in PayPal, then try again.`, `This payment is already used by another
+booking.`, `This payment is for another travel or another amount.`, `This payment is refunded or
+closed. Start again with a new payment.`, `This payment is being processed. Try again in a few
+seconds.`, `PayPal is still processing this payment. Try again later.`
+
+### Payment states
+
+| Status | Meaning | Can become |
+|---|---|---|
+| `CREATED` | the PayPal order exists, no money has moved | `CAPTURED`, `REFUSED`, `REFUNDED`, `CLOSED` |
+| `CAPTURED` | the money is taken | `REFUNDED` |
+| `REFUSED` | PayPal refused, or the order expired | final |
+| `REFUNDED` | the money went back | final |
+| `CLOSED` | cancelled before any capture; can't be captured later | final |
+
+### Sent again
+
+`booking` may send a capture or a refund again after a timeout, and two replicas may get requests
+for the same payment at once (a retry, or a cancel during a capture).
+
+- **One at a time:** each request locks the payment row (`SELECT ... FOR UPDATE NOWAIT`). A row
+  that is already locked is 503 "being processed" at once. The transaction stays open during the
+  PayPal call on purpose (unlike `POST /api/payments`), so a refund can't pass a capture that is
+  still running; PayPal's 1 s and 3 s timeouts limit how long the connection is held.
+- **The row answers first:** a payment that is `CAPTURED`, `REFUNDED`, `CLOSED` or `REFUSED`
+  answers from the database, without calling PayPal.
+- **PayPal's request id:** a repeated call with the same `PayPal-Request-Id` gets PayPal's first
+  answer, not a second capture or refund. PayPal remembers it for 6 hours, so a capture retry reads
+  the order first.
+- **Nothing is lost on an error:** the rules return an outcome, the transaction commits, and only
+  then is the 402, 409 or 503 sent. A `REFUSED` or a freed `booking_id` is saved even though the
+  answer is an error.
+
 ### Payment methods (`ADMIN` only)
 
 | Method and path | Request | Success | Errors |
@@ -117,7 +201,25 @@ All run in `./mvnw verify` in `backend/payment`:
   `"499.00"`, `PayPal-Request-Id` sent, token reused then renewed 60 s before expiry, 401 forgets
   the token, 422, 500, timeout and a missing `id` give 503, and with a user JWT in the security
   context PayPal receives only Basic auth and its own token. The secret and the token are not in
-  any `toString()`.
+  any `toString()`. Read order, capture and refund: exact URL, headers and body; each 422 issue and
+  each error status handed over as it is; a `COMPLETED` order keeps its `DECLINED` capture status;
+  `payment_source` gives `paidWith`; a timeout, no token or an unreadable body give "no answer";
+  no user JWT sent.
+- `SettlementServiceTest` (Mockito, no transaction): every check and its order, every row of the
+  capture, error and refund tables, no PayPal call when the row already gives the answer, a retry
+  reads the order before it captures, a `COMPLETED` order with a `DECLINED` capture is refused, a
+  locked row is 503, a booking id already used is 409 without PayPal.
+- `SettlementIntegrationTest` (Testcontainers, PayPal client mocked): `REFUSED` still saved after a
+  402 and `booking_id` null after "not approved"; capture sent twice → one PayPal capture, same
+  answer; two captures at the same time → one wins, the other gets 503 at once, one PayPal capture;
+  a timeout then a retry that finds the capture → `CAPTURED`, no second capture call; refund sent
+  twice → one PayPal refund; refund of a `CREATED` payment closes it and a later capture is 409; a
+  capture found during a failed refund stays saved; the same booking id on a second payment → 409,
+  PayPal never called for it.
+- `InternalPaymentControllerTest` (`@WebMvcTest`, service mocked): the contract's 200 bodies
+  (`CAPTURED`, `REFUNDED`, `CLOSED` with 0), 400 for each missing field, a bad UUID in the body or
+  the path and bad JSON, 401 without a token, 402, 404, 409, both 503s, all three roles allowed,
+  and a `GET` on the same paths still 403.
 - `RemoteClientsTest`: the travel client reads `id`, `startDate` and `price`, forwards the token,
   and maps 404, 5xx and no answer.
 - `PaymentMethodControllerTest` (`@WebMvcTest`, service mocked): each status in the methods table,
@@ -164,8 +266,12 @@ curl -i -H "$A" -X DELETE $G/payment-methods/$STRIPE_ID      # 204, then GET it 
 
 ## Known limits
 
-- **A created order is not paid yet.** Capture and refund come in the next steps of TP-105; until
-  then a `CREATED` payment stays `CREATED`.
+- **No webhook.** A refund made on PayPal's website is not seen: the payment stays `CAPTURED`. A
+  later refund through the API gets 422 `CAPTURE_FULLY_REFUNDED`, which is saved as `REFUNDED`.
+- **A payment held by PayPal stays pending.** A capture PayPal holds (`PENDING`) answers 503 and the
+  payment stays `CREATED` until someone sends the capture or the refund again; nothing polls PayPal.
+- **Nobody calls capture yet.** `booking` starts calling the internal routes in the next step of
+  TP-105.
 - **Two edits of the same method at once:** the last one wins (no `@Version` yet).
 - **`available` is fixed per provider** (Stripe false, PayPal and Card true); there is no API to
   change it.

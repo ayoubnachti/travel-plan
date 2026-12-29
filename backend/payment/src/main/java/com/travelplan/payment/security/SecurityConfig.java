@@ -18,7 +18,9 @@ import org.springframework.security.web.SecurityFilterChain;
  * gateway already did, so a request that skips the gateway is still refused.
  * Every API needs the ADMIN role, except paying:
  * {@code GET /api/payments/config} and {@code POST /api/payments} are open to
- * any role (TP-105, docs/contracts.md section 9).
+ * any role (TP-105, docs/contracts.md section 9), and so are the internal
+ * {@code POST /internal/payments/{id}/capture} and {@code /refund}, called by
+ * booking with the user's token.
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
@@ -34,8 +36,11 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         // Paying (L7, docs/contracts.md section 9): any role, by method and path.
                         .requestMatchers(HttpMethod.GET, "/api/payments/config").hasRole("TRAVELER")
-                        .requestMatchers(HttpMethod.POST, "/api/payments").hasRole("TRAVELER").anyRequest()
-                        .hasRole("ADMIN"))
+                        .requestMatchers(HttpMethod.POST, "/api/payments").hasRole("TRAVELER")
+                        // Capture and refund (L7): booking forwards the traveler's token, or the
+                        // manager's or admin's for a cancel. The gateway never routes /internal/**.
+                        .requestMatchers(HttpMethod.POST, "/internal/payments/*/capture", "/internal/payments/*/refund")
+                        .hasRole("TRAVELER").anyRequest().hasRole("ADMIN"))
                 .oauth2ResourceServer(
                         oauth -> oauth.jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(roleConverter()))
                                 .authenticationEntryPoint(problems).accessDeniedHandler(problems))

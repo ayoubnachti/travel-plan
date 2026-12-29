@@ -7,6 +7,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withRawStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -27,6 +28,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -236,6 +239,231 @@ class PayPalClientTest {
         assertThat(SETTINGS.toString()).contains("test-client-id").doesNotContain("dev-only-paypal-secret");
         assertThat(new PayPalClient.AccessToken(PAYPAL_TOKEN, Instant.EPOCH).toString()).doesNotContain(PAYPAL_TOKEN);
         assertThat(new PayPalClient.TokenResponse(PAYPAL_TOKEN, 3600).toString()).doesNotContain(PAYPAL_TOKEN);
+    }
+
+    // ------------------------------------------------- read order, capture, refund
+    // (step 2)
+
+    private static final String CAPTURE_ID = "3C679366HH908993F";
+    private static final String REQUEST_ID = PAYMENT_ID + "-9d2f6c1a-5b7e-4c3d-9e8f-102938475665";
+
+    @Test
+    void getOrderIsAPlainGetWithPayPalsToken() {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1")).andExpect(method(HttpMethod.GET))
+                .andExpect(onlyAuthorization("Bearer " + PAYPAL_TOKEN))
+                .andExpect(request -> assertThat(request.getHeaders().containsHeader("PayPal-Request-Id")).isFalse())
+                .andExpect(content().string(""))
+                .andRespond(withSuccess(orderJson("APPROVED", null, "paypal"), MediaType.APPLICATION_JSON));
+
+        PayPalAnswer<PayPalOrder> answer = paypal.getOrder("ORDER-1");
+
+        assertThat(answer)
+                .isEqualTo(new PayPalAnswer.Ok<>(new PayPalOrder("ORDER-1", "APPROVED", null, PayMethod.PAYPAL)));
+        server.verify();
+    }
+
+    @Test
+    void captureRequestIsExact() {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1/capture")).andExpect(method(HttpMethod.POST))
+                .andExpect(onlyAuthorization("Bearer " + PAYPAL_TOKEN))
+                .andExpect(header("Prefer", "return=representation")).andExpect(header("PayPal-Request-Id", REQUEST_ID))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().string("{}")).andRespond(withStatus(HttpStatus.CREATED)
+                        .contentType(MediaType.APPLICATION_JSON).body(orderJson("COMPLETED", "COMPLETED", "card")));
+
+        PayPalAnswer<PayPalOrder> answer = paypal.captureOrder("ORDER-1", REQUEST_ID);
+
+        assertThat(answer).isEqualTo(new PayPalAnswer.Ok<>(new PayPalOrder("ORDER-1", "COMPLETED",
+                new PayPalOrder.Capture(CAPTURE_ID, "COMPLETED"), PayMethod.CARD)));
+        server.verify();
+    }
+
+    /**
+     * The order's own status says COMPLETED, the capture says DECLINED: the client
+     * hands both over, and SettlementService refuses on the capture's.
+     */
+    @Test
+    void completedOrderWithADeclinedCaptureKeepsTheCapturesStatus() {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1/capture"))
+                .andRespond(withSuccess(orderJson("COMPLETED", "DECLINED", "card"), MediaType.APPLICATION_JSON));
+
+        PayPalOrder order = ((PayPalAnswer.Ok<PayPalOrder>) paypal.captureOrder("ORDER-1", REQUEST_ID)).value();
+
+        assertThat(order.status()).isEqualTo("COMPLETED");
+        assertThat(order.capture().status()).isEqualTo("DECLINED");
+    }
+
+    @Test
+    void paymentSourceGivesPaidWith() {
+        assertThat(PayPalClient.order(orderJson("COMPLETED", "COMPLETED", "paypal").getBytes()).paidWith())
+                .isEqualTo(PayMethod.PAYPAL);
+        assertThat(PayPalClient.order(orderJson("COMPLETED", "COMPLETED", "card").getBytes()).paidWith())
+                .isEqualTo(PayMethod.CARD);
+        assertThat(PayPalClient.order(orderJson("COMPLETED", "COMPLETED", "venmo").getBytes()).paidWith()).isNull();
+        assertThat(PayPalClient.order(orderJson("COMPLETED", "COMPLETED", null).getBytes()).paidWith()).isNull();
+    }
+
+    @Test
+    void orderWithoutACaptureHasNone() {
+        assertThat(PayPalClient.order("{\"id\":\"O\",\"status\":\"COMPLETED\"}".getBytes()).capture()).isNull();
+        assertThat(PayPalClient
+                .order("{\"id\":\"O\",\"status\":\"COMPLETED\",\"purchase_units\":[{\"payments\":{\"captures\":[]}}]}"
+                        .getBytes())
+                .capture()).isNull();
+        assertThat(PayPalClient.order("{\"id\":\"O\",\"purchase_units\":[{}]}".getBytes()).capture()).isNull();
+    }
+
+    @Test
+    void refundRequestIsExact() {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/payments/captures/" + CAPTURE_ID + "/refund"))
+                .andExpect(method(HttpMethod.POST)).andExpect(onlyAuthorization("Bearer " + PAYPAL_TOKEN))
+                .andExpect(header("PayPal-Request-Id", PAYMENT_ID + "-refund"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().string("{}"))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"id\":\"1JU08902781691411\",\"status\":\"COMPLETED\",\"links\":[]}"));
+
+        PayPalAnswer<PayPalRefund> answer = paypal.refundCapture(CAPTURE_ID, PAYMENT_ID + "-refund");
+
+        assertThat(answer).isEqualTo(new PayPalAnswer.Ok<>(new PayPalRefund("1JU08902781691411", "COMPLETED")));
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ORDER_ALREADY_CAPTURED", "ORDER_NOT_APPROVED", "PAYER_ACTION_REQUIRED",
+            "ORDER_COMPLETION_IN_PROGRESS", "INSTRUMENT_DECLINED", "PAYER_CANNOT_PAY"})
+    void capture422GivesTheIssue(String issue) {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1/capture")).andRespond(error(422, issue));
+
+        assertThat(paypal.captureOrder("ORDER-1", REQUEST_ID))
+                .isEqualTo(new PayPalAnswer.HttpError<>(422, issue, "f1d2c3b4a5"));
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 403, 404, 429, 500, 503})
+    void captureErrorStatusIsHandedOver(int status) {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1/capture"))
+                .andRespond(withRawStatus(status).body("not json"));
+
+        assertThat(paypal.captureOrder("ORDER-1", REQUEST_ID))
+                .isEqualTo(new PayPalAnswer.HttpError<>(status, null, null));
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 403, 404, 429, 500})
+    void readOrderErrorStatusIsHandedOver(int status) {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1")).andRespond(withRawStatus(status));
+
+        assertThat(paypal.getOrder("ORDER-1")).isEqualTo(new PayPalAnswer.HttpError<>(status, null, null));
+        server.verify();
+    }
+
+    @Test
+    void refundAlreadyDoneGivesTheIssue() {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/payments/captures/" + CAPTURE_ID + "/refund"))
+                .andRespond(error(422, "CAPTURE_FULLY_REFUNDED"));
+
+        assertThat(paypal.refundCapture(CAPTURE_ID, PAYMENT_ID + "-refund"))
+                .isEqualTo(new PayPalAnswer.HttpError<>(422, "CAPTURE_FULLY_REFUNDED", "f1d2c3b4a5"));
+    }
+
+    @Test
+    void unauthorizedCaptureForgetsTheToken() {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1/capture")).andRespond(withUnauthorizedRequest());
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1"))
+                .andRespond(withSuccess(orderJson("APPROVED", null, null), MediaType.APPLICATION_JSON));
+
+        assertThat(paypal.captureOrder("ORDER-1", REQUEST_ID)).isInstanceOf(PayPalAnswer.HttpError.class);
+        assertThat(paypal.getOrder("ORDER-1")).isInstanceOf(PayPalAnswer.Ok.class);
+        server.verify();
+    }
+
+    @Test
+    void timeoutGivesNoAnswerOnEveryCall() {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1"))
+                .andRespond(withException(new SocketTimeoutException("Read timed out")));
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1/capture"))
+                .andRespond(withException(new SocketTimeoutException("Read timed out")));
+        server.expect(requestTo(BASE + "/v2/payments/captures/" + CAPTURE_ID + "/refund"))
+                .andRespond(withException(new SocketTimeoutException("Read timed out")));
+
+        assertThat(paypal.getOrder("ORDER-1")).isEqualTo(new PayPalAnswer.NoAnswer<>());
+        assertThat(paypal.captureOrder("ORDER-1", REQUEST_ID)).isEqualTo(new PayPalAnswer.NoAnswer<>());
+        assertThat(paypal.refundCapture(CAPTURE_ID, "r")).isEqualTo(new PayPalAnswer.NoAnswer<>());
+        server.verify();
+    }
+
+    @Test
+    void noTokenGivesNoAnswerWithoutTheCall() {
+        server.expect(requestTo(BASE + "/v1/oauth2/token")).andRespond(withServerError());
+
+        assertThat(paypal.captureOrder("ORDER-1", REQUEST_ID)).isEqualTo(new PayPalAnswer.NoAnswer<>());
+        server.verify();
+    }
+
+    @Test
+    void unreadableSuccessBodyGivesNoAnswer() {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1/capture"))
+                .andRespond(withSuccess("<html>", MediaType.TEXT_HTML));
+
+        assertThat(paypal.captureOrder("ORDER-1", REQUEST_ID)).isEqualTo(new PayPalAnswer.NoAnswer<>());
+    }
+
+    @Test
+    void userJwtIsNeverSentOnReadCaptureOrRefund() {
+        Jwt jwt = new Jwt("our-user-jwt", Instant.now(), Instant.now().plusSeconds(60), Map.of("alg", "RS256"),
+                Map.of("sub", "8b0d3f2e-5d55-4c39-9f5c-0d6f3c1f1a11"));
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+        String bearer = "Bearer " + PAYPAL_TOKEN;
+
+        server.expect(requestTo(BASE + "/v1/oauth2/token")).andExpect(onlyAuthorization(BASIC)).andRespond(token(3600));
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1")).andExpect(onlyAuthorization(bearer))
+                .andRespond(withSuccess(orderJson("APPROVED", null, null), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1/capture")).andExpect(onlyAuthorization(bearer))
+                .andRespond(withSuccess(orderJson("COMPLETED", "COMPLETED", "paypal"), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE + "/v2/payments/captures/" + CAPTURE_ID + "/refund"))
+                .andExpect(onlyAuthorization(bearer))
+                .andRespond(withSuccess("{\"id\":\"R\",\"status\":\"COMPLETED\"}", MediaType.APPLICATION_JSON));
+
+        paypal.getOrder("ORDER-1");
+        paypal.captureOrder("ORDER-1", REQUEST_ID);
+        paypal.refundCapture(CAPTURE_ID, "r");
+
+        server.verify();
+    }
+
+    /**
+     * An order as PayPal returns it; {@code captureStatus} null means no capture.
+     */
+    private static String orderJson(String status, String captureStatus, String source) {
+        String units = captureStatus == null
+                ? "[{\"reference_id\":\"default\"}]"
+                : """
+                        [{"reference_id":"default","payments":{"captures":[
+                          {"id":"%s","status":"%s","amount":{"currency_code":"EUR","value":"499.00"}}]}}]"""
+                        .formatted(CAPTURE_ID, captureStatus);
+        String paymentSource = source == null ? "" : ",\"payment_source\":{\"%s\":{\"name\":{}}}".formatted(source);
+        return "{\"id\":\"ORDER-1\",\"status\":\"%s\",\"purchase_units\":%s%s}".formatted(status, units, paymentSource);
+    }
+
+    private static org.springframework.test.web.client.ResponseCreator error(int status, String issue) {
+        return withRawStatus(status).contentType(MediaType.APPLICATION_JSON).body("""
+                {"name":"UNPROCESSABLE_ENTITY","debug_id":"f1d2c3b4a5",
+                 "details":[{"issue":"%s","description":"x"}]}""".formatted(issue));
     }
 
     private void assertUnavailable() {

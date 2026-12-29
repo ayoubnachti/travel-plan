@@ -6,6 +6,9 @@ import com.travelplan.payment.paypal.PayPalUnavailableException;
 import com.travelplan.payment.service.PaymentConflictException;
 import com.travelplan.payment.service.PaymentMethodConflictException;
 import com.travelplan.payment.service.PaymentMethodNotFoundException;
+import com.travelplan.payment.service.PaymentNotFoundException;
+import com.travelplan.payment.service.PaymentRefusedException;
+import com.travelplan.payment.service.PaymentUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -20,9 +23,22 @@ class PaymentApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentApiExceptionHandler.class);
 
-    @ExceptionHandler({PaymentMethodNotFoundException.class, RemoteNotFoundException.class})
+    @ExceptionHandler({PaymentMethodNotFoundException.class, RemoteNotFoundException.class,
+            PaymentNotFoundException.class})
     ProblemDetail notFound(RuntimeException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
+
+    /** 402 is used only for this (docs/contracts.md section 1). */
+    @ExceptionHandler(PaymentRefusedException.class)
+    ProblemDetail refused(PaymentRefusedException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.PAYMENT_REQUIRED, exception.getMessage());
+    }
+
+    /** Another request holds the payment, or PayPal is still processing it. */
+    @ExceptionHandler(PaymentUnavailableException.class)
+    ProblemDetail paymentUnavailable(PaymentUnavailableException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
     }
 
     @ExceptionHandler({PaymentMethodConflictException.class, PaymentConflictException.class})

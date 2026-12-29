@@ -14,7 +14,8 @@ import java.util.UUID;
  * One PayPal order for one travel (V2__payments.sql). {@code user_id} and
  * {@code travel_id} live in other databases, so they have no foreign key. The
  * capture columns ({@code booking_id}, {@code paypal_capture_id},
- * {@code paid_with}) are filled by step 2 of TP-105.
+ * {@code paid_with}) are filled by service/SettlementService (capture and
+ * refund, TP-105 step 2).
  */
 @Entity
 @Table(name = "payments")
@@ -81,6 +82,51 @@ public class Payment {
         this.status = PaymentStatus.CREATED;
         this.paypalOrderId = paypalOrderId;
         this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    /** The booking this payment is for, saved before the capture call. */
+    public void attachBooking(UUID bookingId, Instant now) {
+        this.bookingId = bookingId;
+        this.updatedAt = now;
+    }
+
+    /**
+     * The order is not approved: booking removes its row, so the payment is free
+     * for the next try with a new booking id.
+     */
+    public void detachBooking(Instant now) {
+        this.bookingId = null;
+        this.updatedAt = now;
+    }
+
+    /** PayPal took the money. */
+    public void markCaptured(String captureId, PayMethod paidWith, Instant now) {
+        this.status = PaymentStatus.CAPTURED;
+        this.paypalCaptureId = captureId;
+        this.paidWith = paidWith;
+        this.updatedAt = now;
+    }
+
+    /** PayPal refused: this payment can't be used again. */
+    public void markRefused(Instant now) {
+        this.status = PaymentStatus.REFUSED;
+        this.updatedAt = now;
+    }
+
+    /** The money went back. {@code captureId} null keeps the saved one. */
+    public void markRefunded(String captureId, Instant now) {
+        this.status = PaymentStatus.REFUNDED;
+        if (captureId != null) {
+            this.paypalCaptureId = captureId;
+        }
+        this.updatedAt = now;
+    }
+
+    /** Never captured, and now it never will be: the booking was cancelled. */
+    public void markClosed(UUID bookingId, Instant now) {
+        this.status = PaymentStatus.CLOSED;
+        this.bookingId = bookingId;
         this.updatedAt = now;
     }
 

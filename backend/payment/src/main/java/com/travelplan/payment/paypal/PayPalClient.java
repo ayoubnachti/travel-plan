@@ -11,7 +11,9 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -30,10 +32,13 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  * <li>Token: client credentials, kept in memory until 60 s before it expires,
  * forgotten when PayPal answers 401.</li>
- * <li>Any failure (timeout, error status, no order id) is
- * {@link PayPalUnavailableException} → 503. The log gets the status, PayPal's
- * {@code debug_id} and the issue names, never the secret, a token or a
- * header.</li>
+ * <li>{@link #createOrder}: any failure (timeout, error status, no order id) is
+ * {@link PayPalUnavailableException} → 503.</li>
+ * <li>Read order, capture and refund (TP-105 step 2) never throw: they return a
+ * {@link PayPalAnswer}, and service/SettlementService decides what it
+ * means.</li>
+ * <li>The log gets the status, PayPal's {@code debug_id} and the issue names,
+ * never the secret, a token or a header.</li>
  * </ul>
  */
 public class PayPalClient {
@@ -83,6 +88,99 @@ public class PayPalClient {
             log.warn("PayPal create order failed: {}", e.getClass().getSimpleName());
             throw new PayPalUnavailableException(e);
         }
+    }
+
+    /** {@code GET /v2/checkout/orders/{id}}: the order and its first capture. */
+    public PayPalAnswer<PayPalOrder> getOrder(String orderId) {
+        return send("read order", current -> http.get().uri("/v2/checkout/orders/{id}", orderId)
+                .headers(headers -> headers.setBearerAuth(current.value())), PayPalClient::order);
+    }
+
+    /**
+     * {@code POST /v2/checkout/orders/{id}/capture}. {@code Prefer:
+     * return=representation}: the default (minimal) answer has no capture in it.
+     * {@code PayPal-Request-Id} may be 1 to 10000 characters
+     * (https://docs.paypal.ai/reference/api/rest/orders/capture-payment-for-order.md),
+     * so {@code <payment id>-<booking id>} (73) fits.
+     */
+    public PayPalAnswer<PayPalOrder> captureOrder(String orderId, String requestId) {
+        return send("capture", current -> http.post().uri("/v2/checkout/orders/{id}/capture", orderId)
+                .headers(headers -> headers.setBearerAuth(current.value())).header("Prefer", "return=representation")
+                .header("PayPal-Request-Id", requestId).contentType(MediaType.APPLICATION_JSON).body("{}"),
+                PayPalClient::order);
+    }
+
+    /**
+     * {@code POST /v2/payments/captures/{id}/refund} with an empty body: a full
+     * refund.
+     */
+    public PayPalAnswer<PayPalRefund> refundCapture(String captureId, String requestId) {
+        return send("refund",
+                current -> http.post().uri("/v2/payments/captures/{id}/refund", captureId)
+                        .headers(headers -> headers.setBearerAuth(current.value()))
+                        .header("PayPal-Request-Id", requestId).contentType(MediaType.APPLICATION_JSON).body("{}"),
+                body -> {
+                    RefundJson refund = JSON.readValue(body, RefundJson.class);
+                    return new PayPalRefund(refund.id(), refund.status());
+                });
+    }
+
+    /**
+     * One call that never throws: 2xx → {@link PayPalAnswer.Ok}, an error status →
+     * {@link PayPalAnswer.HttpError} (logged, and a 401 forgets the token),
+     * anything else → {@link PayPalAnswer.NoAnswer}.
+     */
+    private <T> PayPalAnswer<T> send(String call, Function<AccessToken, RestClient.RequestHeadersSpec<?>> request,
+            Function<byte[], T> parse) {
+        AccessToken current;
+        try {
+            current = token();
+        } catch (PayPalUnavailableException _) {
+            return new PayPalAnswer.NoAnswer<>(); // token() has logged why
+        }
+        try {
+            return request.apply(current).<PayPalAnswer<T>>exchange((req, response) -> {
+                byte[] body = StreamUtils.copyToByteArray(response.getBody());
+                if (response.getStatusCode().isError()) {
+                    if (response.getStatusCode().isSameCodeAs(HttpStatus.UNAUTHORIZED)) {
+                        forget(current);
+                    }
+                    PayPalError error = readError(body);
+                    int status = response.getStatusCode().value();
+                    log.warn("PayPal {} answered {}, debug_id {}, issues {}", call, status, error.debugId(),
+                            error.issues());
+                    return new PayPalAnswer.HttpError<>(status, error.issues().isEmpty() ? null : error.issues().get(0),
+                            error.debugId());
+                }
+                return new PayPalAnswer.Ok<>(parse.apply(body));
+            });
+        } catch (RestClientException | JacksonException e) {
+            log.warn("PayPal {} failed: {}", call, e.getClass().getSimpleName());
+            return new PayPalAnswer.NoAnswer<>();
+        }
+    }
+
+    /** Reads the order, its first capture and the {@code payment_source} key. */
+    static PayPalOrder order(byte[] body) {
+        OrderJson order = JSON.readValue(body, OrderJson.class);
+        PayPalOrder.Capture capture = null;
+        if (order.purchaseUnits() != null && !order.purchaseUnits().isEmpty()) {
+            UnitJson unit = order.purchaseUnits().get(0);
+            if (unit != null && unit.payments() != null && unit.payments().captures() != null
+                    && !unit.payments().captures().isEmpty() && unit.payments().captures().get(0) != null) {
+                CaptureJson first = unit.payments().captures().get(0);
+                capture = new PayPalOrder.Capture(first.id(), first.status());
+            }
+        }
+        PayMethod paidWith = null;
+        if (order.paymentSource() != null) {
+            if (order.paymentSource().containsKey("card")) {
+                paidWith = PayMethod.CARD;
+            } else if (order.paymentSource().containsKey("paypal")) {
+                paidWith = PayMethod.PAYPAL;
+            }
+        }
+        return new PayPalOrder(order.id(), order.status(), capture, paidWith);
     }
 
     /** The order body (docs/payment-api.md). */
@@ -152,24 +250,35 @@ public class PayPalClient {
 
     /** Logs PayPal's error (status, debug_id, issue names) and returns the 503. */
     private static PayPalUnavailableException failure(String call, ClientHttpResponse response) {
-        String debugId = null;
-        List<String> issues = List.of();
+        PayPalError error = new PayPalError(null, List.of());
         int status = -1;
         try {
             status = response.getStatusCode().value();
-            byte[] body = StreamUtils.copyToByteArray(response.getBody());
-            if (body.length > 0) {
-                ErrorResponse error = JSON.readValue(body, ErrorResponse.class);
-                debugId = error.debugId();
-                issues = error.details() == null
-                        ? List.of()
-                        : error.details().stream().map(ErrorDetail::issue).toList();
-            }
-        } catch (java.io.IOException | JacksonException _) {
-            // Not PayPal's JSON error: the status is all there is to log.
+            error = readError(StreamUtils.copyToByteArray(response.getBody()));
+        } catch (java.io.IOException _) {
+            // No body: the status is all there is to log.
         }
-        log.warn("PayPal {} answered {}, debug_id {}, issues {}", call, status, debugId, issues);
+        log.warn("PayPal {} answered {}, debug_id {}, issues {}", call, status, error.debugId(), error.issues());
         return new PayPalUnavailableException(null);
+    }
+
+    /** PayPal's JSON error body, or nothing when the body is something else. */
+    private static PayPalError readError(byte[] body) {
+        if (body.length == 0) {
+            return new PayPalError(null, List.of());
+        }
+        try {
+            ErrorResponse error = JSON.readValue(body, ErrorResponse.class);
+            List<String> issues = error.details() == null
+                    ? List.of()
+                    : error.details().stream().map(ErrorDetail::issue).filter(Objects::nonNull).toList();
+            return new PayPalError(error.debugId(), issues);
+        } catch (JacksonException _) {
+            return new PayPalError(null, List.of());
+        }
+    }
+
+    private record PayPalError(String debugId, List<String> issues) {
     }
 
     /** A token in memory. {@link #toString()} hides it: it must never be logged. */
@@ -190,6 +299,27 @@ public class PayPalClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record OrderResponse(String id) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record OrderJson(String id, String status, @JsonProperty("purchase_units") List<UnitJson> purchaseUnits,
+            @JsonProperty("payment_source") Map<String, Object> paymentSource) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record UnitJson(PaymentsJson payments) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record PaymentsJson(List<CaptureJson> captures) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record CaptureJson(String id, String status) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record RefundJson(String id, String status) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
