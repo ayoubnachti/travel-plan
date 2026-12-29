@@ -64,13 +64,11 @@ class FeedbackController {
         Object[] args = filter.arguments(travelId, managerId);
         if (filter == FeedbackFilter.NONE && !ADMIN_ROLE.equals(token.getClaimAsString("role")))
             throw new BookingForbiddenException("Only an ADMIN can list all feedback.");
-        long total = requiredQueryForObject("select count(*) from feedback f" + filter.sql(), Long.class, args);
+        long total = requiredQueryForObject(filter.countSql(), Long.class, args);
         Object[] rowArgs = java.util.Arrays.copyOf(args, args.length + 2);
         rowArgs[args.length] = size;
         rowArgs[args.length + 1] = page * size;
-        var rows = jdbc.query(
-                "select f.id,f.travel_id,f.user_id,f.rating,f.comment,f.created_at from feedback f" + filter.sql()
-                        + " order by f.created_at desc limit ? offset ?",
+        var rows = jdbc.query(filter.listSql(),
                 (rs, n) -> new Feedback(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
                         rs.getObject(3, UUID.class), rs.getInt(4), rs.getString(5), rs.getTimestamp(6).toInstant()),
                 rowArgs);
@@ -82,18 +80,29 @@ class FeedbackController {
     }
 
     private enum FeedbackFilter {
-        // SQL clauses are fixed here; user-provided IDs are always JDBC parameters.
-        NONE(""), TRAVEL(" where f.travel_id=?"), MANAGER(
-                " join travel_copies c on c.travel_id=f.travel_id where c.manager_id=?");
+        // Each complete SQL statement is a constant; IDs and pagination remain JDBC
+        // parameters.
+        NONE("select count(*) from feedback f",
+                "select f.id,f.travel_id,f.user_id,f.rating,f.comment,f.created_at from feedback f order by f.created_at desc limit ? offset ?"), TRAVEL(
+                        "select count(*) from feedback f where f.travel_id=?",
+                        "select f.id,f.travel_id,f.user_id,f.rating,f.comment,f.created_at from feedback f where f.travel_id=? order by f.created_at desc limit ? offset ?"), MANAGER(
+                                "select count(*) from feedback f join travel_copies c on c.travel_id=f.travel_id where c.manager_id=?",
+                                "select f.id,f.travel_id,f.user_id,f.rating,f.comment,f.created_at from feedback f join travel_copies c on c.travel_id=f.travel_id where c.manager_id=? order by f.created_at desc limit ? offset ?");
 
-        private final String sql;
+        private final String countSql;
+        private final String listSql;
 
-        FeedbackFilter(String sql) {
-            this.sql = sql;
+        FeedbackFilter(String countSql, String listSql) {
+            this.countSql = countSql;
+            this.listSql = listSql;
         }
 
-        String sql() {
-            return sql;
+        String countSql() {
+            return countSql;
+        }
+
+        String listSql() {
+            return listSql;
         }
 
         Object[] arguments(UUID travelId, UUID managerId) {
