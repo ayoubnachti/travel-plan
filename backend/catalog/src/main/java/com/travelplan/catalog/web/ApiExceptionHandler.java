@@ -8,6 +8,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import com.travelplan.catalog.recommendation.RecommendationUnavailableException;
 
 /**
  * One error format for the whole service: RFC 9457 ProblemDetail (ADR-020). The
@@ -33,6 +34,12 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(SearchUnavailableException.class)
     ProblemDetail unavailable(SearchUnavailableException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Search is temporarily unavailable.");
+    }
+
+    @ExceptionHandler(RecommendationUnavailableException.class)
+    ProblemDetail recommendationsUnavailable(RecommendationUnavailableException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "Recommendations are temporarily unavailable.");
     }
 
     /** A real bug: logged with its stack trace, answered without it. */
