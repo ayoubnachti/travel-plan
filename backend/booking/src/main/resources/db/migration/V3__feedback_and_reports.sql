@@ -2,7 +2,7 @@
 CREATE TABLE feedback (
     id uuid PRIMARY KEY,
     travel_id uuid NOT NULL,
-    user_id uuid NOT NULL,
+    user_id uuid,
     rating integer NOT NULL CHECK (rating BETWEEN 1 AND 5),
     comment text CHECK (comment IS NULL OR length(comment) <= 2000),
     created_at timestamptz NOT NULL,
@@ -12,7 +12,7 @@ CREATE INDEX feedback_travel_created_idx ON feedback (travel_id, created_at DESC
 
 CREATE TABLE reports (
     id uuid PRIMARY KEY,
-    reporter_id uuid NOT NULL,
+    reporter_id uuid,
     target_type varchar(16) NOT NULL CHECK (target_type IN ('TRAVEL', 'MANAGER', 'TRAVELER')),
     target_id uuid NOT NULL,
     reason text NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 2000),

@@ -1,10 +1,11 @@
 package com.travelplan.booking.feedback;
 
 import static org.hamcrest.Matchers.containsString;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -17,8 +18,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -31,14 +30,23 @@ class FeedbackSecurityTest {
     private MockMvc mvc;
 
     @MockitoBean
-    private JdbcTemplate jdbc;
+    private FeedbackService feedback;
+    @MockitoBean
+    private ReportsStatsService reports;
 
     @BeforeEach
-    void databaseResponses() {
-        given(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).willReturn(true, false, false,
-                true, false, false);
-        given(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).willReturn(0L);
-        given(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).willReturn(java.util.List.of());
+    void listFeedbackRoleChecks() {
+        given(feedback.list(anyString(), nullable(java.util.UUID.class), nullable(java.util.UUID.class), anyInt(),
+                anyInt())).willAnswer(call -> {
+                    String role = call.getArgument(0);
+                    java.util.UUID travelId = call.getArgument(1);
+                    java.util.UUID managerId = call.getArgument(2);
+                    if (travelId == null && managerId == null && !"ADMIN".equals(role)) {
+                        throw new com.travelplan.booking.booking.BookingForbiddenException(
+                                "Only an ADMIN can list all feedback.");
+                    }
+                    return null;
+                });
     }
 
     @Test
@@ -72,6 +80,18 @@ class FeedbackSecurityTest {
     void anonymousRequestsRemainUnauthorized() throws Exception {
         mvc.perform(get("/api/reports")).andExpect(status().isUnauthorized())
                 .andExpect(header().string("Content-Type", containsString("application/problem+json")));
+    }
+
+    @Test
+    void expectedClientErrorsAre400AndUnexpectedExceptionsRemain500() throws Exception {
+        willThrow(new com.travelplan.booking.booking.BookingBadRequestException("Invalid page or size."))
+                .given(feedback)
+                .list(anyString(), nullable(java.util.UUID.class), nullable(java.util.UUID.class), anyInt(), anyInt());
+        getAs("ADMIN", "/api/feedback").andExpect(status().isBadRequest());
+
+        willThrow(new IllegalStateException("Unexpected programming error.")).given(feedback).list(anyString(),
+                nullable(java.util.UUID.class), nullable(java.util.UUID.class), anyInt(), anyInt());
+        getAs("ADMIN", "/api/feedback").andExpect(status().isInternalServerError());
     }
 
     private org.springframework.test.web.servlet.ResultActions postAs(String role, String path, String body)

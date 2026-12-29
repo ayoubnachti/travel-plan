@@ -1,6 +1,7 @@
 package com.travelplan.booking.web;
 
 import com.travelplan.booking.booking.BookingConflictException;
+import com.travelplan.booking.booking.BookingBadRequestException;
 import com.travelplan.booking.booking.BookingForbiddenException;
 import com.travelplan.booking.booking.BookingNotFoundException;
 import com.travelplan.booking.client.DependencyUnavailableException;
@@ -39,8 +40,8 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    ProblemDetail badRequest(IllegalArgumentException e) {
+    @ExceptionHandler(BookingBadRequestException.class)
+    ProblemDetail badRequest(BookingBadRequestException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
