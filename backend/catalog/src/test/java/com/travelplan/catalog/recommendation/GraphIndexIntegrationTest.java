@@ -38,7 +38,8 @@ class GraphIndexIntegrationTest {
 
     @AfterAll
     static void closeDriver() {
-        if (driver != null) driver.close();
+        if (driver != null)
+            driver.close();
     }
 
     @Test
@@ -51,9 +52,10 @@ class GraphIndexIntegrationTest {
         graph.saved(travel(UUID.randomUUID(), travel, 3, "New Atlas", "Toubkal", "Climb"));
 
         try (var session = driver.session()) {
-            var row = session.run("MATCH (t:Travel {id:$id}) RETURN t.title AS title, t.version AS version, "
-                    + "t.destinationNames AS destinations, t.activityNames AS activities", java.util.Map.of("id", travel.toString()))
-                    .single();
+            var row = session.run(
+                    "MATCH (t:Travel {id:$id}) RETURN t.title AS title, t.version AS version, "
+                            + "t.destinationNames AS destinations, t.activityNames AS activities",
+                    java.util.Map.of("id", travel.toString())).single();
             assertThat(row.get("title").asString()).isEqualTo("New Atlas");
             assertThat(row.get("version").asLong()).isEqualTo(3);
             assertThat(row.get("destinations").asList(org.neo4j.driver.Value::asString)).containsExactly("Toubkal");
@@ -78,8 +80,9 @@ class GraphIndexIntegrationTest {
         try (var session = driver.session()) {
             assertThat(session.run("MATCH (t:Travel {id:$id}) RETURN t.deleted AS deleted",
                     java.util.Map.of("id", travelId.toString())).single().get("deleted").asBoolean()).isTrue();
-            assertThat(session.run("MATCH (u:User {id:$id}) RETURN count(u) AS n",
-                    java.util.Map.of("id", userId.toString())).single().get("n").asLong()).isZero();
+            assertThat(session
+                    .run("MATCH (u:User {id:$id}) RETURN count(u) AS n", java.util.Map.of("id", userId.toString()))
+                    .single().get("n").asLong()).isZero();
             assertThat(session.run("MATCH ()-[r:BOOKED {bookingId:$id}]->() RETURN count(r) AS n",
                     java.util.Map.of("id", bookingId.toString())).single().get("n").asLong()).isZero();
             assertThat(session.run("MATCH (b:Booking {id:$id}) RETURN b.status AS status",
@@ -111,8 +114,8 @@ class GraphIndexIntegrationTest {
         graph.feedback(new GraphFeedbackEvent(UUID.randomUUID(), UUID.randomUUID(), lowTrip, userId, 1));
 
         List<Recommendation> personalized = graph.recommendations(userId, today);
-        assertThat(personalized).extracting(Recommendation::id).contains(highMatch, lowMatch)
-                .doesNotContain(booked, past);
+        assertThat(personalized).extracting(Recommendation::id).contains(highMatch, lowMatch).doesNotContain(booked,
+                past);
         assertThat(personalized.getFirst().id()).isEqualTo(highMatch);
         assertThat(personalized.getFirst().reasons()).contains("Destination: Sahara");
 
