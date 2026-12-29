@@ -1,10 +1,13 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
+import { Observable } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import {
+  Feedback,
   FeedbackService,
   ManagerStats,
+  Page,
   Report,
   TravelerStats,
 } from '../../core/feedback/feedback.service';
@@ -174,6 +177,24 @@ export class ManagerPage {
   }
 }
 
+abstract class PagedList<T> {
+  readonly items = signal<T[]>([]);
+  readonly error = signal('');
+  readonly page = signal(0);
+  readonly totalPages = signal(1);
+
+  protected loadPage(request: Observable<Page<T>>, fallback: string): void {
+    request.subscribe({
+      next: (result) => {
+        this.items.set(result.content);
+        this.page.set(result.page);
+        this.totalPages.set(Math.max(1, result.totalPages));
+      },
+      error: (error: unknown) => this.error.set(problemMessage(error, fallback)),
+    });
+  }
+}
+
 @Component({
   selector: 'app-feedback-list',
   imports: [PageNavigation],
@@ -197,27 +218,16 @@ export class ManagerPage {
     <app-page-navigation [page]="page()" [totalPages]="totalPages()" (pageChange)="load($event)" />
   </main>`,
 })
-export class FeedbackListPage {
+export class FeedbackListPage extends PagedList<Feedback> {
   private readonly api = inject(FeedbackService);
-  readonly items = signal<import('../../core/feedback/feedback.service').Feedback[]>([]);
-  readonly error = signal('');
-  readonly page = signal(0);
-  readonly totalPages = signal(1);
   private readonly user = inject(AuthService).getCurrentUserSnapshot();
   constructor() {
+    super();
     this.load(0);
   }
   load(page: number) {
-    this.api
-      .feedback(this.user?.role === 'ADMIN' ? { page } : { managerId: this.user?.id, page })
-      .subscribe({
-        next: (v) => {
-          this.items.set(v.content);
-          this.page.set(v.page);
-          this.totalPages.set(Math.max(1, v.totalPages));
-        },
-        error: (e) => this.error.set(problemMessage(e, 'Unable to load feedback.')),
-      });
+    const filters = this.user?.role === 'ADMIN' ? { page } : { managerId: this.user?.id, page };
+    this.loadPage(this.api.feedback(filters), 'Unable to load feedback.');
   }
 }
 
@@ -244,23 +254,13 @@ export class FeedbackListPage {
     <app-page-navigation [page]="page()" [totalPages]="totalPages()" (pageChange)="load($event)" />
   </main>`,
 })
-export class ReportsPage {
+export class ReportsPage extends PagedList<Report> {
   private readonly api = inject(FeedbackService);
-  readonly items = signal<Report[]>([]);
-  readonly error = signal('');
-  readonly page = signal(0);
-  readonly totalPages = signal(1);
   constructor() {
+    super();
     this.load(0);
   }
   load(page: number) {
-    this.api.reports(page).subscribe({
-      next: (v) => {
-        this.items.set(v.content);
-        this.page.set(v.page);
-        this.totalPages.set(Math.max(1, v.totalPages));
-      },
-      error: (e) => this.error.set(problemMessage(e, 'Unable to load reports.')),
-    });
+    this.loadPage(this.api.reports(page), 'Unable to load reports.');
   }
 }
