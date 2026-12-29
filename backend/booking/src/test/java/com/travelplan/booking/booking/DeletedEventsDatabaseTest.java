@@ -48,6 +48,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  */
 @SpringBootTest(properties = {"eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
         "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
+        "travelplan.outbox.relay.enabled=false",
         // No RabbitMQ in these tests: the consumers are called directly.
         "spring.rabbitmq.listener.simple.auto-startup=false"})
 @Testcontainers
