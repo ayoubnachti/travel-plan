@@ -98,6 +98,20 @@ export class MyTripsPage {
     });
   }
 
+  updateRating(travelId: string, value: string): void {
+    this.ratings.update((current) => ({
+      ...current,
+      [travelId]: Number(value),
+    }));
+  }
+
+  updateComment(travelId: string, value: string): void {
+    this.comments.update((current) => ({
+      ...current,
+      [travelId]: value,
+    }));
+  }
+
   rate(trip: MyTrip): void {
     const rating = this.ratings()[trip.travelId] ?? 5;
     this.feedbackService.rate(trip.travelId, rating, this.comments()[trip.travelId] ?? '').subscribe({
