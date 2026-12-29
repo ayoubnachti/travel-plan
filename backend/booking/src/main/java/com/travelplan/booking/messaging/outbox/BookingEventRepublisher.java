@@ -10,7 +10,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Rebuilds current booking and feedback events and requeues retained cancellation history. */
+/**
+ * Rebuilds current booking and feedback events and requeues retained
+ * cancellation history.
+ */
 @Service
 public class BookingEventRepublisher {
     private final BookingRepository bookings;
@@ -25,14 +28,15 @@ public class BookingEventRepublisher {
 
     @Transactional
     public int republish() {
-        List<Booking> confirmed = bookings.findAllByStatusAndUserIdIsNotNull(
-                com.travelplan.booking.booking.BookingStatus.CONFIRMED);
+        List<Booking> confirmed = bookings
+                .findAllByStatusAndUserIdIsNotNull(com.travelplan.booking.booking.BookingStatus.CONFIRMED);
         confirmed.forEach(outbox::confirmed);
         List<FeedbackReplay> feedback = jdbc.query("select id, travel_id, user_id, rating from feedback "
                 + "where user_id is not null order by created_at, id", this::feedbackRow);
         feedback.forEach(row -> outbox.feedbackSaved(row.id(), row.travelId(), row.userId(), row.rating()));
-        int cancellations = jdbc.update("update outbox_events set published_at=null, claimed_by=null, locked_until=null "
-                + "where event_type=?", BookingOutboxService.BOOKING_CANCELLED);
+        int cancellations = jdbc
+                .update("update outbox_events set published_at=null, claimed_by=null, locked_until=null "
+                        + "where event_type=?", BookingOutboxService.BOOKING_CANCELLED);
         return confirmed.size() + feedback.size() + cancellations;
     }
 

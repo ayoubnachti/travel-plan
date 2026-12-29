@@ -86,8 +86,11 @@ class SubscriptionDatabaseTest {
         assertThat(booked(travelId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT title FROM travel_copies WHERE travel_id = ?", String.class, travelId))
                 .isEqualTo("Desert week");
-        assertThat(jdbc.queryForList("SELECT event_type FROM outbox_events WHERE aggregate_id IN "
-                + "(SELECT id FROM bookings WHERE travel_id=?) ORDER BY created_at", String.class, travelId))
+        assertThat(
+                jdbc.queryForList(
+                        "SELECT event_type FROM outbox_events WHERE aggregate_id IN "
+                                + "(SELECT id FROM bookings WHERE travel_id=?) ORDER BY created_at",
+                        String.class, travelId))
                 .containsExactly("booking.confirmed", "booking.cancelled", "booking.confirmed");
     }
 
