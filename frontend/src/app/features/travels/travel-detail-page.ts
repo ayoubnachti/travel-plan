@@ -10,13 +10,14 @@ import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { UsersService } from '../../core/users/users.service';
 import { Feedback, FeedbackService } from '../../core/feedback/feedback.service';
+import { ReportFormComponent } from '../feedback/report-form';
 import { SubscribePanel } from './subscribe-panel';
 
 type TravelLoadResult = { travel: Travel } | { error: unknown };
 
 @Component({
   selector: 'app-travel-detail-page',
-  imports: [CommonModule, RouterLink, SubscribePanel],
+  imports: [CommonModule, RouterLink, ReportFormComponent, SubscribePanel],
   styleUrl: './travel-detail-page.scss',
   templateUrl: './travel-detail-page.html',
 })
@@ -34,8 +35,6 @@ export class TravelDetailPage {
   readonly loading = signal(true);
   readonly errorMessage = signal('');
   readonly feedback = signal<Feedback[]>([]);
-  readonly reportReason = signal('');
-  readonly reportSent = signal(false);
   readonly feedbackError = signal('');
 
   constructor() {
@@ -78,19 +77,6 @@ export class TravelDetailPage {
             this.feedbackError.set(problemMessage(error, 'Unable to load ratings.')),
         });
       });
-  }
-
-  sendReport(): void {
-    const travel = this.travel();
-    if (!travel || !this.reportReason().trim()) return;
-    this.feedbackService.report('TRAVEL', travel.id, this.reportReason()).subscribe({
-      next: () => {
-        this.reportReason.set('');
-        this.reportSent.set(true);
-      },
-      error: (error: unknown) =>
-        this.feedbackError.set(problemMessage(error, 'Unable to submit report.')),
-    });
   }
 
   private loadManagerName(travel: Travel): void {
