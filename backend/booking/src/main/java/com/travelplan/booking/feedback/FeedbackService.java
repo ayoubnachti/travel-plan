@@ -8,12 +8,14 @@ import com.travelplan.booking.booking.BookingBadRequestException;
 import com.travelplan.booking.booking.BookingConflictException;
 import com.travelplan.booking.booking.BookingForbiddenException;
 import com.travelplan.booking.client.UserApi;
+import com.travelplan.booking.messaging.outbox.BookingOutboxService;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class FeedbackService {
@@ -22,12 +24,15 @@ class FeedbackService {
 
     private final FeedbackRepository feedback;
     private final UserApi users;
+    private final BookingOutboxService outbox;
 
-    FeedbackService(FeedbackRepository feedback, UserApi users) {
+    FeedbackService(FeedbackRepository feedback, UserApi users, BookingOutboxService outbox) {
         this.feedback = feedback;
         this.users = users;
+        this.outbox = outbox;
     }
 
+    @Transactional
     Feedback create(UUID userId, FeedbackModels.CreateFeedback request) {
         if (!feedback.hasCompletedConfirmedTrip(userId, request.travelId())) {
             throw new BookingConflictException("Feedback is available after a confirmed trip has ended.");
@@ -35,7 +40,9 @@ class FeedbackService {
         if (feedback.existsForUserAndTravel(userId, request.travelId())) {
             throw new BookingConflictException("You have already rated this trip.");
         }
-        return feedback.insert(userId, request, Instant.now());
+        Feedback saved = feedback.insert(userId, request, Instant.now());
+        outbox.feedbackSaved(saved.id(), saved.travelId(), saved.userId(), saved.rating());
+        return saved;
     }
 
     Page<FeedbackView> list(String role, UUID travelId, UUID managerId, int page, int size) {
