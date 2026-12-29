@@ -13,9 +13,11 @@ import {
 } from '../../core/feedback/feedback.service';
 import { problemMessage } from '../../core/http/problem-message';
 import { PageNavigation } from './page-navigation';
+import { ReportFormComponent } from './report-form';
 
 @Component({
   selector: 'app-traveler-profile',
+  imports: [ReportFormComponent],
   template: ` <main class="container py-4">
     <h1 class="h3">{{ own ? 'My profile' : 'Traveler profile' }}</h1>
     @if (error()) {
@@ -53,24 +55,13 @@ import { PageNavigation } from './page-navigation';
         </section>
       }
       @if (!own) {
-        <label class="form-label" for="reason">Report this traveler</label
-        ><textarea
-          id="reason"
-          class="form-control"
-          maxlength="2000"
-          [value]="reason()"
-          (input)="reason.set($any($event.target).value)"
-        ></textarea
-        ><button
-          class="btn btn-outline-danger mt-2"
-          (click)="sendReport()"
-          [disabled]="!reason().trim()"
-        >
-          Report
-        </button>
-        @if (reportSent()) {
-          <p class="text-success mt-2">Report sent</p>
-        }
+        <app-report-form
+          targetType="TRAVELER"
+          [targetId]="id"
+          label="Report this traveler"
+          buttonLabel="Report"
+          reasonId="traveler-report-reason"
+        />
       }
     }
   </main>`,
@@ -85,28 +76,17 @@ export class TravelerProfilePage {
   readonly isAdmin = this.auth.getCurrentUserSnapshot()?.role === 'ADMIN';
   readonly stats = signal<TravelerStats | null>(null);
   readonly error = signal('');
-  readonly reason = signal('');
-  readonly reportSent = signal(false);
   constructor() {
     this.api.traveler(this.id).subscribe({
       next: (v) => this.stats.set(v),
       error: (e) => this.error.set(problemMessage(e, 'Unable to load profile.')),
     });
   }
-  sendReport() {
-    this.api.report('TRAVELER', this.id, this.reason()).subscribe({
-      next: () => {
-        this.reason.set('');
-        this.reportSent.set(true);
-      },
-      error: (e) => this.error.set(problemMessage(e, 'Unable to submit report.')),
-    });
-  }
 }
 
 @Component({
   selector: 'app-manager-page',
-  imports: [DecimalPipe],
+  imports: [DecimalPipe, ReportFormComponent],
   template: ` <main class="container py-4">
     <h1 class="h3">Manager page</h1>
     @if (error()) {
@@ -127,24 +107,13 @@ export class TravelerProfilePage {
     } @empty {
       <p>No ratings yet.</p>
     }
-    <label class="form-label" for="report-manager">Report this manager</label
-    ><textarea
-      id="report-manager"
-      class="form-control"
-      maxlength="2000"
-      [value]="reason()"
-      (input)="reason.set($any($event.target).value)"
-    ></textarea
-    ><button
-      class="btn btn-outline-danger mt-2"
-      (click)="sendReport()"
-      [disabled]="!reason().trim()"
-    >
-      Report manager
-    </button>
-    @if (reportSent()) {
-      <p class="text-success mt-2">Report sent</p>
-    }
+    <app-report-form
+      targetType="MANAGER"
+      [targetId]="id"
+      label="Report this manager"
+      buttonLabel="Report manager"
+      reasonId="manager-report-reason"
+    />
   </main>`,
 })
 export class ManagerPage {
@@ -154,8 +123,6 @@ export class ManagerPage {
   readonly stats = signal<ManagerStats | null>(null);
   readonly feedback = signal<import('../../core/feedback/feedback.service').Feedback[]>([]);
   readonly error = signal('');
-  readonly reason = signal('');
-  readonly reportSent = signal(false);
   constructor() {
     this.api.manager(this.id).subscribe({
       next: (v) => this.stats.set(v),
@@ -164,15 +131,6 @@ export class ManagerPage {
     this.api.feedback({ managerId: this.id }).subscribe({
       next: (v) => this.feedback.set(v.content),
       error: (e) => this.error.set(problemMessage(e, 'Unable to load ratings.')),
-    });
-  }
-  sendReport() {
-    this.api.report('MANAGER', this.id, this.reason()).subscribe({
-      next: () => {
-        this.reason.set('');
-        this.reportSent.set(true);
-      },
-      error: (e) => this.error.set(problemMessage(e, 'Unable to submit report.')),
     });
   }
 }
