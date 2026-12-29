@@ -92,7 +92,8 @@ class FeedbackReportsDatabaseTest {
             assertThat(row.travelTitle()).isEqualTo("Travel " + travel);
             assertThat(row.userName()).isEqualTo("Person " + traveler);
         });
-        assertThatThrownBy(() -> feedback.create(traveler, new FeedbackModels.CreateFeedback(travel, 4, "Again")))
+        var duplicateRating = new FeedbackModels.CreateFeedback(travel, 4, "Again");
+        assertThatThrownBy(() -> feedback.create(traveler, duplicateRating))
                 .isInstanceOf(BookingConflictException.class);
 
         var report = reports.report(traveler,
@@ -103,8 +104,8 @@ class FeedbackReportsDatabaseTest {
                     assertThat(row.reporterName()).isEqualTo("Person " + traveler);
                     assertThat(row.targetName()).isEqualTo("Person " + MANAGER);
                 });
-        assertThatThrownBy(() -> reports.report(traveler,
-                new FeedbackModels.CreateReport(FeedbackModels.TargetType.MANAGER, MANAGER, "Again")))
+        var duplicateReport = new FeedbackModels.CreateReport(FeedbackModels.TargetType.MANAGER, MANAGER, "Again");
+        assertThatThrownBy(() -> reports.report(traveler, duplicateReport))
                 .isInstanceOf(BookingConflictException.class);
     }
 
@@ -150,10 +151,11 @@ class FeedbackReportsDatabaseTest {
         assertThat(reports.traveler(new Caller(MANAGER, "TRAVEL_MANAGER"), pending).reports()).isNull();
         assertThat(reports.traveler(new Caller(first, "TRAVELER"), first).reports()).isNotNull();
         assertThat(reports.traveler(new Caller(UUID.randomUUID(), "ADMIN"), first).reports()).isNotNull();
-        assertThatThrownBy(() -> reports.traveler(new Caller(UUID.randomUUID(), "TRAVELER"), first))
+        Caller unrelatedTraveler = new Caller(UUID.randomUUID(), "TRAVELER");
+        assertThatThrownBy(() -> reports.traveler(unrelatedTraveler, first))
                 .isInstanceOf(BookingForbiddenException.class);
-        assertThatThrownBy(() -> reports.traveler(new Caller(MANAGER, "TRAVEL_MANAGER"), cancelled))
-                .isInstanceOf(BookingForbiddenException.class);
+        Caller manager = new Caller(MANAGER, "TRAVEL_MANAGER");
+        assertThatThrownBy(() -> reports.traveler(manager, cancelled)).isInstanceOf(BookingForbiddenException.class);
 
         reports.report(first, new FeedbackModels.CreateReport(FeedbackModels.TargetType.MANAGER, MANAGER, "Concern"));
         mvc.perform(get("/api/stats/travelers/" + first).header("Authorization",
@@ -172,13 +174,15 @@ class FeedbackReportsDatabaseTest {
     void validatesUnknownReportTargetsAndRetainsRowsAnonymized() throws Exception {
         UUID reporter = UUID.randomUUID();
         UUID missingTravel = UUID.randomUUID();
-        assertThatThrownBy(() -> reports.report(reporter,
-                new FeedbackModels.CreateReport(FeedbackModels.TargetType.TRAVEL, missingTravel, "Unknown")))
+        var missingTravelReport = new FeedbackModels.CreateReport(FeedbackModels.TargetType.TRAVEL, missingTravel,
+                "Unknown");
+        assertThatThrownBy(() -> reports.report(reporter, missingTravelReport))
                 .isInstanceOf(RemoteNotFoundException.class);
         UUID missingUser = UUID.randomUUID();
         given(users.names(List.of(missingUser))).willReturn(List.of());
-        assertThatThrownBy(() -> reports.report(reporter,
-                new FeedbackModels.CreateReport(FeedbackModels.TargetType.MANAGER, missingUser, "Unknown")))
+        var missingUserReport = new FeedbackModels.CreateReport(FeedbackModels.TargetType.MANAGER, missingUser,
+                "Unknown");
+        assertThatThrownBy(() -> reports.report(reporter, missingUserReport))
                 .isInstanceOf(RemoteNotFoundException.class);
         String missingTravelBody = "{\"targetType\":\"TRAVEL\",\"targetId\":\"" + missingTravel
                 + "\",\"reason\":\"Unknown\"}";
@@ -189,8 +193,9 @@ class FeedbackReportsDatabaseTest {
         mvc.perform(post("/api/reports").header("Authorization", "Bearer " + TestSecurity.token("TRAVELER"))
                 .contentType(MediaType.APPLICATION_JSON).content(missingUserBody)).andExpect(status().isNotFound());
         UUID wrongRole = UUID.randomUUID();
-        assertThatThrownBy(() -> reports.report(reporter,
-                new FeedbackModels.CreateReport(FeedbackModels.TargetType.MANAGER, wrongRole, "Wrong role")))
+        var wrongRoleReport = new FeedbackModels.CreateReport(FeedbackModels.TargetType.MANAGER, wrongRole,
+                "Wrong role");
+        assertThatThrownBy(() -> reports.report(reporter, wrongRoleReport))
                 .isInstanceOf(BookingConflictException.class);
 
         UUID travel = travel(MANAGER, LocalDate.now().minusDays(3));

@@ -73,19 +73,19 @@ class FeedbackRepository {
         private static final String COLUMNS = "f.id,f.travel_id,f.user_id,f.rating,f.comment,f.created_at,c.title travel_title";
         private static final String FROM = " from feedback f left join travel_copies c on c.travel_id=f.travel_id";
         private static final String ORDER = " order by f.created_at desc limit ? offset ?";
+        private static final String SELECT = "select ";
 
         static FeedbackQuery forFilter(UUID travelId, UUID managerId) {
             if (travelId != null) {
                 return new FeedbackQuery("select count(*) from feedback f where f.travel_id=?",
-                        "select " + COLUMNS + FROM + " where f.travel_id=?" + ORDER, travelId, true);
+                        SELECT + COLUMNS + FROM + " where f.travel_id=?" + ORDER, travelId, true);
             }
             if (managerId != null) {
                 return new FeedbackQuery(
                         "select count(*) from feedback f join travel_copies c on c.travel_id=f.travel_id where c.manager_id=?",
-                        "select " + COLUMNS + FROM + " where c.manager_id=?" + ORDER, managerId, true);
+                        SELECT + COLUMNS + FROM + " where c.manager_id=?" + ORDER, managerId, true);
             }
-            return new FeedbackQuery("select count(*) from feedback f", "select " + COLUMNS + FROM + ORDER, null,
-                    false);
+            return new FeedbackQuery("select count(*) from feedback f", SELECT + COLUMNS + FROM + ORDER, null, false);
         }
 
         Object[] listArguments(int size, int offset) {

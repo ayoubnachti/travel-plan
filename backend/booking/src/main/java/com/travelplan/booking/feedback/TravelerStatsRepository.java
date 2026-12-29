@@ -28,11 +28,10 @@ class TravelerStatsRepository {
     }
 
     double averageRating(UUID managerId) {
-        Double rating = Objects.requireNonNull(jdbc.queryForObject("""
+        return Objects.requireNonNull(jdbc.queryForObject("""
                 select coalesce(avg(f.rating),0) from feedback f join travel_copies c on c.travel_id=f.travel_id
                 where c.manager_id=?
                 """, Double.class, managerId), "Expected a non-null average rating.");
-        return rating;
     }
 
     long ratingCount(UUID managerId) {

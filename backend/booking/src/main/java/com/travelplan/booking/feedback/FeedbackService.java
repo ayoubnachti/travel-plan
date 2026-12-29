@@ -9,7 +9,6 @@ import com.travelplan.booking.booking.BookingConflictException;
 import com.travelplan.booking.booking.BookingForbiddenException;
 import com.travelplan.booking.client.UserApi;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
