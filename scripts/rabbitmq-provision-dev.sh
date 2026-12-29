@@ -4,7 +4,7 @@
 # - one user per service that uses messaging (<service>_svc), password from dev Vault
 #   (secret/<service>/rabbitmq). No tags: they cannot log in to the management UI.
 #   Rights per service: see service_rights below (TP-18 booking, TP-17 travel, TP-16 user,
-#   TP-101 catalog).
+#   TP-101/TP-107 catalog).
 # - "admin" (management UI) with the password from .env
 # - the default "guest" user deleted
 # - proof: each service user can log in, has no tags and no rights outside the vhost
@@ -35,10 +35,9 @@ list() { rmq "$@" --no-table-headers | tr -d '\r'; }
 # booking (TP-18, TP-16): declares travel.events and user.events (same arguments as their owners) and its
 # own booking.* queues and dead-letter exchange; binds its queues to both exchanges (needs write on the
 # queue, read on the exchange).
-# catalog (TP-101, TP-104): declares travel.events (same arguments as its owner, so it can start before
-# travel) and its own catalog.* queues and dead-letter exchange, and binds them to travel.events,
-# user.events and booking.events (read on those exchanges). No configure right on user.events or
-# booking.events: the L9 readers must not declare those as beans (their owners declare them).
+# catalog (TP-101, TP-104, TP-107): declares travel.events and its own catalog.* queues and dead-letter
+# exchange, and binds to travel.events, user.events and booking.events. It reads the latter exchanges
+# for independent graph queues and does not configure them.
 service_rights() {
   case "$1" in
     user)    printf '%s\n' '^user\.events$' '^user\.events$' '^$' ;;
