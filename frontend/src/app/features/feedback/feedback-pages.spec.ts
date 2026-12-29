@@ -1,0 +1,341 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Type } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { Subject, of, throwError } from 'rxjs';
+
+import { AuthService } from '../../core/auth/auth.service';
+import {
+  Feedback,
+  FeedbackService,
+  ManagerStats,
+  Page,
+  Report,
+  TravelerStats,
+} from '../../core/feedback/feedback.service';
+import { FeedbackListPage, ManagerPage, ReportsPage, TravelerProfilePage } from './feedback-pages';
+
+const feedback: Feedback = {
+  id: 'feedback-1',
+  travelId: 'travel-1',
+  userId: 'traveler-1',
+  rating: 5,
+  comment: 'Great trip',
+  createdAt: '2027-01-18T08:00:00Z',
+  travelTitle: 'Desert week',
+  userName: 'Alice Smith',
+};
+const report: Report = {
+  id: 'report-1',
+  reporterId: 'traveler-1',
+  targetType: 'MANAGER',
+  targetId: 'manager-1',
+  reason: 'Concern',
+  createdAt: '2027-01-18T08:00:00Z',
+  targetName: 'Manager One',
+  reporterName: 'Alice Smith',
+};
+const managerStats: ManagerStats = {
+  travelCount: 2,
+  travelerCount: 10,
+  averageRating: 4.5,
+  ratingCount: 4,
+  reportCount: 1,
+};
+const travelerStats: TravelerStats = {
+  pastTrips: [
+    { travelId: 'travel-1', title: 'Desert week', startDate: '2027-01-10', endDate: '2027-01-16' },
+  ],
+  cancellations: 1,
+  feedback: [feedback],
+  reports: [report],
+  preferredPaymentMethod: 'CARD',
+};
+const page = <T>(content: T[]): Page<T> => ({
+  content,
+  page: 0,
+  size: 20,
+  totalElements: content.length,
+  totalPages: content.length ? 1 : 0,
+});
+const failure = (detail: string) =>
+  throwError(() => new HttpErrorResponse({ status: 503, error: { detail } }));
+
+describe('TP-106 feedback pages', () => {
+  let routeParams: Record<string, string>;
+  let currentUser: { id: string; role: string } | null;
+  let api: {
+    rate: ReturnType<typeof vi.fn<FeedbackService['rate']>>;
+    feedback: ReturnType<typeof vi.fn<FeedbackService['feedback']>>;
+    report: ReturnType<typeof vi.fn<FeedbackService['report']>>;
+    reports: ReturnType<typeof vi.fn<FeedbackService['reports']>>;
+    manager: ReturnType<typeof vi.fn<FeedbackService['manager']>>;
+    traveler: ReturnType<typeof vi.fn<FeedbackService['traveler']>>;
+  };
+
+  beforeEach(async () => {
+    routeParams = {};
+    currentUser = { id: 'traveler-1', role: 'TRAVELER' };
+    api = {
+      rate: vi.fn(() => of(feedback)),
+      feedback: vi.fn(() => of(page([feedback]))),
+      report: vi.fn(() => of(report)),
+      reports: vi.fn(() => of(page([report]))),
+      manager: vi.fn(() => of(managerStats)),
+      traveler: vi.fn(() => of(travelerStats)),
+    };
+    await TestBed.configureTestingModule({
+      imports: [TravelerProfilePage, ManagerPage, FeedbackListPage, ReportsPage],
+      providers: [
+        { provide: FeedbackService, useValue: api },
+        {
+          provide: AuthService,
+          useValue: { getCurrentUserSnapshot: () => currentUser },
+        },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              paramMap: {
+                get: (key: string) => routeParams[key] ?? null,
+                has: (key: string) => key in routeParams,
+              },
+            },
+          },
+        },
+      ],
+    }).compileComponents();
+  });
+
+  function create<T>(component: Type<T>): ComponentFixture<T> {
+    const fixture = TestBed.createComponent(component);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('loads and displays my traveler profile without report controls', () => {
+    const fixture = create(TravelerProfilePage);
+    const text = fixture.nativeElement.textContent as string;
+
+    expect(api.traveler).toHaveBeenCalledWith('traveler-1');
+    expect(text).toContain('My profile');
+    expect(text).toContain('Desert week');
+    expect(text).toContain('Cancellations: 1');
+    expect(text).toContain('Preferred payment: CARD');
+    expect(text).toContain('5 / 5 · Great trip');
+    expect(text).toContain('Manager One · Concern');
+    expect(fixture.nativeElement.querySelector('button')).toBeNull();
+  });
+
+  it('loads another traveler profile and submits a traveler report', () => {
+    routeParams = { id: 'traveler-2' };
+    const fixture = create(TravelerProfilePage);
+    const textarea = fixture.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
+    textarea.value = 'Please investigate';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    button.click();
+    fixture.detectChanges();
+
+    expect(api.traveler).toHaveBeenCalledWith('traveler-2');
+    expect(api.report).toHaveBeenCalledWith('TRAVELER', 'traveler-2', 'Please investigate');
+    expect(textarea.value).toBe('');
+    expect(fixture.nativeElement.textContent).toContain('Report sent');
+  });
+
+  it('shows the reports section to ADMIN but hides it from MANAGER', () => {
+    routeParams = { id: 'traveler-2' };
+    currentUser = { id: 'admin-1', role: 'ADMIN' };
+    const adminFixture = create(TravelerProfilePage);
+    expect(adminFixture.nativeElement.textContent).toContain('Reports made');
+    currentUser = { id: 'manager-1', role: 'TRAVEL_MANAGER' };
+    const managerFixture = create(TravelerProfilePage);
+    expect(managerFixture.nativeElement.textContent).not.toContain('Reports made');
+  });
+
+  it('disables reporting without a reason and shows report errors', () => {
+    routeParams = { id: 'traveler-2' };
+    api.report.mockReturnValue(failure('Report could not be saved.'));
+    const fixture = create(TravelerProfilePage);
+    const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+
+    const textarea = fixture.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
+    textarea.value = 'Reason';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Report could not be saved.');
+    expect(fixture.nativeElement.textContent).not.toContain('Report sent');
+  });
+
+  it('shows an error when the traveler profile cannot load', () => {
+    routeParams = { id: 'traveler-2' };
+    api.traveler.mockReturnValue(failure('Profile is unavailable.'));
+    const fixture = create(TravelerProfilePage);
+
+    expect(fixture.nativeElement.textContent).toContain('Profile is unavailable.');
+    expect(fixture.nativeElement.querySelector('textarea')).toBeNull();
+  });
+
+  it('loads manager statistics and manager travel feedback', () => {
+    routeParams = { id: 'manager-1' };
+    const fixture = create(ManagerPage);
+    const text = fixture.nativeElement.textContent as string;
+
+    expect(api.manager).toHaveBeenCalledWith('manager-1');
+    expect(api.feedback).toHaveBeenCalledWith({ managerId: 'manager-1' });
+    expect(text).toContain('Travels: 2 · Travelers: 10');
+    expect(text).toContain('Average rating: 4.5 / 5 (4 ratings)');
+    expect(text).toContain('Reports: 1');
+    expect(text).toContain('5 / 5 · Great trip');
+  });
+
+  it('submits a manager report and clears the reason after success', () => {
+    routeParams = { id: 'manager-1' };
+    const fixture = create(ManagerPage);
+    const textarea = fixture.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
+    textarea.value = 'Manager concern';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(api.report).toHaveBeenCalledWith('MANAGER', 'manager-1', 'Manager concern');
+    expect(textarea.value).toBe('');
+    expect(fixture.nativeElement.textContent).toContain('Report sent');
+  });
+
+  it('waits for the report API before showing success', () => {
+    routeParams = { id: 'manager-1' };
+    const response$ = new Subject<Report>();
+    api.report.mockReturnValue(response$.asObservable());
+    const fixture = create(ManagerPage);
+    const textarea = fixture.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
+    textarea.value = 'Manager concern';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Report sent');
+
+    response$.next(report);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Report sent');
+  });
+
+  it('shows manager statistics and report errors', () => {
+    routeParams = { id: 'manager-1' };
+    api.manager.mockReturnValue(failure('Stats unavailable.'));
+    api.report.mockReturnValue(failure('Could not report manager.'));
+    const fixture = create(ManagerPage);
+    expect(fixture.nativeElement.textContent).toContain('Stats unavailable.');
+
+    const textarea = fixture.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
+    textarea.value = 'Concern';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Could not report manager.');
+  });
+
+  it('shows an error when manager feedback cannot load', () => {
+    routeParams = { id: 'manager-1' };
+    api.feedback.mockReturnValue(failure('Ratings unavailable.'));
+    const fixture = create(ManagerPage);
+
+    expect(fixture.nativeElement.textContent).toContain('Ratings unavailable.');
+  });
+
+  it('loads all feedback for an admin', () => {
+    currentUser = { id: 'admin-1', role: 'ADMIN' };
+    const fixture = create(FeedbackListPage);
+
+    expect(api.feedback).toHaveBeenCalledWith({ page: 0 });
+    expect(fixture.nativeElement.textContent).toContain('5 / 5');
+    expect(fixture.nativeElement.textContent).toContain('Great trip');
+    expect(fixture.nativeElement.textContent).toContain('Desert week · Alice Smith');
+  });
+
+  it('loads only the manager feedback for a manager', () => {
+    currentUser = { id: 'manager-1', role: 'TRAVEL_MANAGER' };
+    const fixture = create(FeedbackListPage);
+
+    expect(api.feedback).toHaveBeenCalledWith({ managerId: 'manager-1', page: 0 });
+    expect(fixture.nativeElement.textContent).toContain('Great trip');
+  });
+
+  it('shows an error when feedback cannot load', () => {
+    api.feedback.mockReturnValue(failure('Feedback unavailable.'));
+    const fixture = create(FeedbackListPage);
+
+    expect(fixture.nativeElement.textContent).toContain('Feedback unavailable.');
+  });
+
+  it('moves feedback pages beyond the first 20 results', () => {
+    currentUser = { id: 'admin-1', role: 'ADMIN' };
+    const firstPage: Page<Feedback> = { ...page([feedback]), totalPages: 2 };
+    const secondPage: Page<Feedback> = { ...page([feedback]), page: 1, totalPages: 2 };
+    api.feedback.mockReturnValueOnce(of(firstPage));
+    api.feedback.mockReturnValueOnce(of(secondPage));
+    const fixture = create(FeedbackListPage);
+    const buttons = fixture.nativeElement.querySelectorAll(
+      'nav button',
+    ) as NodeListOf<HTMLButtonElement>;
+    buttons[1].click();
+    fixture.detectChanges();
+
+    expect(api.feedback).toHaveBeenLastCalledWith({ page: 1 });
+    expect(fixture.nativeElement.textContent).toContain('Page 2 of 2');
+  });
+
+  it('loads and displays admin reports', () => {
+    const fixture = create(ReportsPage);
+
+    expect(api.reports).toHaveBeenCalledWith(0);
+    expect(fixture.nativeElement.textContent).toContain('MANAGER · Manager One');
+    expect(fixture.nativeElement.textContent).toContain('Concern');
+    expect(fixture.nativeElement.textContent).toContain('By Alice Smith');
+  });
+
+  it('uses deleted-user fallbacks and advances to the next reports page', () => {
+    const firstPage: Page<Report> = {
+      ...page([{ ...report, reporterName: null, targetName: null }]),
+      totalPages: 2,
+    };
+    const secondPage: Page<Report> = {
+      ...page([{ ...report, reporterName: null, targetName: null }]),
+      page: 1,
+      totalPages: 2,
+    };
+    api.reports.mockReturnValueOnce(of(firstPage));
+    api.reports.mockReturnValueOnce(of(secondPage));
+    const fixture = create(ReportsPage);
+    expect(fixture.nativeElement.textContent).toContain('Deleted target');
+    expect(fixture.nativeElement.textContent).toContain('By Deleted user');
+
+    const buttons = fixture.nativeElement.querySelectorAll(
+      'nav button',
+    ) as NodeListOf<HTMLButtonElement>;
+    buttons[1].click();
+    fixture.detectChanges();
+    expect(api.reports).toHaveBeenLastCalledWith(1);
+    expect(fixture.nativeElement.textContent).toContain('Page 2 of 2');
+    buttons[0].click();
+    fixture.detectChanges();
+    expect(api.reports).toHaveBeenLastCalledWith(0);
+    expect(fixture.nativeElement.textContent).toContain('Page 1 of 1');
+  });
+
+  it('shows an error when reports cannot load', () => {
+    api.reports.mockReturnValue(failure('Reports unavailable.'));
+    const fixture = create(ReportsPage);
+
+    expect(fixture.nativeElement.textContent).toContain('Reports unavailable.');
+  });
+});

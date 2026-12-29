@@ -305,6 +305,14 @@ Constraints on `bookings` (V2):
 | a traveler from a travel (API, `DELETE /api/bookings/{id}`) | a cancel, not a delete (TP-103): the row stays as `CANCELLED` with `cancelled_at`, `booked` goes down by one, once. The traveler can subscribe again (a new row). |
 | a user (`user.deleted` event) | nothing is deleted (TP-103). Under each travel's seats lock, the user's active booking is cancelled and its place freed if the travel starts today or later, or has no copy; a travel that already started keeps the booking `CONFIRMED`. Then all the user's bookings, cancelled ones included, get `user_id` null. |
 
+### Feedback and reports (booking, V3)
+
+`feedback` keeps one 1–5 rating per traveler and travel, with an optional comment of up to 2000
+characters. `reports` keeps one report per reporter and target, with a required reason of up to 2000
+characters. Both tables retain their audit rows after account deletion: `feedback.user_id` and
+`reports.reporter_id` are set to null by the `user.deleted` listener. The unique constraints allow
+new users to rate or report after the original account has been removed.
+
 ## Neo4j
 
 ### Why a graph, and why it is empty now

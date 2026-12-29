@@ -251,6 +251,14 @@ class DeletedEventsDatabaseTest {
         Booking alreadyCancelled = writer.add(travelOn(cancelledTravel, TODAY.plusDays(10)), user);
         writer.cancel(alreadyCancelled.getId(), cancelledTravel);
         Timestamp firstCancel = cancelledAt(alreadyCancelled.getId());
+        UUID feedbackId = UUID.randomUUID();
+        UUID reportId = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO feedback (id, travel_id, user_id, rating, comment, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                feedbackId, future, user, 5, "Retained rating", Timestamp.from(NOW));
+        jdbc.update(
+                "INSERT INTO reports (id, reporter_id, target_type, target_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                reportId, user, "MANAGER", UUID.randomUUID(), "Retained report", Timestamp.from(NOW));
         String event = "{\"eventId\":\"" + UUID.randomUUID() + "\",\"userId\":\"" + user + "\"}";
 
         userDeleted.onUserDeleted(message(event));
@@ -276,6 +284,10 @@ class DeletedEventsDatabaseTest {
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE user_id = ?", Integer.class, user))
                 .isZero();
+        assertThat(jdbc.queryForMap("SELECT user_id, rating, comment FROM feedback WHERE id = ?", feedbackId))
+                .containsEntry("user_id", null).containsEntry("rating", 5).containsEntry("comment", "Retained rating");
+        assertThat(jdbc.queryForMap("SELECT reporter_id, reason FROM reports WHERE id = ?", reportId))
+                .containsEntry("reporter_id", null).containsEntry("reason", "Retained report");
     }
 
     /**

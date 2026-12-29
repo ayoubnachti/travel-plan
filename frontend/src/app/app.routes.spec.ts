@@ -83,7 +83,7 @@ describe('app routes', () => {
 
   it.each([
     ['my-trips', ['TRAVELER']],
-    ['profile', ['TRAVELER']],
+    ['profile', ALL_ROLES],
     ['managers/:id', ALL_ROLES],
     ['dashboard', ['TRAVEL_MANAGER']],
     ['travelers/:id', ['TRAVEL_MANAGER']],

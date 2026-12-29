@@ -52,13 +52,12 @@ class BookingApplicationTests {
     private BookingRepository bookings;
 
     @Test
-    void flywayCreatesTheBookingTables() {
+    void flywayCreatesTheBookingFeedbackAndReportsTables() {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(2);
-        assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
-                        + " AND table_name IN ('travel_seats', 'bookings', 'processed_events', 'travel_copies')",
-                Integer.class)).isEqualTo(4);
+                .isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
+                + " AND table_name IN ('travel_seats', 'bookings', 'processed_events', 'travel_copies',"
+                + " 'feedback', 'reports')", Integer.class)).isEqualTo(6);
     }
 
     // Database rules of Flyway V2 (TP-103), checked on the real PostgreSQL.

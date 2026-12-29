@@ -472,6 +472,33 @@ wait_for_past_dates() {
   done
 }
 
+rate_if_missing() {
+  local token="$1" travel_id="$2" title="$3" payload
+  payload='{"travelId":"'"$travel_id"'","rating":5,"comment":"Wonderful trip"}'
+  request POST /api/feedback "$token" "$payload"
+  if [[ "$HTTP_STATUS" == 201 ]]; then
+    echo "CREATED: rating for $title" >&2
+  elif [[ "$HTTP_STATUS" == 409 ]]; then
+    echo "EXISTS: rating for $title" >&2
+  else
+    expect_status 201 "Rate $title"
+  fi
+}
+
+report_if_missing() {
+  local token="$1" target_type="$2" target_id="$3" reason="$4" payload
+  payload="$(jq -n --arg targetType "$target_type" --arg targetId "$target_id" --arg reason "$reason" \
+    '{targetType: $targetType, targetId: $targetId, reason: $reason}')"
+  request POST /api/reports "$token" "$payload"
+  if [[ "$HTTP_STATUS" == 201 ]]; then
+    echo "CREATED: report for $target_type $target_id" >&2
+  elif [[ "$HTTP_STATUS" == 409 ]]; then
+    echo "EXISTS: report for $target_type $target_id" >&2
+  else
+    expect_status 201 "Report $target_type $target_id"
+  fi
+}
+
 echo "Logging in as seeded ADMIN..."
 ADMIN_TOKEN="$(login admin "$USER_ADMIN_PASSWORD")"
 
@@ -586,6 +613,10 @@ ATLAS_START="$(jq -er '.startDate' <<<"$HTTP_BODY")"
 fetch_travel "$FES_ID" || exit 1
 FES_START="$(jq -er '.startDate' <<<"$HTTP_BODY")"
 wait_for_past_dates
+rate_if_missing "$TRAVELER_ONE_TOKEN" "$ATLAS_ID" "Demo — Atlas Mountains (Past)"
+rate_if_missing "$TRAVELER_FOUR_TOKEN" "$FES_ID" "Demo — Fes Discovery (Past)"
+report_if_missing "$TRAVELER_ONE_TOKEN" MANAGER "$MANAGER_ONE_ID" "Demo report for the manager"
+report_if_missing "$TRAVELER_TWO_TOKEN" TRAVEL "$ATLAS_ID" "Demo report for the travel"
 
 echo
 echo "Demo data is ready."

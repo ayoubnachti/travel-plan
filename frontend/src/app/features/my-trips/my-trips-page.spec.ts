@@ -4,6 +4,8 @@ import { provideRouter } from '@angular/router';
 import { Subject } from 'rxjs';
 
 import { MyTrip, MyTripTravel } from '../../core/bookings/booking.models';
+import { AuthService } from '../../core/auth/auth.service';
+import { Feedback, FeedbackService, TravelerStats } from '../../core/feedback/feedback.service';
 import { BookingsService } from '../../core/bookings/bookings.service';
 import { MY_TRIPS_NOW, MyTripsPage } from './my-trips-page';
 
@@ -35,6 +37,13 @@ describe('MyTripsPage', () => {
   let fixture: ComponentFixture<MyTripsPage>;
   let loadRequests: Subject<MyTrip[]>[];
   let removeRequests: { id: string; response$: Subject<void> }[];
+  let ratingRequests: {
+    travelId: string;
+    rating: number;
+    comment: string;
+    response$: Subject<Feedback>;
+  }[];
+  let travelerRequests: Subject<TravelerStats>[];
 
   const bookingsServiceMock = {
     myTrips: () => {
@@ -48,16 +57,35 @@ describe('MyTripsPage', () => {
       return response$.asObservable();
     },
   };
+  const feedbackServiceMock = {
+    traveler: () => {
+      const response$ = new Subject<TravelerStats>();
+      travelerRequests.push(response$);
+      return response$.asObservable();
+    },
+    rate: (travelId: string, rating: number, comment: string) => {
+      const response$ = new Subject<Feedback>();
+      ratingRequests.push({ travelId, rating, comment, response$ });
+      return response$.asObservable();
+    },
+  };
 
   beforeEach(async () => {
     loadRequests = [];
     removeRequests = [];
+    ratingRequests = [];
+    travelerRequests = [];
 
     await TestBed.configureTestingModule({
       imports: [MyTripsPage],
       providers: [
         provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: { getCurrentUserSnapshot: () => ({ id: 'traveler-1' }) },
+        },
         { provide: BookingsService, useValue: bookingsServiceMock },
+        { provide: FeedbackService, useValue: feedbackServiceMock },
         { provide: MY_TRIPS_NOW, useValue: () => NOW },
       ],
     }).compileComponents();
@@ -351,5 +379,74 @@ describe('MyTripsPage', () => {
 
     expect(alertText()).toBeUndefined();
     expect(titles('upcoming')).toEqual(['Soon']);
+  });
+
+  it('should submit a rating and optional comment for a past trip', () => {
+    render([trip('past', travel('Past trip', '2026-12-01', '2026-12-07'))]);
+    const rating = element().querySelector<HTMLSelectElement>('#rating-travel-past')!;
+    rating.value = '4';
+    rating.dispatchEvent(new Event('change'));
+    const comment = element().querySelector<HTMLTextAreaElement>('#comment-travel-past')!;
+    comment.value = 'Lovely guide';
+    comment.dispatchEvent(new Event('input'));
+    button(card('Past trip'), 'Submit rating')!.click();
+    fixture.detectChanges();
+
+    expect(
+      ratingRequests.map(({ travelId, rating: score, comment: text }) => [travelId, score, text]),
+    ).toEqual([['travel-past', 4, 'Lovely guide']]);
+    ratingRequests[0].response$.next({
+      id: 'feedback-1',
+      travelId: 'travel-past',
+      userId: 'traveler-1',
+      rating: 4,
+      comment: 'Lovely guide',
+      createdAt: '2027-01-18T08:00:00Z',
+    });
+    fixture.detectChanges();
+    expect(card('Past trip').textContent).toContain('Your rating: 4 / 5');
+    expect(card('Past trip').querySelector('textarea')).toBeNull();
+  });
+
+  it('should show the saved rating and comment after a reload', () => {
+    render([trip('past', travel('Past trip', '2026-12-01', '2026-12-07'))]);
+    travelerRequests[0].next({
+      pastTrips: [],
+      cancellations: 0,
+      feedback: [
+        {
+          id: 'saved-feedback',
+          travelId: 'travel-past',
+          userId: 'traveler-1',
+          rating: 3,
+          comment: 'Good route',
+          createdAt: '2027-01-01T00:00:00Z',
+        },
+      ],
+      reports: [],
+      preferredPaymentMethod: null,
+    });
+    fixture.detectChanges();
+
+    const pastTrip = card('Past trip');
+    expect(pastTrip.textContent).toContain('Your rating: 3 / 5');
+    expect(pastTrip.textContent).toContain('Good route');
+    expect(pastTrip.querySelector('textarea')).toBeNull();
+    expect(button(pastTrip, 'Submit rating')).toBeUndefined();
+  });
+
+  it('should show the API error when a past trip rating is refused', () => {
+    render([trip('past', travel('Past trip', '2026-12-01', '2026-12-07'))]);
+    button(card('Past trip'), 'Submit rating')!.click();
+
+    ratingRequests[0].response$.error(
+      new HttpErrorResponse({
+        status: 409,
+        error: { detail: 'You have already rated this trip.' },
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(card('Past trip').textContent).toContain('You have already rated this trip.');
   });
 });

@@ -203,7 +203,13 @@
                         @if (item.name === null) {
                           <span class="text-secondary fw-normal">Loading name...</span>
                         } @else {
-                          {{ item.name }}
+                          @if (item.booking.userId) {
+                            <a [routerLink]="['/travelers', item.booking.userId]">{{
+                              item.name
+                            }}</a>
+                          } @else {
+                            {{ item.name }}
+                          }
                         }
                       </td>
                       @if (isAdmin()) {

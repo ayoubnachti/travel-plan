@@ -14,6 +14,7 @@ import com.travelplan.booking.booking.BookingRepository;
 import com.travelplan.booking.booking.TravelCopyWriter;
 import com.travelplan.booking.booking.TravelSeats;
 import com.travelplan.booking.booking.TravelSeatsRepository;
+import com.travelplan.booking.feedback.FeedbackDataRetentionService;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
@@ -52,13 +53,14 @@ class UserDeletedListenerTest {
     private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
     private final BookingRepository bookings = mock(BookingRepository.class);
     private final TravelCopyWriter copies = mock(TravelCopyWriter.class);
+    private final FeedbackDataRetentionService feedbackDataRetention = mock(FeedbackDataRetentionService.class);
     private final Tracer tracer = mock(Tracer.class);
     private final Propagator propagator = mock(Propagator.class);
     private final Span.Builder independentBuilder = mock(Span.Builder.class);
     private final Span independentSpan = mock(Span.class);
     private final TraceContextHandler traceContext = new TraceContextHandler(tracer, propagator);
     private final UserDeletedListener listener = new UserDeletedListener(JsonMapper.builder().build(), processedEvents,
-            seats, bookings, copies, traceContext, Clock.fixed(NOW, ZoneOffset.UTC));
+            seats, bookings, copies, traceContext, Clock.fixed(NOW, ZoneOffset.UTC), feedbackDataRetention);
 
     @org.junit.jupiter.api.BeforeEach
     void independentSpanMock() {
@@ -96,6 +98,7 @@ class UserDeletedListenerTest {
         order.verify(seats).findByIdForUpdate(TRAVEL_B);
         order.verify(bookings).cancelActiveOfUserNow(TRAVEL_B, USER, NOW);
         order.verify(bookings).removeUserNow(USER);
+        verify(feedbackDataRetention).anonymizeUser(USER);
         assertThat(rowA.getBooked()).isEqualTo(2);
         assertThat(rowB.getBooked()).isZero();
     }

@@ -1,11 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { NEVER, Subject, of } from 'rxjs';
+import { NEVER, Subject, of, throwError } from 'rxjs';
 import type { Mock } from 'vitest';
 
 import { AuthService } from '../../core/auth/auth.service';
 import { BookingsService } from '../../core/bookings/bookings.service';
+import { Feedback, FeedbackService, Page, Report } from '../../core/feedback/feedback.service';
 import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { UserName } from '../../core/users/user.models';
@@ -18,6 +19,10 @@ describe('TravelDetailPage', () => {
   let namesResponse$: Subject<UserName[]>;
   let travelsService: { get: Mock<TravelsService['get']> };
   let usersService: { findNames: Mock<UsersService['findNames']> };
+  let feedbackResponse$: Subject<Page<Feedback>>;
+  let reportResponse$: Subject<Report>;
+  let feedbackRequest: Mock<FeedbackService['feedback']>;
+  let reportRequest: Mock<FeedbackService['report']>;
 
   const travel: Travel = {
     id: 'travel-1',
@@ -41,12 +46,16 @@ describe('TravelDetailPage', () => {
   beforeEach(async () => {
     travelResponse$ = new Subject<Travel>();
     namesResponse$ = new Subject<UserName[]>();
+    feedbackResponse$ = new Subject<Page<Feedback>>();
+    reportResponse$ = new Subject<Report>();
     travelsService = {
       get: vi.fn<TravelsService['get']>(() => travelResponse$.asObservable()),
     };
     usersService = {
       findNames: vi.fn<UsersService['findNames']>(() => namesResponse$.asObservable()),
     };
+    feedbackRequest = vi.fn<FeedbackService['feedback']>(() => feedbackResponse$.asObservable());
+    reportRequest = vi.fn<FeedbackService['report']>(() => reportResponse$.asObservable());
 
     await TestBed.configureTestingModule({
       imports: [TravelDetailPage],
@@ -58,6 +67,10 @@ describe('TravelDetailPage', () => {
         },
         { provide: TravelsService, useValue: travelsService },
         { provide: UsersService, useValue: usersService },
+        {
+          provide: FeedbackService,
+          useValue: { feedback: feedbackRequest, report: reportRequest },
+        },
         // The subscribe panel has its own tests: here it only has to be placed.
         { provide: AuthService, useValue: { getCurrentUser: () => NEVER } },
         { provide: BookingsService, useValue: { myTrips: () => NEVER, places: () => NEVER } },
@@ -92,7 +105,82 @@ describe('TravelDetailPage', () => {
 
     const panel = host().querySelector('article app-subscribe-panel');
     expect(panel).not.toBeNull();
-    expect(panel?.previousElementSibling?.tagName).toBe('UL');
+    expect(panel?.previousElementSibling?.tagName).toBe('SECTION');
+  });
+
+  it('shows feedback ratings and comments with the author name', () => {
+    travelResponse$.next(travel);
+    fixture.detectChanges();
+    feedbackResponse$.next({
+      content: [
+        {
+          id: 'feedback-1',
+          travelId: travel.id,
+          userId: 'traveler-1',
+          rating: 5,
+          comment: 'Excellent guide',
+          createdAt: '2027-01-01T00:00:00Z',
+          userName: 'Alice',
+        },
+      ],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    fixture.detectChanges();
+
+    expect(host().textContent).toContain('5 / 5 · Alice');
+    expect(host().textContent).toContain('Excellent guide');
+  });
+
+  it('validates and submits a travel report, then shows confirmation', () => {
+    travelResponse$.next(travel);
+    fixture.detectChanges();
+    const button = host().querySelector('button.btn-outline-danger') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const textarea = host().querySelector('#travel-report-reason') as HTMLTextAreaElement;
+    textarea.value = 'Unsafe activity';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button.click();
+    fixture.detectChanges();
+
+    expect(reportRequest).toHaveBeenCalledWith('TRAVEL', 'travel-1', 'Unsafe activity');
+    expect(host().textContent).not.toContain('Report sent');
+    reportResponse$.next({
+      id: 'report-1',
+      reporterId: 'traveler-1',
+      targetType: 'TRAVEL',
+      targetId: travel.id,
+      reason: 'Unsafe activity',
+      createdAt: '2027-01-01T00:00:00Z',
+    });
+    fixture.detectChanges();
+    expect(host().textContent).toContain('Report sent');
+  });
+
+  it('shows an error when the travel report is refused', () => {
+    travelResponse$.next(travel);
+    fixture.detectChanges();
+    reportRequest.mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 503,
+            error: { detail: 'Reports are unavailable.' },
+          }),
+      ),
+    );
+    const textarea = host().querySelector('#travel-report-reason') as HTMLTextAreaElement;
+    textarea.value = 'Unsafe activity';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (host().querySelector('button.btn-outline-danger') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(host().textContent).toContain('Reports are unavailable.');
+    expect(host().textContent).not.toContain('Report sent');
   });
 
   it('shows not-found and server-error messages', () => {

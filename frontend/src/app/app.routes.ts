@@ -14,6 +14,12 @@ import { TravelBrowsePage } from './features/travels/travel-browse-page';
 import { TravelDetailPage } from './features/travels/travel-detail-page';
 import { PaymentMethodsPage } from './features/payment-methods/payment-methods-page';
 import { AppShell } from './layout/app-shell';
+import {
+  FeedbackListPage,
+  ManagerPage,
+  ReportsPage,
+  TravelerProfilePage,
+} from './features/feedback/feedback-pages';
 
 function roleRoute(
   path: string,
@@ -65,7 +71,7 @@ export const routes: Routes = [
       roleRoute('users', UsersPage, ADMIN_DASHBOARD_ROLES),
 
       roleRoute('travelers', TravelersPage, TRAVEL_MANAGEMENT_ROLES),
-      comingSoonRoute('travelers/:id', 'Traveler profile', ['TRAVEL_MANAGER']),
+      roleRoute('travelers/:id', TravelerProfilePage, ['TRAVEL_MANAGER']),
 
       roleRoute('travels', TravelsPage, TRAVEL_MANAGEMENT_ROLES),
 
@@ -73,12 +79,12 @@ export const routes: Routes = [
       roleRoute('browse/:id', TravelDetailPage, ALL_ROLES),
 
       roleRoute('my-trips', MyTripsPage, ['TRAVELER']),
-      comingSoonRoute('profile', 'My profile', ['TRAVELER']),
-      comingSoonRoute('managers/:id', 'Manager page', ALL_ROLES),
+      roleRoute('profile', TravelerProfilePage, ALL_ROLES),
+      roleRoute('managers/:id', ManagerPage, ALL_ROLES),
       comingSoonRoute('dashboard', 'Dashboard', ['TRAVEL_MANAGER']),
-      comingSoonRoute('feedback', 'Feedback', ['TRAVEL_MANAGER']),
+      roleRoute('feedback', FeedbackListPage, ['TRAVEL_MANAGER']),
       roleRoute('payment-methods', PaymentMethodsPage, ADMIN_DASHBOARD_ROLES),
-      comingSoonRoute('reports', 'Reports', ['ADMIN']),
+      roleRoute('reports', ReportsPage, ['ADMIN']),
     ],
   },
   {

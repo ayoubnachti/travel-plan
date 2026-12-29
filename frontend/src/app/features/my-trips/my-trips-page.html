@@ -156,6 +156,47 @@
         } @else {
           <p class="text-secondary small mt-3 mb-0 trip-closed">{{ closedReason(trip) }}</p>
         }
+      } @else if (section === 'past') {
+        @if (rated()[trip.travelId]) {
+          <p class="text-success small mt-3 mb-0">
+            Your rating: {{ ratings()[trip.travelId] }} / 5
+          </p>
+          @if (comments()[trip.travelId]) {
+            <p class="small">{{ comments()[trip.travelId] }}</p>
+          }
+        } @else {
+          <div class="mt-3">
+            <label class="form-label" [for]="'rating-' + trip.travelId">Rate this trip</label>
+            <select
+              class="form-select form-select-sm"
+              [id]="'rating-' + trip.travelId"
+              [value]="ratings()[trip.travelId] ?? 5"
+              (change)="updateRating(trip.travelId, $any($event.target).value)"
+            >
+              <option [value]="5">5 — Excellent</option>
+              <option [value]="4">4 — Good</option>
+              <option [value]="3">3 — Average</option>
+              <option [value]="2">2 — Poor</option>
+              <option [value]="1">1 — Very poor</option>
+            </select>
+            <label class="form-label mt-2" [for]="'comment-' + trip.travelId"
+              >Comment (optional)</label
+            >
+            <textarea
+              class="form-control"
+              maxlength="2000"
+              [id]="'comment-' + trip.travelId"
+              [value]="comments()[trip.travelId] ?? ''"
+              (input)="updateComment(trip.travelId, $any($event.target).value)"
+            ></textarea>
+            @if (feedbackError()[trip.travelId]) {
+              <p class="text-danger small mt-1">{{ feedbackError()[trip.travelId] }}</p>
+            }
+            <button class="btn btn-sm btn-primary mt-2" type="button" (click)="rate(trip)">
+              Submit rating
+            </button>
+          </div>
+        }
       }
     </div>
   </article>
