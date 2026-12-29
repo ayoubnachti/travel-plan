@@ -114,10 +114,16 @@ export class MyTripsPage {
 
   rate(trip: MyTrip): void {
     const rating = this.ratings()[trip.travelId] ?? 5;
-    this.feedbackService.rate(trip.travelId, rating, this.comments()[trip.travelId] ?? '').subscribe({
-      next: () => this.rated.update((value) => ({ ...value, [trip.travelId]: true })),
-      error: (error: unknown) => this.feedbackError.update((value) => ({ ...value, [trip.travelId]: problemMessage(error, 'Unable to submit feedback.') })),
-    });
+    this.feedbackService
+      .rate(trip.travelId, rating, this.comments()[trip.travelId] ?? '')
+      .subscribe({
+        next: () => this.rated.update((value) => ({ ...value, [trip.travelId]: true })),
+        error: (error: unknown) =>
+          this.feedbackError.update((value) => ({
+            ...value,
+            [trip.travelId]: problemMessage(error, 'Unable to submit feedback.'),
+          })),
+      });
   }
 
   /** Why an upcoming trip with details has no Cancel button. */

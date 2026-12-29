@@ -14,7 +14,12 @@ import { TravelBrowsePage } from './features/travels/travel-browse-page';
 import { TravelDetailPage } from './features/travels/travel-detail-page';
 import { PaymentMethodsPage } from './features/payment-methods/payment-methods-page';
 import { AppShell } from './layout/app-shell';
-import { FeedbackListPage, ManagerPage, ReportsPage, TravelerProfilePage } from './features/feedback/feedback-pages';
+import {
+  FeedbackListPage,
+  ManagerPage,
+  ReportsPage,
+  TravelerProfilePage,
+} from './features/feedback/feedback-pages';
 
 function roleRoute(
   path: string,
