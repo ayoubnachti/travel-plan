@@ -56,7 +56,7 @@ class BookingApplicationTests {
         void flywayCreatesTheBookingFeedbackReportsAndOutboxTables() {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success",
                                 Integer.class))
-                                .isEqualTo(4);
+                                .isEqualTo(5);
                 assertThat(jdbc.queryForObject(
                                 "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
                                                 + " AND table_name IN ('travel_seats', 'bookings', 'processed_events', 'travel_copies',"

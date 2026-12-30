@@ -358,7 +358,7 @@ write `booking.*` ([data-stores.md](ops/data-stores.md)).
 
 ## Booking and feedback events (L9)
 
-Booking V4 adds `outbox_events`. A successful booking insert records `booking.confirmed` in the same
+Booking V5 adds `outbox_events`. A successful booking insert records `booking.confirmed` in the same
 transaction. A cancellation records `booking.cancelled` only when a currently `CONFIRMED` row was
 changed to `CANCELLED`; cancelling a `PENDING` booking emits no event. A feedback insert records
 `feedback.saved` in the same transaction. The bodies match [contract section 7](contracts.md#bookingconfirmed-and-bookingcancelled-from-booking-l9):

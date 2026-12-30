@@ -21,7 +21,7 @@ and start date. Their `reasons` arrays are empty because there is no personal hi
 ## Event projection
 
 PostgreSQL is authoritative. Booking writes `booking.confirmed`, `booking.cancelled`, and
-`feedback.saved` records into its V4 transactional outbox alongside the booking or feedback change.
+`feedback.saved` records into its V5 transactional outbox alongside the booking or feedback change.
 The relay sends them to durable `booking.events`; RabbitMQ confirmations control when an outbox row
 is marked as published. `POST /api/bookings/republish` is ADMIN-only and writes fresh outbox events
 from retained booking and feedback history so a new graph can be populated.
