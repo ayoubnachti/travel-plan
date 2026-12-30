@@ -82,8 +82,11 @@ Every error body is `application/problem+json`.
 3. **Save:** the payment is saved as `CREATED` after PayPal answers. No database transaction is open
    during the HTTP calls. If the save fails (500), the order is never approved and no money moves.
 
-Timeouts: `travel` 1 s connect and 2 s read, PayPal 2 s connect and 3 s read (the gateway gives up
-after 5 s). A timeout, a 4xx, a 5xx or an answer without an order id is 503; the log gets the
+Timeouts: `travel` 1 s connect and 2 s read (the gateway gives up after 5 s). PayPal: 2 s connect for
+every call; 3 s read for the token, create order and read order; **10 s read for capture and
+refund**. A real card capture took more than 3 s at PayPal. `booking` stops waiting after 4 s and
+keeps the booking `PENDING`, but `payment` still gets PayPal's answer and saves it, so the next
+identical request is answered from the row. A timeout, a 4xx, a 5xx or an answer without an order id is 503; the log gets the
 status, PayPal's `debug_id` and the issue names. A call without an answer (any PayPal call) logs the
 exception's class, the class of its root cause (`HttpConnectTimeoutException`, `HttpTimeoutException`,
 `UnknownHostException`...) and how many milliseconds it took, never the request, its headers or its
@@ -158,7 +161,9 @@ for the same payment at once (a retry, or a cancel during a capture).
 - **One at a time:** each request locks the payment row (`SELECT ... FOR UPDATE NOWAIT`). A row
   that is already locked is 503 "being processed" at once. The transaction stays open during the
   PayPal call on purpose (unlike `POST /api/payments`), so a refund can't pass a capture that is
-  still running; PayPal's 2 s and 3 s timeouts limit how long the connection is held.
+  still running. PayPal's timeouts limit how long the row and the database connection are held: up to
+  2 s + 10 s for a capture or a refund (plus 2 s + 3 s when the order is read first). A request that
+  arrives meanwhile gets 503 "being processed" at once.
 - **The row answers first:** a payment that is `CAPTURED`, `REFUNDED`, `CLOSED` or `REFUSED`
   answers from the database, without calling PayPal.
 - **PayPal's request id:** a repeated call with the same `PayPal-Request-Id` gets PayPal's first

@@ -3,7 +3,9 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Subject } from 'rxjs';
 
-import { MyTrip, MyTripTravel } from '../../core/bookings/booking.models';
+import { Booking, MyTrip, MyTripTravel } from '../../core/bookings/booking.models';
+import { CONFIRMING_MESSAGE } from '../../core/bookings/confirm-booking';
+import { STILL_PENDING_MESSAGE } from '../../core/bookings/subscribe-result';
 import { AuthService } from '../../core/auth/auth.service';
 import { Feedback, FeedbackService, TravelerStats } from '../../core/feedback/feedback.service';
 import { BookingsService } from '../../core/bookings/bookings.service';
@@ -44,8 +46,18 @@ describe('MyTripsPage', () => {
     response$: Subject<Feedback>;
   }[];
   let travelerRequests: Subject<TravelerStats>[];
+  let finishRequests: {
+    travelId: string;
+    paymentId: string | undefined;
+    response$: Subject<Booking>;
+  }[];
 
   const bookingsServiceMock = {
+    subscribe: (travelId: string, paymentId?: string) => {
+      const response$ = new Subject<Booking>();
+      finishRequests.push({ travelId, paymentId, response$ });
+      return response$.asObservable();
+    },
     myTrips: () => {
       const response$ = new Subject<MyTrip[]>();
       loadRequests.push(response$);
@@ -75,6 +87,7 @@ describe('MyTripsPage', () => {
     removeRequests = [];
     ratingRequests = [];
     travelerRequests = [];
+    finishRequests = [];
 
     await TestBed.configureTestingModule({
       imports: [MyTripsPage],
@@ -187,7 +200,9 @@ describe('MyTripsPage', () => {
       /Jan 20, 2027\s+–\s+Jan 26, 2027/,
     );
     expect(paid.querySelector('.trip-status')?.textContent?.trim()).toBe('Confirmed');
-    expect(paid.querySelector('.trip-amount')?.textContent?.trim()).toBe('Paid €499.00');
+    expect(paid.querySelector('.trip-amount')?.textContent?.trim()).toBe(
+      'Paid €499.00 with PayPal',
+    );
 
     expect(card('Atlas hike').querySelector('.trip-status')?.textContent?.trim()).toBe(
       'Payment pending',
@@ -202,7 +217,9 @@ describe('MyTripsPage', () => {
     expect(cancelled.querySelector('.trip-status')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
       'Cancelled on Jan 5, 2027',
     );
-    expect(cancelled.querySelector('.trip-amount')?.textContent?.trim()).toBe('Paid €120.00');
+    expect(cancelled.querySelector('.trip-amount')?.textContent?.trim()).toBe(
+      'Paid €120.00, refunded',
+    );
     expect(button(cancelled, 'Cancel')).toBeUndefined();
   });
 
@@ -448,5 +465,229 @@ describe('MyTripsPage', () => {
     fixture.detectChanges();
 
     expect(card('Past trip').textContent).toContain('You have already rated this trip.');
+  });
+
+  describe('payments', () => {
+    function pending(
+      id: string,
+      details: MyTripTravel | null,
+      changes: Partial<MyTrip> = {},
+    ): MyTrip {
+      return trip(id, details, { status: 'PENDING', paymentId: `payment-${id}`, ...changes });
+    }
+
+    function finishMessage(): string | undefined {
+      return element().querySelector('.finish-message')?.textContent?.trim();
+    }
+
+    function answerFinish(booking: Partial<Booking>): void {
+      const request = finishRequests.at(-1)!;
+      request.response$.next({ ...trip('x', null), ...booking });
+      request.response$.complete();
+      fixture.detectChanges();
+    }
+
+    function failFinish(status: number, detail?: string): void {
+      finishRequests
+        .at(-1)!
+        .response$.error(new HttpErrorResponse({ status, error: detail ? { detail } : null }));
+      fixture.detectChanges();
+    }
+
+    it('says "with card" for a card payment', () => {
+      render([
+        trip('card', travel('Card trip', '2027-01-20', '2027-01-26'), {
+          amountPaid: 1290,
+          paidWith: 'CARD',
+        }),
+      ]);
+
+      expect(card('Card trip').querySelector('.trip-amount')?.textContent?.trim()).toBe(
+        'Paid €1,290.00 with card',
+      );
+    });
+
+    it('says how much comes back in the cancel question of a paid trip, and nothing for a free one', () => {
+      render([
+        trip('paid', travel('Paid', '2027-01-20', '2027-01-26'), {
+          amountPaid: 1290,
+          paidWith: 'PAYPAL',
+          canCancel: true,
+        }),
+        trip('free', travel('Free', '2027-01-21', '2027-01-26'), { canCancel: true }),
+      ]);
+
+      button(card('Paid'), 'Cancel')!.click();
+      fixture.detectChanges();
+      expect(card('Paid').querySelector('.cancel-question')?.textContent?.trim()).toBe(
+        'Cancel your trip "Paid"? You will get €1,290.00 back.',
+      );
+
+      button(card('Paid'), 'Keep trip')!.click();
+      button(card('Free'), 'Cancel')!.click();
+      fixture.detectChanges();
+      expect(card('Free').querySelector('.cancel-question')?.textContent?.trim()).toBe(
+        'Cancel your trip "Free"?',
+      );
+    });
+
+    it('shows Finish payment next to Cancel on an upcoming PENDING trip, and not on a confirmed one', () => {
+      render([
+        pending('pending', travel('Pending', '2027-01-20', '2027-01-26'), { canCancel: true }),
+        trip('done', travel('Done', '2027-01-21', '2027-01-26'), { canCancel: true }),
+      ]);
+
+      const actions = card('Pending').querySelectorAll('button');
+      expect(Array.from(actions, (action) => action.textContent!.trim())).toEqual([
+        'Finish payment',
+        'Cancel',
+      ]);
+      expect(button(card('Pending'), 'Finish payment')!.getAttribute('aria-label')).toBe(
+        'Finish payment for Pending',
+      );
+      expect(button(card('Done'), 'Finish payment')).toBeUndefined();
+    });
+
+    it('shows Finish payment on a PENDING trip that can no longer be cancelled', () => {
+      render([pending('late', travel('Late', '2027-01-11', '2027-01-26'))]);
+
+      expect(button(card('Late'), 'Finish payment')).toBeDefined();
+      expect(button(card('Late'), 'Cancel')).toBeUndefined();
+      expect(card('Late').querySelector('.trip-closed')).not.toBeNull();
+    });
+
+    it('shows Finish payment instead of the rating form on a past PENDING trip', () => {
+      render([pending('past', travel('Past pending', '2026-12-01', '2026-12-07'))]);
+
+      expect(button(card('Past pending'), 'Finish payment')).toBeDefined();
+      expect(button(card('Past pending'), 'Submit rating')).toBeUndefined();
+    });
+
+    it('sends the trip own travel and payment once, then reloads on CONFIRMED', () => {
+      render([pending('p', travel('Pending', '2027-01-20', '2027-01-26'), { canCancel: true })]);
+
+      button(card('Pending'), 'Finish payment')!.click();
+      button(card('Pending'), 'Finish payment')?.click();
+      fixture.detectChanges();
+
+      expect(finishRequests).toHaveLength(1);
+      expect(finishRequests[0]).toMatchObject({ travelId: 'travel-p', paymentId: 'payment-p' });
+      expect(button(card('Pending'), 'Finishing payment...')?.disabled).toBe(true);
+      expect(button(card('Pending'), 'Cancel')?.disabled).toBe(true);
+
+      answerFinish({ status: 'CONFIRMED' });
+
+      expect(loadRequests).toHaveLength(2);
+      expect(finishMessage()).toBeUndefined();
+    });
+
+    describe('while booking answers PENDING (fake timers)', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+        render([
+          pending('p', travel('Pending', '2027-01-20', '2027-01-26'), { canCancel: true }),
+          pending('q', travel('Other', '2027-02-20', '2027-02-26')),
+        ]);
+        button(card('Pending'), 'Finish payment')!.click();
+        answerFinish({ status: 'PENDING' });
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      function confirmingText(): string | undefined {
+        return element().querySelector('.finish-status .finish-confirming')?.textContent?.trim();
+      }
+
+      it('shows the confirming state with every pay button off, and is confirmed on the 2nd try', () => {
+        expect(confirmingText()).toBe(CONFIRMING_MESSAGE);
+        expect(element().querySelector('.finish-status')!.getAttribute('aria-live')).toBe('polite');
+        expect(element().querySelector('.finish-confirming .spinner-border')).not.toBeNull();
+        expect(button(card('Pending'), 'Finishing payment...')?.disabled).toBe(true);
+        expect(button(card('Other'), 'Finish payment')?.disabled).toBe(true);
+        expect(button(card('Pending'), 'Cancel')?.disabled).toBe(true);
+
+        vi.advanceTimersByTime(2999);
+        expect(finishRequests).toHaveLength(1);
+        vi.advanceTimersByTime(1);
+        expect(finishRequests).toHaveLength(2);
+        expect(finishRequests[1]).toMatchObject({ travelId: 'travel-p', paymentId: 'payment-p' });
+
+        answerFinish({ status: 'CONFIRMED' });
+
+        expect(loadRequests).toHaveLength(2);
+        expect(confirmingText()).toBeUndefined();
+        expect(finishMessage()).toBeUndefined();
+      });
+
+      it('says there is still no answer after 5 resends that all answer PENDING, without reloading', () => {
+        for (let resend = 1; resend <= 5; resend++) {
+          vi.advanceTimersByTime(3000);
+          answerFinish({ status: 'PENDING' });
+        }
+        vi.advanceTimersByTime(60_000);
+
+        expect(finishRequests).toHaveLength(6);
+        expect(finishMessage()).toBe(STILL_PENDING_MESSAGE);
+        expect(loadRequests).toHaveLength(1);
+        expect(confirmingText()).toBeUndefined();
+        expect(button(card('Pending'), 'Finish payment')?.disabled).toBe(false);
+      });
+
+      it("stops on a 402 during the resending, shows the API's detail and reloads", () => {
+        vi.advanceTimersByTime(3000);
+        failFinish(402, 'PayPal refused the payment.');
+        vi.advanceTimersByTime(60_000);
+
+        expect(finishRequests).toHaveLength(2);
+        expect(finishMessage()).toBe('PayPal refused the payment.');
+        expect(loadRequests).toHaveLength(2);
+        expect(confirmingText()).toBeUndefined();
+      });
+
+      it('stops on a 504 during the resending, with a message and nothing changed', () => {
+        vi.advanceTimersByTime(3000);
+        failFinish(504);
+        vi.advanceTimersByTime(60_000);
+
+        expect(finishRequests).toHaveLength(2);
+        expect(finishMessage()).toBeTruthy();
+        expect(loadRequests).toHaveLength(1);
+      });
+
+      it('sends nothing more when the page is destroyed during the wait', () => {
+        fixture.destroy();
+        vi.advanceTimersByTime(60_000);
+
+        expect(finishRequests).toHaveLength(1);
+      });
+    });
+
+    it.each([402, 404, 409])("on %i shows the API's detail, then reloads", (status) => {
+      render([pending('p', travel('Pending', '2027-01-20', '2027-01-26'))]);
+      button(card('Pending'), 'Finish payment')!.click();
+
+      failFinish(status, 'The payment was refused.');
+      expect(finishMessage()).toBe('The payment was refused.');
+      expect(loadRequests).toHaveLength(2);
+
+      answerLoad([]);
+      expect(finishMessage()).toBe('The payment was refused.');
+      expect(element().querySelector('.finish-message')?.getAttribute('role')).toBe('alert');
+    });
+
+    it.each([0, 503, 504])('on %i shows a message and changes nothing', (status) => {
+      render([pending('p', travel('Pending', '2027-01-20', '2027-01-26'))]);
+      button(card('Pending'), 'Finish payment')!.click();
+
+      failFinish(status);
+
+      expect(finishMessage()).toBeTruthy();
+      expect(loadRequests).toHaveLength(1);
+      expect(card('Pending').querySelector('.trip-status')?.textContent?.trim()).toBe(
+        'Payment pending',
+      );
+    });
   });
 });

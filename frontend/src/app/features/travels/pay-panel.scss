@@ -1,0 +1,17 @@
+// PayPal's card fields are iframes: their containers keep a fixed height, so the form does not
+// jump while they load.
+.pay-card-field {
+  height: 3.5rem;
+}
+
+.pay-paypal,
+.pay-card {
+  max-width: 28rem;
+}
+
+.pay-card fieldset {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}

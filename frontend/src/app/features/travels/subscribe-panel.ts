@@ -1,11 +1,12 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, InjectionToken, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import {
+  EMPTY,
   Observable,
   Subject,
   catchError,
+  concatMap,
   distinctUntilChanged,
   forkJoin,
   map,
@@ -16,11 +17,19 @@ import {
 
 import { CurrentUser } from '../../core/auth/auth.models';
 import { AuthService } from '../../core/auth/auth.service';
-import { MyTrip, PlacesLeft } from '../../core/bookings/booking.models';
+import { Booking, MyTrip, PlacesLeft } from '../../core/bookings/booking.models';
 import { BookingsService } from '../../core/bookings/bookings.service';
+import { CONFIRMING_MESSAGE, subscribeAndConfirm } from '../../core/bookings/confirm-booking';
+import {
+  FINISH_NO_ANSWER_MESSAGE,
+  STILL_PENDING_MESSAGE,
+  noAnswer,
+  notBooked,
+} from '../../core/bookings/subscribe-result';
 import { subscriptionsOpen } from '../../core/bookings/subscription-window';
 import { problemMessage } from '../../core/http/problem-message';
 import { Travel } from '../../core/travels/travel.models';
+import { PayPanel } from './pay-panel';
 
 /** The current time. Tests replace it to fix "today". */
 export const SUBSCRIBE_PANEL_NOW = new InjectionToken<() => Date>('SUBSCRIBE_PANEL_NOW', {
@@ -30,7 +39,7 @@ export const SUBSCRIBE_PANEL_NOW = new InjectionToken<() => Date>('SUBSCRIBE_PAN
 
 /** What the panel shows under the places line: the first case of the brief's table that is true. */
 export type SubscribeStatus =
-  'loading' | 'error' | 'manager' | 'subscribed' | 'closed' | 'full' | 'open';
+  'loading' | 'error' | 'manager' | 'pending' | 'subscribed' | 'closed' | 'full' | 'open';
 
 type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
@@ -44,7 +53,11 @@ function firstError(...results: Attempt<unknown>[]): { error: unknown } | null {
   return null;
 }
 
-type Action = 'load' | 'subscribe';
+/**
+ * `load` shows the loading text. `refresh` reloads the places and `/me` in place, so the pay
+ * panel and the message stay. `places` reloads only the places.
+ */
+type Action = 'load' | 'refresh' | 'places' | 'subscribe' | 'finish';
 
 function attempt<T>(source: Observable<T>): Observable<Attempt<T>> {
   return source.pipe(
@@ -53,14 +66,9 @@ function attempt<T>(source: Observable<T>): Observable<Attempt<T>> {
   );
 }
 
-/** After these the booking may exist anyway, so what `/me` says wins over the error. */
-function bookingMayExist(error: unknown): boolean {
-  return error instanceof HttpErrorResponse && [0, 503, 504].includes(error.status);
-}
-
 @Component({
   selector: 'app-subscribe-panel',
-  imports: [RouterLink],
+  imports: [PayPanel, RouterLink],
   templateUrl: './subscribe-panel.html',
 })
 export class SubscribePanel {
@@ -78,12 +86,24 @@ export class SubscribePanel {
   readonly places = signal<PlacesLeft | null>(null);
   readonly placesFailed = signal(false);
   readonly subscribing = signal(false);
+  /** Shown above the status. It lives here, so a reload can't take it away with the pay panel. */
   readonly subscribeError = signal('');
+  /** My `PENDING` booking on this travel: the place is kept, the payment is not finished. */
+  readonly pendingBooking = signal<Booking | null>(null);
+  /** A pay panel attempt is open: nothing may remove the panel until it ends. */
+  readonly paying = signal(false);
+  readonly finishing = signal(false);
+  /** Finish payment got `PENDING`: the same request is sent again by itself. */
+  readonly confirming = signal(false);
+  readonly confirmingMessage = CONFIRMING_MESSAGE;
 
   readonly status = computed<SubscribeStatus>(() => {
     const travel = this.travel();
     const places = this.places();
 
+    if (this.paying()) {
+      return 'open';
+    }
     if (this.loading()) {
       return 'loading';
     }
@@ -92,6 +112,9 @@ export class SubscribePanel {
     }
     if (this.user()?.id === travel.managerId) {
       return 'manager';
+    }
+    if (this.pendingBooking()) {
+      return 'pending';
     }
     if (this.subscribed()) {
       return 'subscribed';
@@ -116,9 +139,7 @@ export class SubscribePanel {
           this.reset();
           return this.actions.pipe(
             startWith<Action>('load'),
-            switchMap((action) =>
-              action === 'load' ? this.loadAll(travelId) : this.runSubscribe(travelId),
-            ),
+            switchMap((action) => this.run(action, travelId)),
           );
         }),
         takeUntilDestroyed(),
@@ -127,15 +148,69 @@ export class SubscribePanel {
   }
 
   retry(): void {
-    this.actions.next('load');
+    if (!this.paying()) {
+      this.actions.next('load');
+    }
   }
 
+  /** Reloads the places and `/me` without the loading text: the pay panel stays. */
+  refresh(): void {
+    this.actions.next('refresh');
+  }
+
+  /** Free travels only: a paid one goes through the pay panel. */
   subscribe(): void {
-    if (this.subscribing() || this.status() !== 'open') {
+    if (this.subscribing() || this.status() !== 'open' || this.travel().price > 0) {
       return;
     }
     this.subscribing.set(true);
     this.actions.next('subscribe');
+  }
+
+  /** Sends `POST /api/bookings` again with the `PENDING` booking's own `paymentId`. */
+  finishPayment(): void {
+    if (this.finishing() || this.status() !== 'pending' || !this.pendingBooking()?.paymentId) {
+      return;
+    }
+    this.finishing.set(true);
+    this.subscribeError.set('');
+    this.actions.next('finish');
+  }
+
+  onAttempt(open: boolean): void {
+    this.paying.set(open);
+    if (open) {
+      this.subscribeError.set('');
+    }
+  }
+
+  /** The pay panel subscribed: `CONFIRMED`, or `PENDING` when the payment's result is not known. */
+  onBooked(booking: Booking): void {
+    this.paying.set(false);
+    this.applyBooking(booking);
+    this.actions.next('places');
+  }
+
+  /** 402, 404 or 409 from the pay panel: keep its message here, then reload in place. */
+  onPayFailed(message: string): void {
+    this.paying.set(false);
+    this.subscribeError.set(message);
+    this.refresh();
+  }
+
+  private run(action: Action, travelId: string): Observable<void> {
+    switch (action) {
+      case 'load':
+        return this.loadAll(travelId);
+      case 'refresh':
+        return this.refreshAll(travelId);
+      case 'places':
+        return this.reloadPlaces(travelId);
+      case 'subscribe':
+        return this.runSubscribe(travelId);
+      case 'finish':
+        return this.runFinish(travelId);
+    }
   }
 
   private reset(): void {
@@ -147,6 +222,10 @@ export class SubscribePanel {
     this.placesFailed.set(false);
     this.subscribing.set(false);
     this.subscribeError.set('');
+    this.pendingBooking.set(null);
+    this.paying.set(false);
+    this.finishing.set(false);
+    this.confirming.set(false);
   }
 
   /** The loading text stays until the current user, `/me` and the places have all answered or failed. */
@@ -174,6 +253,25 @@ export class SubscribePanel {
     );
   }
 
+  /** `/me` and the places again, in place. A failed `/me` keeps what the panel showed. */
+  private refreshAll(travelId: string): Observable<void> {
+    return forkJoin({
+      trips: attempt(this.bookingsService.myTrips()),
+      places: attempt(this.bookingsService.places(travelId)),
+    }).pipe(
+      map(({ trips, places }) => {
+        this.applyTrips(travelId, trips);
+        this.applyPlaces(places);
+      }),
+    );
+  }
+
+  private reloadPlaces(travelId: string): Observable<void> {
+    return attempt(this.bookingsService.places(travelId)).pipe(
+      map((places) => this.applyPlaces(places)),
+    );
+  }
+
   private runSubscribe(travelId: string): Observable<void> {
     this.subscribeError.set('');
 
@@ -181,9 +279,8 @@ export class SubscribePanel {
       switchMap(() => {
         this.subscribed.set(true);
         this.subscribing.set(false);
-        return attempt(this.bookingsService.places(travelId));
+        return this.reloadPlaces(travelId);
       }),
-      map((places) => this.applyPlaces(places)),
       catchError((error: unknown) =>
         // The view and the disabled button stay as they are until `/me` and the places answer,
         // then everything changes at once: no status text flashes in between.
@@ -197,7 +294,7 @@ export class SubscribePanel {
             );
             this.applyTrips(travelId, trips);
             this.applyPlaces(places);
-            const meWins = bookingMayExist(error) && this.subscribed();
+            const meWins = noAnswer(error) && this.subscribed();
             this.subscribeError.set(
               meWins ? '' : problemMessage(error, 'Unable to subscribe to this travel.'),
             );
@@ -208,12 +305,52 @@ export class SubscribePanel {
     );
   }
 
+  private runFinish(travelId: string): Observable<void> {
+    const paymentId = this.pendingBooking()?.paymentId ?? '';
+
+    return subscribeAndConfirm(() => this.bookingsService.subscribe(travelId, paymentId)).pipe(
+      concatMap(({ booking, final }) => {
+        // PENDING: the same request goes again by itself; Finish payment stays off meanwhile.
+        this.confirming.set(!final);
+        if (!final) {
+          return EMPTY;
+        }
+        this.finishing.set(false);
+        if (booking.status === 'PENDING') {
+          this.subscribeError.set(STILL_PENDING_MESSAGE);
+          return of(undefined);
+        }
+        this.applyBooking(booking);
+        return this.reloadPlaces(travelId);
+      }),
+      catchError((error: unknown) => {
+        this.confirming.set(false);
+        if (!notBooked(error)) {
+          // No answer, or another error: nothing has changed.
+          this.subscribeError.set(problemMessage(error, FINISH_NO_ANSWER_MESSAGE));
+          this.finishing.set(false);
+          return of(undefined);
+        }
+        // The booking is gone: keep why, then show what the API has now.
+        this.subscribeError.set(problemMessage(error, 'This payment can no longer be finished.'));
+        return this.refreshAll(travelId).pipe(map(() => this.finishing.set(false)));
+      }),
+    );
+  }
+
+  private applyBooking(booking: Booking): void {
+    this.subscribed.set(booking.status !== 'CANCELLED');
+    this.pendingBooking.set(booking.status === 'PENDING' ? booking : null);
+  }
+
   private applyTrips(travelId: string, trips: Attempt<MyTrip[]>): void {
     if (trips.ok) {
       // A cancelled booking does not count: the user can subscribe again.
-      this.subscribed.set(
-        trips.value.some((trip) => trip.travelId === travelId && trip.status !== 'CANCELLED'),
+      const active = trips.value.find(
+        (trip) => trip.travelId === travelId && trip.status !== 'CANCELLED',
       );
+      this.subscribed.set(!!active);
+      this.pendingBooking.set(active?.status === 'PENDING' ? active : null);
     }
   }
 

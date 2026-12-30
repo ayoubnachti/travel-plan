@@ -37,9 +37,10 @@ export interface AddBookingRequest {
   userId: string;
 }
 
-/** `POST /api/bookings` to subscribe myself. `paymentId` comes in L7. */
+/** `POST /api/bookings` to subscribe myself. `paymentId` only when the travel is not free (L7). */
 export interface SubscribeRequest {
   travelId: string;
+  paymentId?: string;
 }
 
 /** `GET /api/bookings/places`. `placesLeft` is a hint, never below 0. */

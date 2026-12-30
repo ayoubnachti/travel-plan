@@ -207,6 +207,31 @@ describe('PaymentMethodsPage', () => {
       expect(listSpy).toHaveBeenCalledTimes(2);
     });
 
+    it('should offer Card in the provider list and create a CARD method', () => {
+      renderList([]);
+      click(button('Create payment method'));
+      const provider = find<HTMLSelectElement>('#payment-provider');
+
+      expect(Array.from(provider.options, (option) => [option.value, option.text])).toEqual([
+        ['STRIPE', 'Stripe'],
+        ['PAYPAL', 'PayPal'],
+        ['CARD', 'Card'],
+      ]);
+
+      provider.value = 'CARD';
+      provider.dispatchEvent(new Event('change'));
+      typeInto('#payment-display-name', 'Card');
+      fixture.detectChanges();
+      submitForm();
+
+      expect(host().textContent).not.toContain('Stripe is unavailable in Morocco.');
+      expect(createSpy).toHaveBeenCalledWith({
+        provider: 'CARD',
+        displayName: 'Card',
+        enabled: true,
+      });
+    });
+
     it('should show the 409 for an existing provider and keep the form open', () => {
       renderList();
       fillCreateForm();

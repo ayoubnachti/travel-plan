@@ -1,0 +1,132 @@
+<section class="pay-panel" aria-labelledby="pay-heading">
+  <h3 id="pay-heading" class="h6 fw-bold">
+    Subscribe and pay {{ travel().price | currency: 'EUR' }}
+  </h3>
+
+  <div class="pay-status" aria-live="polite">
+    @switch (state()) {
+      @case ('loading') {
+        <output class="d-block text-secondary">
+          <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+          Loading the payment form...
+        </output>
+      }
+      @case ('off') {
+        <p class="mb-0">{{ offMessage }}</p>
+      }
+      @case ('ready') {
+        @if (confirming()) {
+          <output class="d-block text-secondary mb-2 pay-confirming">
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+            {{ confirmingMessage }}
+          </output>
+        } @else if (busy()) {
+          <output class="d-block text-secondary mb-2 pay-busy">
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+            Processing your payment...
+          </output>
+        }
+        @if (nothingToPayWith()) {
+          <p class="mb-2">{{ nothingMessage }}</p>
+        }
+      }
+    }
+  </div>
+
+  @if (state() === 'failed') {
+    <div class="alert alert-danger mb-0 pay-load-error" role="alert">
+      {{ loadError() }}
+      <button class="btn btn-sm btn-outline-danger ms-2" type="button" (click)="retry()">
+        Retry
+      </button>
+    </div>
+  }
+
+  @if (state() === 'ready') {
+    @if (message()) {
+      <div class="alert alert-danger mb-3 pay-message" role="alert">{{ message() }}</div>
+    }
+
+    @if (unfinished(); as pending) {
+      <div class="alert alert-warning mb-3 pay-unfinished" role="alert">
+        {{ notFinishedMessage }}
+        @if (pending.notCharged) {
+          {{ notChargedMessage }}
+        }
+        <button
+          class="btn btn-sm btn-outline-dark ms-2"
+          type="button"
+          [disabled]="busy()"
+          (click)="tryAgain()"
+        >
+          Try again
+        </button>
+      </div>
+    }
+
+    @if (paypalReady()) {
+      <div class="pay-paypal mb-3">
+        <paypal-button type="pay" [disabled]="locked()" (click)="payWithPayPal()"></paypal-button>
+      </div>
+    }
+
+    @if (cardOffered()) {
+      @if (cardUnavailable()) {
+        <p class="text-secondary mb-0 pay-card-unavailable">{{ cardUnavailableMessage }}</p>
+      } @else {
+        <form class="pay-card" novalidate (submit)="$event.preventDefault(); payWithCard()">
+          <fieldset [disabled]="locked()">
+            <legend class="h6">Pay by card</legend>
+            <div class="mb-2">
+              <span id="card-number-label" class="form-label d-block">Card number</span>
+              <div
+                #cardNumber
+                class="pay-card-field"
+                role="group"
+                aria-labelledby="card-number-label"
+              ></div>
+            </div>
+            <div class="row g-2 mb-2">
+              <div class="col-6">
+                <span id="card-expiry-label" class="form-label d-block">Expiry date</span>
+                <div
+                  #cardExpiry
+                  class="pay-card-field"
+                  role="group"
+                  aria-labelledby="card-expiry-label"
+                ></div>
+              </div>
+              <div class="col-6">
+                <span id="card-cvv-label" class="form-label d-block">Security code (CVV)</span>
+                <div
+                  #cardCvv
+                  class="pay-card-field"
+                  role="group"
+                  aria-labelledby="card-cvv-label"
+                ></div>
+              </div>
+            </div>
+            <div class="mb-3">
+              <label for="card-name" class="form-label">Name on card</label>
+              <input
+                id="card-name"
+                class="form-control"
+                autocomplete="cc-name"
+                required
+                [value]="cardName()"
+                (input)="cardName.set($any($event.target).value)"
+              />
+            </div>
+          </fieldset>
+          <button
+            class="btn btn-primary pay-card-submit"
+            type="submit"
+            [disabled]="!canPayByCard()"
+          >
+            Pay {{ travel().price | currency: 'EUR' }}
+          </button>
+        </form>
+      }
+    }
+  }
+</section>

@@ -135,6 +135,29 @@ describe('BookingsService', () => {
     );
   });
 
+  it('should send the payment id when there is one, and pass on a PENDING answer', () => {
+    service.subscribe('travel-1', 'payment-1').subscribe((booking) => {
+      expect(booking.status).toBe('PENDING');
+    });
+
+    const request = httpTesting.expectOne('/api/bookings');
+    expect(request.request.body).toEqual({ travelId: 'travel-1', paymentId: 'payment-1' });
+    request.flush(
+      {
+        id: 'booking-1',
+        travelId: 'travel-1',
+        userId: 'traveler-1',
+        createdAt: '2026-12-17T00:00:00Z',
+        status: 'PENDING',
+        amountPaid: 0,
+        paidWith: null,
+        paymentId: 'payment-1',
+        cancelledAt: null,
+      },
+      { status: 202, statusText: 'Accepted' },
+    );
+  });
+
   it('should remove a booking', () => {
     service.remove('booking-1').subscribe();
 
