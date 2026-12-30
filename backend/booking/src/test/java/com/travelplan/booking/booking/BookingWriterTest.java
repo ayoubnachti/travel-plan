@@ -171,6 +171,51 @@ class BookingWriterTest {
         verify(bookings, never()).cancelNow(any(), any());
     }
 
+    @Test
+    void confirmingPendingBookingPublishesOneConfirmedEvent() {
+        UUID id = UUID.randomUUID();
+        Booking confirmed = mock(Booking.class);
+
+        given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
+        given(bookings.confirmPendingNow(id, new BigDecimal("499.00"), PaidWith.CARD)).willReturn(1);
+        given(bookings.findById(id)).willReturn(Optional.of(confirmed));
+
+        boolean result = writer.confirmPending(id, TRAVEL, new BigDecimal("499.00"), PaidWith.CARD);
+
+        assertThat(result).isTrue();
+        verify(outbox).confirmed(confirmed);
+    }
+
+    @Test
+    void confirmingBookingThatIsNoLongerPendingPublishesNothing() {
+        UUID id = UUID.randomUUID();
+
+        given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
+        given(bookings.confirmPendingNow(id, new BigDecimal("499.00"), PaidWith.CARD)).willReturn(0);
+
+        boolean result = writer.confirmPending(id, TRAVEL, new BigDecimal("499.00"), PaidWith.CARD);
+
+        assertThat(result).isFalse();
+        verify(bookings, never()).findById(id);
+        verify(outbox, never()).confirmed(any());
+    }
+
+    @Test
+    void deletingPendingBookingReleasesPlaceWithoutPublishingEvent() {
+        UUID id = UUID.randomUUID();
+        row.tryBook(5);
+
+        given(seats.findByIdForUpdate(TRAVEL)).willReturn(Optional.of(row));
+        given(bookings.deletePendingNow(id)).willReturn(1);
+
+        boolean result = writer.deletePending(id, TRAVEL);
+
+        assertThat(result).isTrue();
+        assertThat(row.getBooked()).isZero();
+        verify(outbox, never()).confirmed(any());
+        verify(outbox, never()).cancelled(any());
+    }
+
     private static TravelInfo travel(int capacity, BigDecimal price) {
         return new TravelInfo(TRAVEL, "Desert week", START, START.plusDays(6), capacity, MANAGER, 7, price);
     }
