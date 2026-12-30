@@ -89,39 +89,25 @@
         <form class="pay-card" novalidate (submit)="$event.preventDefault(); payWithCard()">
           <fieldset [disabled]="locked()">
             <legend class="h6">Pay by card</legend>
-            <div class="mb-2">
-              <span id="card-number-label" class="form-label d-block">Card number</span>
-              <div
-                #cardNumber
-                class="pay-card-field"
-                role="group"
-                aria-labelledby="card-number-label"
-              ></div>
-            </div>
+            <fieldset class="mb-2">
+              <legend class="form-label fs-6">Card number</legend>
+              <div #cardNumber class="pay-card-field"></div>
+            </fieldset>
             <div class="row g-2 mb-2">
-              <div class="col-6">
-                <span id="card-expiry-label" class="form-label d-block">Expiry date</span>
-                <div
-                  #cardExpiry
-                  class="pay-card-field"
-                  role="group"
-                  aria-labelledby="card-expiry-label"
-                ></div>
-              </div>
-              <div class="col-6">
-                <span id="card-cvv-label" class="form-label d-block">Security code (CVV)</span>
-                <div
-                  #cardCvv
-                  class="pay-card-field"
-                  role="group"
-                  aria-labelledby="card-cvv-label"
-                ></div>
-              </div>
+              <fieldset class="col-6">
+                <legend class="form-label fs-6">Expiry date</legend>
+                <div #cardExpiry class="pay-card-field"></div>
+              </fieldset>
+              <fieldset class="col-6">
+                <legend class="form-label fs-6">Security code (CVV)</legend>
+                <div #cardCvv class="pay-card-field"></div>
+              </fieldset>
             </div>
             <div class="mb-3">
               <label for="card-name" class="form-label">Name on card</label>
               <input
                 id="card-name"
+                type="text"
                 class="form-control"
                 autocomplete="cc-name"
                 required

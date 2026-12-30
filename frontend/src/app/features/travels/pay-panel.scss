@@ -9,7 +9,9 @@
   max-width: 28rem;
 }
 
-.pay-card fieldset {
+// The outer fieldset only: the card fields' own fieldsets keep Bootstrap's reboot (no border,
+// no padding) and the grid's column padding.
+.pay-card > fieldset {
   border: 0;
   margin: 0;
   min-width: 0;

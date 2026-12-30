@@ -966,10 +966,13 @@ describe('PayPanel', () => {
       expect(label?.textContent?.trim()).toBe('Name on card');
       expect(nameInput().required).toBe(true);
 
-      for (const field of Array.from(element().querySelectorAll('.pay-card-field'))) {
-        const labelId = field.getAttribute('aria-labelledby')!;
-        expect(field.getAttribute('role')).toBe('group');
-        expect(element().querySelector(`#${labelId}`)?.textContent?.trim()).toBeTruthy();
+      const fields = Array.from(element().querySelectorAll('.pay-card-field'));
+      expect(fields.length).toBe(3);
+      for (const field of fields) {
+        // Its own fieldset (implicit role="group"), named by the legend.
+        const group = field.parentElement!;
+        expect(group.tagName).toBe('FIELDSET');
+        expect(group.querySelector(':scope > legend')?.textContent?.trim()).toBeTruthy();
       }
     });
 
