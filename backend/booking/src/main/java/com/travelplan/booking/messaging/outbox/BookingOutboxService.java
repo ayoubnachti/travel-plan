@@ -13,7 +13,10 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Writes booking and feedback events inside their caller's database transaction. */
+/**
+ * Writes booking and feedback events inside their caller's database
+ * transaction.
+ */
 @Service
 public class BookingOutboxService {
     static final String BOOKING_CONFIRMED = "booking.confirmed";
@@ -43,15 +46,15 @@ public class BookingOutboxService {
 
     public void feedbackSaved(UUID id, UUID travelId, UUID userId, int rating) {
         UUID eventId = UUID.randomUUID();
-        String payload = json.writeValueAsString(new FeedbackEvent(eventId, Instant.now(), id, travelId, userId,
-                rating));
+        String payload = json
+                .writeValueAsString(new FeedbackEvent(eventId, Instant.now(), id, travelId, userId, rating));
         repository.save(new OutboxEvent(eventId, id, FEEDBACK_SAVED, payload, currentTraceparent()));
     }
 
     private void bookingEvent(String type, Booking booking) {
         UUID eventId = UUID.randomUUID();
-        String payload = json.writeValueAsString(new BookingEvent(eventId, Instant.now(), booking.getId(),
-                booking.getTravelId(), booking.getUserId()));
+        String payload = json.writeValueAsString(
+                new BookingEvent(eventId, Instant.now(), booking.getId(), booking.getTravelId(), booking.getUserId()));
         repository.save(new OutboxEvent(eventId, booking.getId(), type, payload, currentTraceparent()));
     }
 

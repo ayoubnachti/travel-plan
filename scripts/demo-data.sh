@@ -2,21 +2,34 @@
 # Seeds demo data on the dev stack through the gateway: 2 travel managers, 4 travelers,
 # 5 priced travels (2 past, 2 upcoming, 1 starting in 2 days) and their bookings:
 #
-#   Atlas Mountains (past)      confirmed: travelers one, two, three
-#   Fes Discovery (past)        confirmed: travelers one, four
+#   Atlas Mountains (past)      confirmed and marked paid: travelers one, two, three
+#   Fes Discovery (past)        confirmed and marked paid: travelers one, four
 #   Sahara Adventure (upcoming) confirmed: travelers one, two   cancelled: traveler three
 #   Coastal Escape (upcoming)   confirmed: traveler four
-#   Last Minute (in 2 days)     confirmed: traveler four, added by the admin
+#   Last Minute (in 2 days)     confirmed: traveler four
+#
+# Every booking is added by the admin. Since TP-105 (L7) a traveler can't subscribe to a paid
+# travel without paying, and a script can't pay: a person approves each payment at PayPal. The
+# admin's "add a traveler" needs no payment (docs/contracts.md section 4). Traveler three is
+# added by the admin, then cancels with their own token.
 #
 # Past trips: the API refuses a booking on a travel that has started. So when a past travel
 # misses a booking, the script moves its dates to the future, adds the travelers as admin, then
 # puts the past dates back. A trap puts them back also when a step fails in between.
+# Then their bookings are marked paid straight in booking_db, so the income statistics (L10)
+# have data: the travel's price, PAYPAL or CARD (always the same for one traveler), and a
+# booking date before the trip (Fes: 20 days before it starts, Atlas: 50, so the income falls
+# in two months). Only on a local stack (API_BASE on 127.0.0.1 or localhost) with the postgres
+# container up; otherwise this step is skipped and the rest needs no Docker.
 # Last Minute always starts today + 2 days: a later run moves its dates back (UPDATED). It shows
 # the 3-day rule: traveler one can't subscribe, traveler four can't cancel (both 409).
 #
-# Safe to re-run: existing users, travels and bookings are skipped (EXISTS lines).
+# Safe to re-run: existing users, travels and bookings are skipped (EXISTS lines), and paid
+# bookings are not changed again.
 #
-# Needs: bash, curl, jq and GNU date (all but jq ship with Git Bash).
+# A real payment: README.md, "Try a payment".
+#
+# Needs: bash, curl, jq and GNU date (all but jq ship with Git Bash); docker for the paid step.
 #   Windows: winget install jqlang.jq   (then open a new Git Bash)
 # Env:
 #   USER_ADMIN_PASSWORD  seeded admin password, from your dev .env
@@ -28,6 +41,7 @@ set -Eeuo pipefail
 
 API_BASE="${API_BASE:-http://127.0.0.1:8080}"
 API_BASE="${API_BASE%/}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 : "${USER_ADMIN_PASSWORD:?Export USER_ADMIN_PASSWORD from your dev .env first}"
 : "${DEMO_USER_PASSWORD:?Set DEMO_USER_PASSWORD to a password of at least 12 characters}"
@@ -415,39 +429,31 @@ ensure_in_past() {
   fi
 }
 
-# Subscribes the logged-in traveler, unless they already have an active booking there.
-subscribe_if_missing() {
-  local token="$1"
-  local username="$2"
-  local travel_id="$3"
-  local title="$4"
-  local payload
+# Adds the traveler as admin, unless they already have an active booking there. A traveler
+# can't subscribe to a paid travel without paying; the admin's add needs no payment.
+add_if_missing() {
+  local travel_id="$1"
+  local title="$2"
+  local username="$3"
+  local user_id="$4"
 
-  request GET "/api/bookings/me" "$token"
-  expect_status 200 "My trips of $username"
-
-  if jq -e --arg travelId "$travel_id" \
-    'any(.[]; .travelId == $travelId and (.status == "PENDING" or .status == "CONFIRMED"))' \
-    <<<"$HTTP_BODY" >/dev/null; then
+  if grep -qxF "$user_id" <<<"$(active_booking_users "$travel_id")"; then
     echo "EXISTS: booking $username on $title" >&2
     return
   fi
 
-  payload="$(jq -n --arg travelId "$travel_id" '{travelId: $travelId}')"
-  request POST "/api/bookings" "$token" "$payload"
-  expect_status 201 "Subscribe $username to $title"
-
-  echo "CREATED: booking $username on $title" >&2
+  add_booking_as_admin "$travel_id" "$title" "$username" "$user_id"
 }
 
-# One cancelled booking for the logged-in traveler: a later run doesn't subscribe again.
+# One cancelled booking for the traveler: the admin adds them, then they cancel with their own
+# token. A later run doesn't add them again.
 ensure_cancelled_booking() {
   local token="$1"
   local username="$2"
-  local travel_id="$3"
-  local title="$4"
+  local user_id="$3"
+  local travel_id="$4"
+  local title="$5"
   local active_id
-  local payload
 
   request GET "/api/bookings/me" "$token"
   expect_status 200 "My trips of $username"
@@ -463,9 +469,7 @@ ensure_cancelled_booking() {
       return
     fi
 
-    payload="$(jq -n --arg travelId "$travel_id" '{travelId: $travelId}')"
-    request POST "/api/bookings" "$token" "$payload"
-    expect_status 201 "Subscribe $username to $title"
+    add_booking_as_admin "$travel_id" "$title" "$username" "$user_id"
     active_id="$(jq -er '.id' <<<"$HTTP_BODY")"
   fi
 
@@ -475,32 +479,28 @@ ensure_cancelled_booking() {
   echo "CREATED: cancelled booking $username on $title" >&2
 }
 
-# booking keeps a copy of each travel, filled from travel.saved. Waits until My trips of
-# traveler one shows the past dates, at most 30 seconds.
-wait_for_past_dates() {
-  local expected
+# booking keeps a copy of each travel, filled from travel.saved. Waits until each traveler's own
+# My trips shows the past dates of their past travels, at most 30 seconds per traveler.
+# $1 token, $2 username, $3 JSON object {travelId: expected startDate}.
+wait_for_trip_dates() {
+  local token="$1"
+  local username="$2"
+  local expected="$3"
   local waited=0
 
-  expected="$(jq -n --arg atlas "$ATLAS_ID" --arg atlasStart "$ATLAS_START" \
-    --arg fes "$FES_ID" --arg fesStart "$FES_START" \
-    --arg chef "$CHEFCHAUEN_ID" --arg chefStart "$CHEFCHAUEN_START" \
-    '{($atlas): $atlasStart, ($fes): $fesStart, ($chef): $chefStart}')"
-
-  echo "Waiting until booking shows the past dates..."
   while :; do
-    request GET "/api/bookings/me" "$TRAVELER_ONE_TOKEN"
-    expect_status 200 "My trips of demo.traveler.one"
+    request GET "/api/bookings/me" "$token"
+    expect_status 200 "My trips of $username"
 
-    if jq -e --argjson expected "$expected" \
-      '[.[] | select($expected[.travelId] != null)
-            | select(.travel != null and .travel.startDate == $expected[.travelId])]
-       | length == ($expected | length)' <<<"$HTTP_BODY" >/dev/null; then
+    if jq -e --argjson expected "$expected"       '[.[] | select($expected[.travelId] != null)
+            | select(.travel != null and .travel.startDate == $expected[.travelId])
+            | .travelId] | unique | length == ($expected | length)' <<<"$HTTP_BODY" >/dev/null; then
       return
     fi
 
     if (( waited >= 30 )); then
       echo "ERROR: After 30 s, booking still doesn't show the past dates in My trips of" >&2
-      echo "       demo.traveler.one. Check the booking.travel-saved queue and its DLQ," >&2
+      echo "       $username. Check the booking.travel-saved queue and its DLQ," >&2
       echo "       or resend the travels with POST /api/travels/republish." >&2
       exit 1
     fi
@@ -508,6 +508,13 @@ wait_for_past_dates() {
     sleep 2
     waited=$((waited + 2))
   done
+}
+
+wait_for_past_dates() {
+  echo "Waiting until booking shows the past dates..."
+  # Traveler one has Atlas and Fes; only traveler four has Chefchaouen.
+  wait_for_trip_dates "$TRAVELER_ONE_TOKEN" demo.traveler.one     "$(jq -n --arg atlas "$ATLAS_ID" --arg atlasStart "$ATLAS_START"       --arg fes "$FES_ID" --arg fesStart "$FES_START"       '{($atlas): $atlasStart, ($fes): $fesStart}')"
+  wait_for_trip_dates "$TRAVELER_FOUR_TOKEN" demo.traveler.four     "$(jq -n --arg chef "$CHEFCHAUEN_ID" --arg chefStart "$CHEFCHAUEN_START"       '{($chef): $chefStart}')"
 }
 
 rate_if_missing() {
@@ -535,6 +542,76 @@ report_if_missing() {
     echo "EXISTS: report for $target_type $target_id" >&2
   else
     expect_status 201 "Report $target_type $target_id"
+  fi
+}
+
+compose() {
+  docker compose -f "$REPO_ROOT/compose.yaml" -f "$REPO_ROOT/compose.dev.yaml" "$@"
+}
+
+# The paid step writes to booking_db through the postgres container: only on a local stack.
+# Prints one SKIPPED line and returns 1 when it can't run.
+local_postgres_ready() {
+  local host="${API_BASE#*://}"
+  host="${host%%[:/]*}"
+
+  if [[ "$host" != "127.0.0.1" && "$host" != "localhost" ]]; then
+    echo "SKIPPED: past bookings not marked paid: API_BASE ($API_BASE) is not a local stack." >&2
+    return 1
+  fi
+  if ! command -v docker >/dev/null; then
+    echo "SKIPPED: past bookings not marked paid: docker is not installed." >&2
+    return 1
+  fi
+  if ! compose exec -T postgres pg_isready -q -h 127.0.0.1 -U postgres -d booking_db \
+    >/dev/null 2>&1; then
+    echo "SKIPPED: past bookings not marked paid: the postgres container does not answer." >&2
+    return 1
+  fi
+}
+
+# Marks the demo travelers' bookings on a past travel as paid, straight in booking_db: the
+# travel's price, PAYPAL or CARD by traveler, and a booking date $3 days before the trip (today
+# it is after the trip, because the bookings are added late). payment_id stays null: there is no
+# real payment behind it, and we don't invent one. Only CONFIRMED bookings with nothing paid and
+# no payment change, so a second run changes nothing. Values go in as psql variables; psql
+# replaces :'name' only in SQL it reads from stdin or a file, not in -c.
+mark_past_bookings_paid() {
+  local travel_id="$1"
+  local title="$2"
+  local days_before="$3"
+  local price
+  local start_date
+  local count
+
+  fetch_travel "$travel_id" || exit 1
+  price="$(jq -er '.price' <<<"$HTTP_BODY")"
+  start_date="$(jq -er '.startDate' <<<"$HTTP_BODY")"
+
+  count="$(compose exec -T postgres psql -X -q -t -A -v ON_ERROR_STOP=1 -U postgres -d booking_db \
+    -v travel_id="$travel_id" -v price="$price" -v start_date="$start_date" \
+    -v days_before="$days_before" -v paypal_users="$PAYPAL_USERS" -v card_users="$CARD_USERS" \
+    <<'SQL' | tr -d '\r'
+WITH paid AS (
+    UPDATE bookings
+       SET amount_paid = :'price'::numeric,
+           paid_with   = CASE WHEN user_id = ANY (:'paypal_users'::uuid[]) THEN 'PAYPAL' ELSE 'CARD' END,
+           created_at  = (:'start_date'::date - :'days_before'::integer)::timestamp AT TIME ZONE 'UTC'
+     WHERE travel_id = :'travel_id'::uuid
+       AND (user_id = ANY (:'paypal_users'::uuid[]) OR user_id = ANY (:'card_users'::uuid[]))
+       AND status = 'CONFIRMED'
+       AND amount_paid = 0
+       AND payment_id IS NULL
+    RETURNING 1
+)
+SELECT count(*) FROM paid;
+SQL
+  )" || { echo "ERROR: Marking the bookings on $title as paid failed." >&2; exit 1; }
+
+  if [[ "$count" == "0" ]]; then
+    echo "EXISTS: past bookings on $title already marked paid" >&2
+  else
+    echo "UPDATED: $count bookings on $title marked paid (€$price, booked $days_before days before)" >&2
   fi
 }
 
@@ -591,7 +668,7 @@ FES_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
 COASTAL_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
   "Demo — Coastal Escape (Upcoming)" \
   "An upcoming demo trip along the Moroccan coast." \
-  "$future_two" "$future_two_end" 990 "Essaouira, Morocco" Water "Coastal cycling" Guesthouse "Ocean house")"
+  "$future_two" "$future_two_end" 990 "Essaouira, Morocco" Hiking "Dune walk" Guesthouse "Ocean house")"
 
 CHEFCHAUEN_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
   "Demo — Chefchaouen Discovery (Past)" \
@@ -601,14 +678,14 @@ CHEFCHAUEN_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
 put_travel_recommendation_fields "$ATLAS_ID" "Imlil, Morocco" Hiking "Ridge trek" Camp "Mountain guesthouse" || exit 1
 put_travel_recommendation_fields "$SAHARA_ID" "Merzouga, Morocco" Hiking "Dune walk" Camp "Erg Chebbi camp" || exit 1
 put_travel_recommendation_fields "$FES_ID" "Fes, Morocco" Cultural "Medina history walk" Riad "Old medina riad" || exit 1
-put_travel_recommendation_fields "$COASTAL_ID" "Essaouira, Morocco" Water "Coastal cycling" Guesthouse "Ocean house" || exit 1
+put_travel_recommendation_fields "$COASTAL_ID" "Essaouira, Morocco" Hiking "Dune walk" Guesthouse "Ocean house" || exit 1
 put_travel_recommendation_fields "$CHEFCHAUEN_ID" "Chefchaouen, Morocco" Walking "Blue medina walk" Riad "Blue medina riad" || exit 1
 
 LAST_MINUTE_ID="$(find_travel_id "$LAST_MINUTE_TITLE")"
 if [[ -z "$LAST_MINUTE_ID" ]]; then
   LAST_MINUTE_ID="$(create_travel "$MANAGER_ONE_TOKEN" "$LAST_MINUTE_TITLE" \
     "A demo trip that starts in 2 days: too late to subscribe or cancel." \
-    "$last_minute" "$last_minute_end" 300 "Chefchaouen, Morocco" Cultural "Blue city walk" Riad "Blue medina riad")"
+    "$last_minute" "$last_minute_end" 300 "Chefchaouen, Morocco" Cultural "Medina history walk" Riad "Old medina riad")"
 else
   # Its dates drift as days pass: put them back to today + 2 days. This runs before traveler
   # four is added below, so a travel that has started gets future dates first.
@@ -621,7 +698,7 @@ else
     echo "UPDATED: $LAST_MINUTE_TITLE — $last_minute to $last_minute_end" >&2
   fi
 fi
-put_travel_recommendation_fields "$LAST_MINUTE_ID" "Chefchaouen, Morocco" Cultural "Blue city walk" Riad "Blue medina riad" || exit 1
+put_travel_recommendation_fields "$LAST_MINUTE_ID" "Chefchaouen, Morocco" Cultural "Medina history walk" Riad "Old medina riad" || exit 1
 
 ensure_in_past "$ATLAS_ID" "Demo — Atlas Mountains (Past)"
 ensure_in_past "$FES_ID" "Demo — Fes Discovery (Past)"
@@ -633,23 +710,18 @@ TRAVELER_TWO_TOKEN="$(login demo.traveler.two "$DEMO_USER_PASSWORD")"
 TRAVELER_THREE_TOKEN="$(login demo.traveler.three "$DEMO_USER_PASSWORD")"
 TRAVELER_FOUR_TOKEN="$(login demo.traveler.four "$DEMO_USER_PASSWORD")"
 
-echo "Subscribing travelers to upcoming travels..."
-subscribe_if_missing "$TRAVELER_ONE_TOKEN" demo.traveler.one "$SAHARA_ID" \
-  "Demo — Sahara Adventure (Upcoming)"
-subscribe_if_missing "$TRAVELER_TWO_TOKEN" demo.traveler.two "$SAHARA_ID" \
-  "Demo — Sahara Adventure (Upcoming)"
-ensure_cancelled_booking "$TRAVELER_THREE_TOKEN" demo.traveler.three "$SAHARA_ID" \
-  "Demo — Sahara Adventure (Upcoming)"
-subscribe_if_missing "$TRAVELER_FOUR_TOKEN" demo.traveler.four "$COASTAL_ID" \
-  "Demo — Coastal Escape (Upcoming)"
+echo "Adding travelers to upcoming travels as admin (a script can't pay at PayPal)..."
+add_if_missing "$SAHARA_ID" "Demo — Sahara Adventure (Upcoming)" \
+  demo.traveler.one "$TRAVELER_ONE_ID"
+add_if_missing "$SAHARA_ID" "Demo — Sahara Adventure (Upcoming)" \
+  demo.traveler.two "$TRAVELER_TWO_ID"
+ensure_cancelled_booking "$TRAVELER_THREE_TOKEN" demo.traveler.three "$TRAVELER_THREE_ID" \
+  "$SAHARA_ID" "Demo — Sahara Adventure (Upcoming)"
+add_if_missing "$COASTAL_ID" "Demo — Coastal Escape (Upcoming)" \
+  demo.traveler.four "$TRAVELER_FOUR_ID"
 
 echo "Adding travelers to Last Minute as admin (the 3-day rule doesn't apply to the admin)..."
-LAST_MINUTE_ACTIVE="$(active_booking_users "$LAST_MINUTE_ID")"
-if grep -qxF "$TRAVELER_FOUR_ID" <<<"$LAST_MINUTE_ACTIVE"; then
-  echo "EXISTS: booking demo.traveler.four on $LAST_MINUTE_TITLE" >&2
-else
-  add_booking_as_admin "$LAST_MINUTE_ID" "$LAST_MINUTE_TITLE" demo.traveler.four "$TRAVELER_FOUR_ID"
-fi
+add_if_missing "$LAST_MINUTE_ID" "$LAST_MINUTE_TITLE" demo.traveler.four "$TRAVELER_FOUR_ID"
 
 echo "Adding travelers to past travels as admin..."
 ensure_past_bookings "$ATLAS_ID" "Demo — Atlas Mountains (Past)" \
@@ -681,24 +753,49 @@ expect_status 202 "Republish travel events"
 request POST "/api/bookings/republish" "$ADMIN_TOKEN"
 expect_status 202 "Republish booking and feedback events"
 
-echo "Waiting for personalized recommendation projections..."
-ONE_RECOMMENDATIONS=""
-FOUR_RECOMMENDATIONS=""
+# The two histories differ on purpose (docs/recommendations.md, "Demo data"):
+# - traveler one booked Fes: Last Minute has the same activity and riad (2 shared nodes, 1.2).
+#   Coastal Escape shares only "Hiking: Dune walk" with Sahara, which one booked (0.6).
+# - traveler four booked Coastal Escape (activity "Hiking: Dune walk"): Sahara has the same activity.
+# So each one's first suggestion is a different travel, with a reason that comes from the graph.
+echo "Waiting for personalized recommendations..."
+ONE_FIRST=""
+FOUR_FIRST=""
+# Prints "<title> | <reason>; <reason>" for the first suggestion, or nothing when it has no reason.
+first_recommendation() {
+  local token="$1"
+  request GET "/api/recommendations" "$token"
+  [[ "$HTTP_STATUS" == 200 ]] || return 0
+  jq -r '.[0] // empty | select((.reasons | length) > 0) | .title + " | " + (.reasons | join("; "))'     <<<"$HTTP_BODY"
+}
 for _ in $(seq 1 30); do
-  request GET "/api/recommendations" "$TRAVELER_ONE_TOKEN"
-  if [[ "$HTTP_STATUS" == 200 ]]; then ONE_RECOMMENDATIONS="$(jq -r '[.[].id] | sort | join(",")' <<<"$HTTP_BODY")"; fi
-  request GET "/api/recommendations" "$TRAVELER_FOUR_TOKEN"
-  if [[ "$HTTP_STATUS" == 200 ]]; then FOUR_RECOMMENDATIONS="$(jq -r '[.[].id] | sort | join(",")' <<<"$HTTP_BODY")"; fi
-  if [[ -n "$ONE_RECOMMENDATIONS" && -n "$FOUR_RECOMMENDATIONS" \
-    && "$ONE_RECOMMENDATIONS" != "$FOUR_RECOMMENDATIONS" ]]; then
+  ONE_FIRST="$(first_recommendation "$TRAVELER_ONE_TOKEN")"
+  FOUR_FIRST="$(first_recommendation "$TRAVELER_FOUR_TOKEN")"
+  if [[ -n "$ONE_FIRST" && -n "$FOUR_FIRST" && "${ONE_FIRST%% | *}" != "${FOUR_FIRST%% | *}" ]]; then
     break
   fi
   sleep 2
 done
-if [[ -z "$ONE_RECOMMENDATIONS" || -z "$FOUR_RECOMMENDATIONS" \
-  || "$ONE_RECOMMENDATIONS" == "$FOUR_RECOMMENDATIONS" ]]; then
-  echo "ERROR: Demo travelers did not receive different recommendation results." >&2
+
+echo "First suggestion for demo.traveler.one:  ${ONE_FIRST:-none with a reason}"
+echo "First suggestion for demo.traveler.four: ${FOUR_FIRST:-none with a reason}"
+if [[ -z "$ONE_FIRST" || -z "$FOUR_FIRST" || "${ONE_FIRST%% | *}" == "${FOUR_FIRST%% | *}" ]]; then
+  echo "ERROR: Demo travelers one and four need different first suggestions, each with a reason." >&2
+  echo "       Check the catalog.graph-* queues and their DLQs, then the two republish routes." >&2
   exit 1
+fi
+
+echo "Marking the past bookings as paid in booking_db (for the income statistics)..."
+# PAYPAL for travelers one and three, CARD for two and four: always the same for one traveler.
+PAYPAL_USERS="{$TRAVELER_ONE_ID,$TRAVELER_THREE_ID}"
+CARD_USERS="{$TRAVELER_TWO_ID,$TRAVELER_FOUR_ID}"
+if local_postgres_ready; then
+  # Fes 20 days before its start, Atlas 50: the income falls in two months.
+  mark_past_bookings_paid "$FES_ID" "Demo — Fes Discovery (Past)" 20
+  mark_past_bookings_paid "$ATLAS_ID" "Demo — Atlas Mountains (Past)" 50
+  PAID_LINE="the 5 Atlas and Fes past bookings are marked paid"
+else
+  PAID_LINE="the 5 Atlas and Fes past bookings are not marked paid (step skipped, see above)"
 fi
 
 echo
@@ -706,5 +803,6 @@ echo "Demo data is ready."
 echo "Managers: $MANAGER_ONE_ID, $MANAGER_TWO_ID"
 echo "Travelers: 4"
 echo "Travels: 3 past + 2 upcoming + 1 starting $last_minute"
-echo "Bookings: 10 confirmed + 1 cancelled"
-echo "Recommendation ids differ: traveler one [$ONE_RECOMMENDATIONS], traveler four [$FOUR_RECOMMENDATIONS]"
+echo "Bookings: 10 confirmed + 1 cancelled; $PAID_LINE"
+echo "First suggestions: traveler one [$ONE_FIRST], traveler four [$FOUR_FIRST]"
+echo "To make a real payment: README.md, \"Try a payment\"."

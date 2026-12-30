@@ -27,9 +27,12 @@ export class BookingsService {
     return this.http.get<PlacesLeft>(`${this.bookingsUrl}/places`, { params });
   }
 
-  /** Subscribe myself. In L5 the booking is confirmed at once (201). */
-  subscribe(travelId: string): Observable<Booking> {
-    const request: SubscribeRequest = { travelId };
+  /**
+   * Subscribe myself, or finish a `PENDING` booking with the same `paymentId`. The answer's
+   * `status` (`CONFIRMED` or `PENDING`) says what happened, not the HTTP code (201, 202 or 200).
+   */
+  subscribe(travelId: string, paymentId?: string): Observable<Booking> {
+    const request: SubscribeRequest = paymentId ? { travelId, paymentId } : { travelId };
     return this.http.post<Booking>(this.bookingsUrl, request);
   }
 

@@ -55,10 +55,15 @@ class BookingApplicationTests {
     @Test
     void flywayCreatesTheBookingFeedbackReportsAndOutboxTables() {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(4);
+                .isEqualTo(5);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
                 + " AND table_name IN ('travel_seats', 'bookings', 'processed_events', 'travel_copies',"
                 + " 'feedback', 'reports', 'outbox_events')", Integer.class)).isEqualTo(7);
+        // V4 (TP-105): the price to capture, nullable.
+        assertThat(jdbc.queryForMap("SELECT data_type, is_nullable, numeric_precision, numeric_scale"
+                + " FROM information_schema.columns WHERE table_name = 'bookings' AND column_name = 'amount_due'"))
+                .containsEntry("data_type", "numeric").containsEntry("is_nullable", "YES")
+                .containsEntry("numeric_precision", 8).containsEntry("numeric_scale", 2);
     }
 
     // Database rules of Flyway V2 (TP-103), checked on the real PostgreSQL.

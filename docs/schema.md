@@ -28,12 +28,13 @@ recommendations. How they run and how to connect: [ops/data-stores.md](ops/data-
    subscribe again after cancelling (TP-103, V2).
 5. **Why can't a payment method in use be deleted?** Anything that points to it uses
    `ON DELETE RESTRICT`, so payment history can't disappear with its method. The API answers 409
-   (ADR-022). In phase 1 the only such table is `payment_method_references`.
+   (ADR-022). Since TP-105 that table is `payments`.
 6. **Who changes the schema?** Flyway, with versioned SQL files in each service's
    `src/main/resources/db/migration`. Hibernate only checks the schema (`ddl-auto=validate`).
-7. **Why Neo4j?** Recommendations compare confirmed bookings and ratings across shared destination,
-   activity and accommodation nodes. Catalog keeps this graph projection separate from its
-   Elasticsearch search projection ([recommendations.md](recommendations.md)).
+7. **Why Neo4j?** Recommendations follow paths in a graph: from a user to the trips they booked,
+   to the destination, activity and accommodation nodes those trips share with other travels. One
+   Cypher query computes the score from these paths, weighted by the user's ratings (Neo4j part
+   below, and [recommendations.md](recommendations.md), "Explain it in the audit").
 8. **How do you show it?** PostgreSQL: `\d` in `psql`, run inside the PostgreSQL container
    (`docker exec`). Neo4j: `SHOW CONSTRAINTS; SHOW INDEXES;` in the Neo4j Browser, on
    `127.0.0.1:7474` in dev, through an SSH tunnel on the server
@@ -65,11 +66,11 @@ Migrations: `backend/payment/src/main/resources/db/migration`.
 
 ```mermaid
 erDiagram
-    payment_methods ||--o{ payment_method_references : "may be referenced by"
+    payment_methods ||--o{ payments : "pays with"
 
     payment_methods {
         uuid id PK
-        varchar provider UK "STRIPE | PAYPAL"
+        varchar provider UK "STRIPE | PAYPAL | CARD"
         varchar display_name
         boolean available
         boolean enabled
@@ -77,17 +78,28 @@ erDiagram
         timestamptz updated_at
     }
 
-    payment_method_references {
+    payments {
         uuid id PK
+        uuid user_id
+        uuid travel_id
         uuid payment_method_id FK
+        varchar method "PAYPAL | CARD"
+        numeric amount "> 0"
+        varchar currency
+        varchar status "CREATED | CAPTURED | REFUSED | REFUNDED | CLOSED"
+        varchar paypal_order_id UK
+        uuid booking_id UK "null until captured"
+        varchar paypal_capture_id UK "null until captured"
+        varchar paid_with "null | PAYPAL | CARD"
         timestamptz created_at
+        timestamptz updated_at
     }
 ```
 
 | Table | Why it looks like this |
 |---|---|
-| `payment_methods` | One admin-managed record per provider. `available` is provider/system availability for the current region; Stripe is always unavailable in Morocco. `enabled` is the administrator's enable/disable setting. |
-| `payment_method_references` | Minimal reference-only table used to prove and enforce `ON DELETE RESTRICT`. Future transaction records or references can point to a payment method; they must not cascade-delete payment history. |
+| `payment_methods` | One admin-managed record per provider. V2 adds `CARD` to the provider CHECK and inserts `PAYPAL` and `CARD` (available, enabled) unless the provider already has a row. `available` is provider/system availability for the current region; Stripe is always unavailable in Morocco. `enabled` is the administrator's enable/disable setting. |
+| `payments` | One row per PayPal order (TP-105, V2). It replaces the TP-21 stand-in table, dropped in V2. `user_id` and `travel_id` are ids from other services, so there is no foreign key to them. `payment_method_id` is a foreign key `ON DELETE RESTRICT`, indexed: a method that has payments can't be deleted (409). `amount` is `numeric(8,2)` and must be above 0; it comes from `travel`, never from the browser. `paypal_order_id` is unique. `booking_id` is set when a capture starts (and set back to null when PayPal says the order is not approved) or when a refund closes a payment that was never captured; `paypal_capture_id` and `paid_with` are set when PayPal captures (TP-105 step 2). `booking_id` and `paypal_capture_id` are unique, so one payment pays for one booking. `method`, `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`. |
 
 
 ### `travel_db` (TP-20)
@@ -230,7 +242,7 @@ erDiagram
 
 Migrations: `backend/booking/src/main/resources/db/migration`. V1 is phase 1 (TP-18). V2 (TP-103,
 Let's Travel L5) adds the booking status, the paid fields and the travel copy, on top of existing
-data: phase 1 bookings become `CONFIRMED` with 0 paid.
+data: phase 1 bookings become `CONFIRMED` with 0 paid. V4 (TP-105, L7) adds `amount_due`.
 
 ```mermaid
 erDiagram
@@ -249,6 +261,7 @@ erDiagram
         varchar paid_with "PAYPAL, CARD or null"
         uuid payment_id UK "null = no payment"
         timestamptz cancelled_at "set only when CANCELLED"
+        numeric amount_due "8,2, null = no payment (V4)"
     }
     travel_copies {
         uuid travel_id PK "id from the travel service, no FK"
@@ -281,10 +294,10 @@ erDiagram
 | Table | Why it looks like this |
 |---|---|
 | `travel_seats` | One row per travel that has (or had) bookings, or was deleted. Never deleted: a deleted travel keeps its row with `booked` 0 (TP-103). Booking reads the travel's capacity from the travel service on each booking, not from a copy. Adding a traveler locks this row (`SELECT … FOR UPDATE`, ADR-007), so two requests can't take the last place at the same time. |
-| `bookings` | One row per traveler on a travel (ADR-002). `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. Since V2 a booking has a `status` and the payment's result (`amount_paid`, `paid_with`, `payment_id`). A row is never deleted (TP-103): it is kept after a cancel (`cancelled_at`), after its travel is deleted (`CANCELLED`) and after its user is deleted (`user_id` null). `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`, like `users.role`. |
+| `bookings` | One row per traveler on a travel (ADR-002). `travel_id` and `user_id` are ids from other services, so there is no foreign key to them (each service has its own database). Indexed on `user_id` for `user.deleted`. Since V2 a booking has a `status` and the payment's result (`amount_paid`, `paid_with`, `payment_id`). Since V4 it also has `amount_due`: the travel's price when the place was taken, sent with every capture of a paid booking, so a retry sends the same amount even if the price changed. `amount_paid` can't hold it (0 while `PENDING`). Nullable, internal: never in an API answer. A row is kept (TP-103) after a cancel (`cancelled_at`), after its travel is deleted (`CANCELLED`) and after its user is deleted (`user_id` null). The only delete (TP-105): a `PENDING` booking whose payment was refused or is not possible. `status` and `paid_with` are text with a CHECK, mapped with `@Enumerated(STRING)`, like `users.role`. |
 | `travel_copies` (V2) | A small copy of each travel: title, dates, price, capacity, manager and version. Saved when someone subscribes (`TravelCopyWriter`, in the booking's transaction), and from `travel.saved` once its reader exists (after #114). `travel.deleted` sets `deleted_at` and keeps the details (or inserts a row with only the id and `deleted_at`). Same or higher version replaces the copy, lower is ignored, a deleted copy is never touched. For reads only (My trips, statistics): the booking rules still read start date, capacity and manager from the travel service over HTTP. No foreign key from `bookings`: the copy can arrive after the booking. `deleted_at` remembers a deleted travel ("deleted wins", contracts section 7): subscribing checks it under the seats lock and answers 404. `user.deleted` reads `start_date` to know if a travel is upcoming. My trips (`GET /api/bookings/me`) reads it in one query with the bookings, without calling `travel`. |
 | `processed_events` | Event ids already handled. RabbitMQ can deliver a message twice; the consumer writes the id in the same transaction as its work, so the second delivery does nothing (ADR-005). |
-| `outbox_events` (V4, TP-107) | Booking confirmations, cancellations, and feedback are recorded with their business writes. The relay uses the travel/user lease and publisher-confirm pattern. Published rows stay for ADMIN republish, which creates fresh event ids. |
+| `outbox_events` (V5, TP-107) | Booking confirmations, cancellations, and feedback are recorded with their business writes. The relay uses the travel/user lease and publisher-confirm pattern. Published rows stay for ADMIN republish, which creates fresh event ids. |
 
 Constraints on `bookings` (V2):
 
@@ -302,7 +315,8 @@ Constraints on `bookings` (V2):
 | Delete | Effect |
 |---|---|
 | a travel (`travel.deleted` event) | nothing is deleted (TP-103). In one transaction, the consumer creates the `travel_seats` row if missing and locks it, cancels the travel's active bookings (`CANCELLED`, `cancelled_at`), sets `booked` to 0, and sets `deleted_at` on the travel copy (details kept, first date kept). |
-| a traveler from a travel (API, `DELETE /api/bookings/{id}`) | a cancel, not a delete (TP-103): the row stays as `CANCELLED` with `cancelled_at`, `booked` goes down by one, once. The traveler can subscribe again (a new row). |
+| a traveler from a travel (API, `DELETE /api/bookings/{id}`) | a cancel, not a delete (TP-103): the row stays as `CANCELLED` with `cancelled_at`, `booked` goes down by one, once. A paid booking is refunded first (TP-105); `amount_paid` and `paid_with` stay. The traveler can subscribe again (a new row). |
+| a `PENDING` booking whose payment was refused or is not possible (TP-105) | the row is deleted, only if still `PENDING`, under the seats lock; `booked` goes down by one only if a row was deleted. |
 | a user (`user.deleted` event) | nothing is deleted (TP-103). Under each travel's seats lock, the user's active booking is cancelled and its place freed if the travel starts today or later, or has no copy; a travel that already started keeps the booking `CONFIRMED`. Then all the user's bookings, cancelled ones included, get `user_id` null. |
 
 ### Feedback and reports (booking, V3)
@@ -331,7 +345,6 @@ shared node is what links travelers who never booked the same travel.
 flowchart LR
     U((User)) -- "BOOKED {bookingId}" --> T((Travel))
     U -- "RATED {score, feedbackId}" --> T
-    T -- ORGANIZED_BY --> M((User<br/>manager))
     T -- GOES_TO --> D((Destination))
     T -- INCLUDES --> A((Activity))
     T -- STAYS_IN --> H((Accommodation))
@@ -340,11 +353,11 @@ flowchart LR
 | Node | Key | Other properties | Comes from |
 |---|---|---|---|
 | `User` | `id` (UUID from `user_db`) | — | booking and feedback events |
-| `Travel` | `id` (UUID from `travel_db`) | `version`, `deleted`, `title`, `description`, dates, `durationDays`, `capacity`, `price`, `managerId`, card fields | `travel.saved` |
+| `Travel` | `id` (UUID from `travel_db`) | `version` (-1 until `travel.saved` fills it), `deleted`, and the card fields: `title`, `description`, dates, `durationDays`, `capacity`, `price`, `managerId` (a plain property), `destinationNames`, `activityNames`, `accommodationNames`, `transports` | `travel.saved` |
 | `Destination` | `key`: normalized name, lowercase | `name` | `travel` events |
 | `Activity` | `key`: normalized type and name, lowercase | `type`, `name` | `travel` events |
 | `Accommodation` | `key`: normalized type and name, lowercase | `type`, `name` | `travel` events |
-| `Booking` | `id` (booking id) | status plus travel/user ids; cancelled state remains a tombstone | booking events |
+| `Booking` | `id` (booking id) | `status`, `travelId`; no user id. A cancelled one stays, so a late confirmation can't bring it back | booking events |
 | `DeletedUser` | `id` | deletion marker | `user.deleted` |
 | `ProcessedEvent` | `id` (event id) | completion marker | graph event transaction |
 
@@ -352,7 +365,6 @@ flowchart LR
 |---|---|---|
 | `(User)-[:BOOKED {bookingId}]->(Travel)` | currently confirmed booking | `booking.confirmed`; removed on cancellation |
 | `(User)-[:RATED {score, feedbackId}]->(Travel)` | feedback score, 1–5 | `feedback.saved` |
-| `(Travel)-[:ORGANIZED_BY]->(User)` | the travel manager | `travel` events |
 | `(Travel)-[:GOES_TO]->(Destination)` | one per destination | `travel` events |
 | `(Travel)-[:INCLUDES]->(Activity)` | one per activity | `travel` events |
 | `(Travel)-[:STAYS_IN]->(Accommodation)` | one per accommodation type | `travel` events |
@@ -385,34 +397,49 @@ SHOW CONSTRAINTS;
 SHOW INDEXES;
 ```
 
-### Recommendation behavior
+### Recommendation query
+
+The query that runs (`GraphIndex.RECOMMENDATIONS_QUERY` in `backend/catalog`):
 
 ```cypher
-// Shared destination/activity/accommodation keys are weighted by the source trip rating / 5.
-MATCH (me:User {id: $userId})-[:BOOKED]->(past:Travel)-[:GOES_TO|INCLUDES|STAYS_IN]->(shared)
-MATCH (shared)<-[:GOES_TO|INCLUDES|STAYS_IN]-(candidate:Travel)
-WHERE candidate.deleted = false AND candidate.startDate >= date($today)
-  AND NOT EXISTS { MATCH (me)-[:BOOKED]->(candidate) }
-RETURN candidate.id, candidate.title, shared.name
-LIMIT 10;
+MATCH (candidate:Travel)
+WHERE candidate.version >= 0 AND candidate.deleted = false
+  AND candidate.startDate >= date($today)
+  AND NOT EXISTS { MATCH (:User {id: $userId})-[:BOOKED]->(candidate) }
+CALL (candidate) {
+  MATCH (me:User {id: $userId})-[:BOOKED]->(past:Travel)
+  WITH DISTINCT me, past
+  OPTIONAL MATCH (me)-[rating:RATED]->(past)
+  WITH past, coalesce(rating.score, 3) / 5.0 AS weight
+  MATCH (past)-[:GOES_TO|INCLUDES|STAYS_IN]->(shared)<-[:GOES_TO|INCLUDES|STAYS_IN]-(candidate)
+  WITH shared, sum(weight) AS points
+  ORDER BY CASE WHEN shared:Destination THEN 0 WHEN shared:Activity THEN 1 ELSE 2 END,
+           shared.key
+  RETURN sum(points) AS score,
+         collect(CASE WHEN shared:Destination THEN 'Destination: ' + shared.name
+                      WHEN shared:Activity THEN 'Activity: ' + shared.type + ': ' + shared.name
+                      ELSE 'Accommodation: ' + shared.type + ': ' + shared.name END) AS reasons
+}
+OPTIONAL MATCH (:User)-[given:RATED]->(candidate)
+WITH candidate, score, reasons,
+     coalesce(avg(given.score), 0.0) AS averageRating, count(given) AS ratingCount
+RETURN candidate, reasons
+ORDER BY score DESC, averageRating DESC, ratingCount DESC, candidate.startDate ASC, candidate.id ASC
+LIMIT 10
 ```
 
-Each shared destination, activity, and accommodation contributes the source trip's rating divided
-by five (unrated trips use a neutral 3/5). Matching fields appear as readable reasons such as
-`Destination: Merzouga`. With no booked-trip history, upcoming travels are ranked by average rating
-and have empty reasons. Catalog returns 503 when Neo4j is unavailable.
+- Each shared node adds the booked trip's rating / 5, or 3 / 5 without a rating. The points add up
+  over all booked trips; a trip booked twice counts once (`DISTINCT past`).
+- Travels that are deleted, started, already booked or not filled yet (`version < 0`) are skipped.
+- The shared nodes become the reasons: `Destination: Merzouga`, `Activity: Hiking: Dune walk`.
+- Order: score, average rating, number of ratings, start date, id. At most 10. Travels with no
+  shared node score 0 and fill the list by rating, with empty reasons. That is the whole list for a
+  user without history.
+- `travel_start_date` serves the date filter. The uniqueness constraints make the `{id: ...}`
+  lookups and the `MERGE` of each event fast and free of duplicates.
 
-Travel snapshots replace relationship sets only when the incoming version is at least the stored
-version. Deletion leaves a travel tombstone. Cancellation leaves a booking state node and removes
-the `BOOKED` relationship, so a late confirmation cannot restore it. A user delete removes its
-`User` node and leaves a tombstone against late booking events. `ProcessedEvent` is written in the
-same Neo4j transaction as each graph mutation.
-
-PostgreSQL remains authoritative for booking and feedback data. Booking writes these events into its
-transactional outbox; travel and user use their own outboxes. Catalog sends travel events to both
-independent consumers: Elasticsearch and Neo4j. `POST /api/bookings/republish` replays retained
-booking and feedback history with fresh event ids for graph bootstrap. Run app Ansible provisioning
-before phase 2 starts on the server so RabbitMQ rights and Neo4j constraints are ready.
+How events keep the graph right (order, duplicates, deletes) and how to recover after an outage:
+[recommendations.md](recommendations.md).
 
 ### Known risks
 

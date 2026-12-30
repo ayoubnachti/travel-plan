@@ -43,8 +43,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest(properties = {"eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
         "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
-        "travelplan.outbox.relay.enabled=false",
-        "spring.rabbitmq.listener.simple.auto-startup=false"})
+        "travelplan.outbox.relay.enabled=false", "spring.rabbitmq.listener.simple.auto-startup=false"})
 @Testcontainers
 @AutoConfigureMockMvc
 class FeedbackReportsDatabaseTest {
@@ -97,8 +96,8 @@ class FeedbackReportsDatabaseTest {
         assertThat(jdbc.queryForList("select event_type from outbox_events", String.class))
                 .containsExactly("feedback.saved");
         String feedbackPayload = jdbc.queryForObject("select payload::text from outbox_events", String.class);
-        assertThat(feedbackPayload).contains("\"eventId\"", "\"feedbackId\"", "\"travelId\"",
-                "userId\"", "\"rating\": 5", "\"occurredAt\"");
+        assertThat(feedbackPayload).contains("\"eventId\"", "\"feedbackId\"", "\"travelId\"", "userId\"",
+                "\"rating\": 5", "\"occurredAt\"");
         var ratingPage = feedback.list("ADMIN", travel, null, 0, 20);
         assertThat(ratingPage.content()).singleElement().satisfies(row -> {
             assertThat(row.id()).isEqualTo(rating.id());
@@ -140,10 +139,12 @@ class FeedbackReportsDatabaseTest {
         UUID cancelledBooking = UUID.randomUUID();
         UUID cancellationEvent = UUID.randomUUID();
         String body = "{\"eventId\":\"" + cancellationEvent + "\",\"occurredAt\":\"2026-12-29T10:00:00Z\","
-                + "\"bookingId\":\"" + cancelledBooking + "\",\"travelId\":\"" + travel + "\",\"userId\":\""
-                + traveler + "\"}";
-        jdbc.update("insert into outbox_events(id,aggregate_id,event_type,payload,published_at) "
-                + "values(?,?, 'booking.cancelled', ?::jsonb, now())", cancellationEvent, cancelledBooking, body);
+                + "\"bookingId\":\"" + cancelledBooking + "\",\"travelId\":\"" + travel + "\",\"userId\":\"" + traveler
+                + "\"}";
+        jdbc.update(
+                "insert into outbox_events(id,aggregate_id,event_type,payload,published_at) "
+                        + "values(?,?, 'booking.cancelled', ?::jsonb, now())",
+                cancellationEvent, cancelledBooking, body);
 
         assertThat(republisher.republish()).isEqualTo(3);
         assertThat(jdbc.queryForObject("select count(*) from outbox_events where event_type='booking.confirmed'",

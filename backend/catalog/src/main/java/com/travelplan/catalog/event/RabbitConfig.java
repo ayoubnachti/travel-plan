@@ -88,16 +88,12 @@ class RabbitConfig {
 
     @Bean
     TopicExchange userEvents() {
-        TopicExchange exchange = new TopicExchange("user.events", true, false);
-        exchange.setShouldDeclare(false);
-        return exchange;
+        return new TopicExchange("user.events", true, false);
     }
 
     @Bean
     TopicExchange bookingEvents() {
-        TopicExchange exchange = new TopicExchange("booking.events", true, false);
-        exchange.setShouldDeclare(false);
-        return exchange;
+        return new TopicExchange("booking.events", true, false);
     }
 
     @Bean
@@ -166,7 +162,8 @@ class RabbitConfig {
     }
 
     @Bean
-    Binding graphTravelSavedDeadLetterBinding(Queue graphTravelSavedDeadLetterQueue, DirectExchange deadLetterExchange) {
+    Binding graphTravelSavedDeadLetterBinding(Queue graphTravelSavedDeadLetterQueue,
+            DirectExchange deadLetterExchange) {
         return graphDeadLetterBinding(graphTravelSavedDeadLetterQueue, deadLetterExchange, "travel-saved");
     }
 
@@ -187,7 +184,8 @@ class RabbitConfig {
     }
 
     @Bean
-    Binding graphUserDeletedDeadLetterBinding(Queue graphUserDeletedDeadLetterQueue, DirectExchange deadLetterExchange) {
+    Binding graphUserDeletedDeadLetterBinding(Queue graphUserDeletedDeadLetterQueue,
+            DirectExchange deadLetterExchange) {
         return graphDeadLetterBinding(graphUserDeletedDeadLetterQueue, deadLetterExchange, "user-deleted");
     }
 
@@ -226,8 +224,8 @@ class RabbitConfig {
 
     private static Queue graphQueue(String event) {
         String name = GRAPH_PREFIX + event;
-        return QueueBuilder.durable(name).deadLetterExchange(DEAD_LETTER_EXCHANGE)
-                .deadLetterRoutingKey(name + ".dlq").build();
+        return QueueBuilder.durable(name).deadLetterExchange(DEAD_LETTER_EXCHANGE).deadLetterRoutingKey(name + ".dlq")
+                .build();
     }
 
     private static Queue graphDeadLetterQueue(String event) {

@@ -1,6 +1,6 @@
 # ADR-020: API conventions
 
-- **Status:** Accepted (amended 2026-12-19 in TP-38: no OpenAPI docs, see the end)
+- **Status:** Accepted (amended 2026-12-19 in TP-38: no OpenAPI docs; amended 2026-12-30 in TP-105: 402, no version in the URL; see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -60,3 +60,11 @@ The example above names "the OpenAPI docs". They don't exist: the OpenAPI page (
 the path is the same in the browser, the gateway, the service and the logs. The API pages are in
 `docs/` ([users-api.md](../users-api.md), [booking-api.md](../booking-api.md),
 [payment-api.md](../payment-api.md)).
+
+## Amendment (TP-105, 2026-12-30): 402, and no version in the URL
+
+- New status: 402, only when PayPal refuses a payment, or its order has expired. The traveler
+  starts again with a new payment ([contracts.md](../contracts.md) sections 1, 4 and 5).
+- Our paths have no version (`/api/bookings`, not `/api/v1/bookings`). There is one client, our
+  web app, in the same repo and released together. Fields can be added, never renamed or removed.
+  If an outside client appears, we add `/api/v1`.

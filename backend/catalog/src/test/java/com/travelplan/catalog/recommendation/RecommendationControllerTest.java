@@ -28,8 +28,7 @@ class RecommendationControllerTest {
     void everyAuthenticatedRoleCanRequestRecommendations() throws Exception {
         given(service.forUser(org.mockito.ArgumentMatchers.any())).willReturn(List.of());
         for (String role : List.of("TRAVELER", "TRAVEL_MANAGER", "ADMIN")) {
-            mvc.perform(get("/api/recommendations")
-                    .header("Authorization", "Bearer " + TestSecurity.token(role)))
+            mvc.perform(get("/api/recommendations").header("Authorization", "Bearer " + TestSecurity.token(role)))
                     .andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
         }
     }

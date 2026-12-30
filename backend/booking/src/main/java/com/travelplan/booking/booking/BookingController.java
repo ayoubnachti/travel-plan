@@ -48,11 +48,24 @@ class BookingController {
         return new RepublishResponse(republisher.republish());
     }
 
+    /**
+     * 201 with Location: this request made the booking. 200: the same
+     * {@code paymentId} again, the booking is confirmed. 202: payment did not
+     * answer, the booking is {@code PENDING}; the web app sends the same request
+     * again.
+     */
     @PostMapping
     ResponseEntity<BookingResponse> add(@AuthenticationPrincipal Jwt token,
             @Valid @RequestBody AddBookingRequest request) {
-        Booking booking = service.add(Caller.of(token), request.travelId(), request.userId());
-        return ResponseEntity.created(URI.create("/api/bookings/" + booking.getId())).body(BookingResponse.of(booking));
+        Subscription subscription = service.add(Caller.of(token), request.travelId(), request.userId(),
+                request.paymentId());
+        Booking booking = subscription.booking();
+        BookingResponse body = BookingResponse.of(booking);
+        return switch (subscription.result()) {
+            case CREATED -> ResponseEntity.created(URI.create("/api/bookings/" + booking.getId())).body(body);
+            case RESENT -> ResponseEntity.ok(body);
+            case PENDING -> ResponseEntity.accepted().body(body);
+        };
     }
 
     /** My trips. Not paged: one person's bookings. */

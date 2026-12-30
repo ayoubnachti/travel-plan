@@ -1,5 +1,5 @@
 package com.travelplan.payment.payment;
 
 public enum PaymentProvider {
-    STRIPE, PAYPAL
+    STRIPE, PAYPAL, CARD
 }

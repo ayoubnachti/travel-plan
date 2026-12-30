@@ -81,6 +81,13 @@ both succeed: the row is locked (`SELECT ... FOR UPDATE`), and the second one is
   `hasRole("TRAVELER")` also lets managers and admins in. Opening a route is one line there; the
   gateway does not change. Open to the three roles since TP-99: `GET /api/users/me`,
   `GET /api/users/names`, `GET /api/travels` and `GET /api/travels/{id}`.
+- **Payments (TP-105):** `GET /api/payments/config` and `POST /api/payments` are open to the three
+  roles; the payment is the token's user, never a field of the body. `/api/payment-methods/**`
+  stays `ADMIN` only. `POST /internal/payments/{id}/capture` and `/refund` are called by `booking`
+  only: the gateway refuses `/internal/**`, so they are reached inside the Docker network, with the
+  caller's token forwarded (`TRAVELER` and up; a manager's or the admin's token for a cancel).
+  PayPal never receives our token: the PayPal client sends only PayPal's own credentials
+  ([payment-api.md](payment-api.md)). The full list: [contracts.md](contracts.md#9-who-can-call-what).
 - **Not reachable from outside:** only Caddy publishes ports (80/443); it sends `/api/*` to the
   gateways and everything else to the Angular app. The services, `user`'s JWKS and every actuator
   are only on the internal Docker networks (`compose.yaml` publishes no ports, docs/ops/deploy.md).
