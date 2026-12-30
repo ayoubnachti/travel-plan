@@ -6,9 +6,12 @@ in the `payment` service, behind the gateway at `https://travel.ayoubnachti.dev/
 section 5. Login and tokens: [auth.md](auth.md). Tables: [schema.md](schema.md#payment_db-tp-21).
 Error format: ADR-020. Decisions: ADR-022 (payments), ADR-007 (`ON DELETE RESTRICT`).
 
-**Scope (TP-105 steps 1 and 2):** the pay screen's settings, creating a PayPal sandbox order, and
-the two internal routes that take the money for a booking and give it back. `booking` starts calling
-them in the next step. Stripe is a record marked unavailable (not offered in Morocco).
+**Scope (TP-105):** the pay screen's settings, creating a PayPal sandbox order, and the two internal
+routes that take the money for a booking and give it back. `booking` calls them when a traveler
+subscribes to a paid travel and when a paid booking is cancelled
+([booking-api.md](booking-api.md#paying-when-subscribing-l7)); the web app's pay screen is in
+[frontend/README.md](../frontend/README.md#payments). Stripe is a record marked unavailable (not
+offered in Morocco). Decisions: the TP-105 amendment of ADR-022.
 
 ## Explain it in the audit
 
@@ -212,7 +215,15 @@ All run in `./mvnw verify` in `backend/payment`:
   any `toString()`. Read order, capture and refund: exact URL, headers and body; each 422 issue and
   each error status handed over as it is; a `COMPLETED` order keeps its `DECLINED` capture status;
   `payment_source` gives `paidWith`; a timeout, no token or an unreadable body give "no answer";
-  no user JWT sent.
+  no user JWT sent. Timeouts: 2 s to connect, 10 s read for capture and refund, 3 s for the other
+  calls. A call without an answer logs its root cause's class and the milliseconds it took, for all
+  five calls, and never the URL, ids, token, secret, headers or body.
+- `PayPalTimeoutsTest` (a fake PayPal over real HTTP on localhost, the real HTTP client): a capture
+  or a refund that answers after 4 s is still read; the token, create order and read order give up
+  after 3 s.
+- `SlowCaptureIntegrationTest` (Testcontainers, the same fake PayPal): a capture that answers after
+  4 s, longer than `booking` waits, is saved as `CAPTURED`, and the same request again is answered
+  from the row in under a second.
 - `SettlementServiceTest` (Mockito, no transaction): every check and its order, every row of the
   capture, error and refund tables, no PayPal call when the row already gives the answer, a retry
   reads the order before it captures, a `COMPLETED` order with a `DECLINED` capture is refused, a
@@ -278,8 +289,6 @@ curl -i -H "$A" -X DELETE $G/payment-methods/$STRIPE_ID      # 204, then GET it 
   later refund through the API gets 422 `CAPTURE_FULLY_REFUNDED`, which is saved as `REFUNDED`.
 - **A payment held by PayPal stays pending.** A capture PayPal holds (`PENDING`) answers 503 and the
   payment stays `CREATED` until someone sends the capture or the refund again; nothing polls PayPal.
-- **Nobody calls capture yet.** `booking` starts calling the internal routes in the next step of
-  TP-105.
 - **Two edits of the same method at once:** the last one wins (no `@Version` yet).
 - **`available` is fixed per provider** (Stripe false, PayPal and Card true); there is no API to
   change it.

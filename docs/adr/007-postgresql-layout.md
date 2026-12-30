@@ -1,6 +1,6 @@
 # ADR-007: PostgreSQL layout
 
-- **Status:** Accepted (amended 2026-12-18 in TP-38: no backups, payments, no circuit breaker, see the end)
+- **Status:** Accepted (amended 2026-12-18 in TP-38: no backups, payments, no circuit breaker; amended 2026-12-30 in TP-105: the payments table; see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -63,3 +63,8 @@ The database is only on the internal `data` network. It publishes no port (ADR-0
 - **No backups.** The nightly `pg_dump` and its restore runbook (#30) were cut. The data lives only in the `postgres-data` Docker volume on the server (`infra/ansible/roles/app/templates/compose.yaml.j2`). If that volume is lost, all data is lost. This replaces the consequence "we lose up to one day of data". Known risk.
 - **Payments:** there is no transactions table. The `RESTRICT` rule is on `payment_method_references`, a stand-in that nothing in the app writes yet (ADR-022, `docs/schema.md`).
 - **No circuit breaker** (ADR-003 amendment). What a request gets while PostgreSQL is down has not been measured.
+
+## Amendment (TP-105, 2026-12-30): the payments table
+
+- The `payments` table exists. It has the foreign key with `ON DELETE RESTRICT` to `payment_methods`. `payment_method_references` is dropped (`backend/payment/src/main/resources/db/migration/V2__payments.sql`). This replaces the "Payments" line of the TP-38 amendment above.
+- `bookings.payment_id` has no foreign key: it is another database.

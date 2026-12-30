@@ -10,7 +10,8 @@ Compose on one OCI server, deployed by Ansible. The decisions behind it are in t
 
 1. **How are the service boundaries chosen?** By business domain. `user`: accounts, roles,
    login. `travel`: travel offers and their details. `booking`: which traveler joins which travel,
-   and places left. `payment`: payment methods. `gateway` and `discovery` are infrastructure. A
+   and places left. `payment`: payment methods, and payments through PayPal (create the order,
+   take the money, give it back). `gateway` and `discovery` are infrastructure. A
    traveler is a user with the `TRAVELER` role plus their bookings, so there is no separate
    traveler service (ADR-002).
 2. **Does each service match one business function?** Yes. Each admin area has one owning
@@ -21,7 +22,10 @@ Compose on one OCI server, deployed by Ansible. The decisions behind it are in t
    database, and never reads another service's database. They talk through HTTP calls or events.
    The direct calls are the limit: adding a traveler needs `travel` and `user` up (`booking`
    answers 503 if not), deleting a manager needs `travel` up, and deleting a travel needs `booking`
-   up (`travel` answers 503 if not).
+   up (`travel` answers 503 if not). Paying (TP-105) needs `payment` and PayPal: creating a
+   payment needs `travel` too (503 if not); a paid subscription without an answer from `payment`
+   is kept as `PENDING` (202) and finished later; a cancel of a paid booking answers 503 and changes
+   nothing until the refund goes through.
 4. **Can one service be deployed, updated or scaled alone?** In design, yes: one image and one
    Compose service each. In practice, not yet: a deploy of a new commit recreates every Spring
    container at once, which gives about 40 s of errors ([ops/failover.md](ops/failover.md),
@@ -34,7 +38,8 @@ Compose on one OCI server, deployed by Ansible. The decisions behind it are in t
 6. **Does the system keep working when a service fails?** Every service runs two replicas. The
    gateway checks each replica's health every second and retries `GET` on another replica.
    Measured: one `user` replica killed under load, 33,505 requests, 0 errors. With both `payment`
-   replicas stopped, only payment routes fail, with a 503. If RabbitMQ is down, deletes still work
+   replicas stopped, only payment routes fail, with a 503 (measured before TP-105; since then a paid
+   subscription is also kept `PENDING`, and a paid cancel answers 503). If RabbitMQ is down, deletes still work
    and the events wait in the outbox. PostgreSQL, Neo4j, RabbitMQ, Caddy and the server itself
    have one instance each ([ops/failover.md](ops/failover.md), ADR-003).
 7. **Is there an API gateway?** Yes, Spring Cloud Gateway, two replicas behind Caddy. It routes
@@ -66,6 +71,9 @@ flowchart LR
     G --> P[payment ×2]
     BK -- HTTP --> T
     BK -- HTTP --> U
+    BK -- "HTTP: capture, refund" --> P
+    P -- HTTP --> T
+    P -- "HTTPS (internet)" --> PP[PayPal sandbox]
     U -- HTTP --> T
     T -- HTTP --> U
     U -- user.deleted --> R[(RabbitMQ)]
@@ -105,8 +113,8 @@ either store's health: with Elasticsearch stopped, both replicas stay healthy.
 | `discovery` | Eureka registry, two peers (`discovery`, `discovery-2`) | none | | |
 | `user` | Users, roles, passwords, tokens, the JWKS key | `user_db` | `travel`: does a manager still have travels? | publishes `user.deleted` |
 | `travel` | Travels with destinations, activities, accommodations, transports, price, and manager ownership | `travel_db` | `user`: is the manager a `TRAVEL_MANAGER`? `booking`: does the travel still have active bookings (before a delete)? | publishes `travel.saved`, `travel.deleted` |
-| `booking` | Travelers on a travel, places taken, a copy of each travel for My trips | `booking_db` | `travel` (capacity, dates), `user` (is it a `TRAVELER`?) | consumes `travel.saved`, `travel.deleted`, `user.deleted` |
-| `payment` | Payment methods | `payment_db` | | |
+| `booking` | Travelers on a travel, places taken, a copy of each travel for My trips | `booking_db` | `travel` (capacity, dates), `user` (is it a `TRAVELER`?), `payment` (capture when subscribing to a paid travel, refund when cancelling one) | consumes `travel.saved`, `travel.deleted`, `user.deleted` |
+| `payment` | Payment methods; payments through PayPal (`PAYPAL` and `CARD`, TP-105) | `payment_db` | `travel` (price, start date); PayPal's REST API over HTTPS: the only business service that calls the internet | |
 | `catalog` | Search and autocomplete (Elasticsearch, L6, [search.md](search.md)); recommendations (Neo4j) come in L9 | none (Elasticsearch, Neo4j) | | consumes `travel.saved`, `travel.deleted` (L6); `user.events`, `booking.events` come in L9 |
 | `web` | The built admin dashboard, served by a small Caddy container | none | | |
 
@@ -119,7 +127,7 @@ Gateway routes, from `backend/gateway/src/main/resources/application.yml`:
 | `/api/bookings/**` | `booking` |
 | `/api/feedback/**` (L8), `/api/reports/**` (L8), `/api/stats/**` (L8, L10) | `booking` (routes added in TP-101, endpoints in those tickets) |
 | `/api/search/**` (L6), `/api/recommendations/**` (L9) | `catalog` (routes added in TP-101, endpoints in those tickets) |
-| `/api/payment-methods/**`, `/api/payments/**` | `payment` (no endpoint exists under `/api/payments`) |
+| `/api/payment-methods/**`, `/api/payments/**` | `payment` (`/api/payments`: the pay screen's config and creating a payment, TP-105) |
 
 API details: [auth.md](auth.md), [users-api.md](users-api.md), [travel-api.md](travel-api.md),
 [booking-api.md](booking-api.md), [payment-api.md](payment-api.md). Tables:

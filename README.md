@@ -65,12 +65,16 @@ Frontend setup and commands: [Frontend README](frontend/README.md).
 Demo data (optional, stack running): `scripts/demo-data.sh` creates, through the gateway, 2 travel
 managers, 4 travelers, 5 priced travels (2 past, 2 upcoming, "Demo — Last Minute" starting in 2
 days) and their bookings: past confirmed trips, a cancelled one, and a Last Minute booking that
-shows both 3-day 409s (subscribe and cancel). The API refuses a booking on a travel that has
-started, so for past trips the script moves the travel's dates to the future, adds the travelers
-as admin, then puts the past dates back, also when a step fails (trap). Safe to re-run: existing
-users, travels and bookings are skipped, and Last Minute's dates are moved back to today + 2 days.
-It needs `USER_ADMIN_PASSWORD` (from `.env`) and `DEMO_USER_PASSWORD` (the demo users' password,
-12+ characters):
+shows both 3-day 409s (subscribe and cancel). A script can't pay at PayPal, so the admin adds
+every traveler (no payment needed); traveler three then cancels with their own token. The API
+refuses a booking on a travel that has started, so for past trips the script moves the travel's
+dates to the future, adds the travelers, then puts the past dates back, also when a step fails
+(trap). Then it marks the 5 past bookings as paid straight in `booking_db` (price, `PAYPAL` or
+`CARD`, booked 20 or 50 days before the trip, no `payment_id`), so the income statistics have data;
+this step runs only on a local stack with the `postgres` container up. Safe to re-run: existing
+users, travels and bookings are skipped, paid bookings are not changed again, and Last Minute's
+dates are moved back to today + 2 days. It needs `USER_ADMIN_PASSWORD` (from `.env`) and
+`DEMO_USER_PASSWORD` (the demo users' password, 12+ characters):
 ```bash
 USER_ADMIN_PASSWORD=... DEMO_USER_PASSWORD=... ./scripts/demo-data.sh
 ```
@@ -86,6 +90,9 @@ then builds and starts the stack, Elasticsearch included. It is safe to re-run.
 The first run on a clean machine takes longer (image pulls, Maven downloads; not measured).
 With images already built, one run took 2 min 13 s (measured 2026-12-06, before Tempo and
 Grafana were added; [docs/ops/data-stores.md](docs/ops/data-stores.md)).
+
+`user`, `travel`, `booking`, `payment` and `catalog` run 2 replicas each. To save memory, set
+`SERVICE_REPLICAS=1` in your own `.env` (`.env.example` shows it); the failover test needs 2.
 
 | What | URL |
 |---|---|
@@ -155,9 +162,37 @@ Endpoints, tokens, cookie and known limits: [docs/auth.md](docs/auth.md). Users 
 [docs/travel-api.md](docs/travel-api.md). Travelers per travel (bookings, capacity, `travel.deleted`):
 [docs/booking-api.md](docs/booking-api.md). How `travel` publishes `travel.deleted` (outbox, relay, contract):
 [docs/travel-events.md](docs/travel-events.md). How `user` publishes `user.deleted` and booking frees the
-places: [docs/user-events.md](docs/user-events.md). Payment methods CRUD (Stripe marked unavailable, 409 on
-delete when in use): [docs/payment-api.md](docs/payment-api.md). Search and autocomplete (Elasticsearch
+places: [docs/user-events.md](docs/user-events.md). Payments with PayPal or a card, the refund on cancel,
+and the payment methods CRUD (Stripe marked unavailable, 409 on delete when in use):
+[docs/payment-api.md](docs/payment-api.md); the pay screen: [frontend/README.md](frontend/README.md#payments).
+Search and autocomplete (Elasticsearch
 copy, fallback when it is down): [docs/search.md](docs/search.md).
+
+### Try a payment
+
+Payments use a PayPal **sandbox** app: no real money moves.
+
+1. Put the sandbox app's keys in your own `.env`: `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`
+   (your sandbox app on developer.paypal.com). Never a live app, and never commit
+   `.env`. Then run `./scripts/dev-up.sh` again: it puts them into the dev Vault. With the fake
+   values of `.env.example` the stack starts, but every payment answers 503.
+2. Wait 2 minutes after the start, then make one payment first: the first call to PayPal after a
+   restart is slow ([docs/ops/deploy.md](docs/ops/deploy.md#before-a-demo)).
+3. Start the web app (`npm start` in `frontend/`) and open http://localhost:4200 in a **private
+   window**, so no PayPal session of yours is used. Log in as a traveler (for example
+   `demo.traveler.four` from the demo data) and open an upcoming paid travel.
+4. Pay with PayPal: log in to PayPal's window with the **French sandbox buyer** account (PayPal
+   developer dashboard, "Sandbox accounts"). Or pay by card with PayPal's test card
+   `4012 8888 8888 1881`, any future expiry date, any CVV, any name. The name `CCREJECT-REFUSED`
+   makes PayPal refuse the card.
+5. My trips shows "Paid … with PayPal" or "with card". Cancel it: "Paid …, refunded".
+
+**Cards refused with `UNPROCESSABLE_ENTITY`** (`payment`'s log shows PayPal answering 422): the
+sandbox **business** account must be French and have "Expanded Credit and Debit Card Payments"
+active. A new sandbox account and a new app fixed it for us.
+
+More: the pay screen in [frontend/README.md](frontend/README.md#payments), the API in
+[docs/payment-api.md](docs/payment-api.md).
 
 ### Stop
 ```bash
@@ -230,7 +265,7 @@ step-by-step guides; some have one too.
 | Ansible and deploy | [docs/ops/ansible.md](docs/ops/ansible.md), [docs/ops/deploy.md](docs/ops/deploy.md) |
 | Failover and load test | [docs/ops/failover.md](docs/ops/failover.md) |
 | Login and tokens | [docs/auth.md](docs/auth.md) |
-| APIs | [users](docs/users-api.md), [bookings](docs/booking-api.md), [payment methods](docs/payment-api.md) (no travel API page yet) |
+| APIs | [users](docs/users-api.md), [bookings](docs/booking-api.md), [payments and payment methods](docs/payment-api.md) (no travel API page yet) |
 | Events | [travel.deleted](docs/travel-events.md), [user.deleted](docs/user-events.md) |
 | Runbooks | [caddy](docs/ops/caddy.md), [data stores](docs/ops/data-stores.md), [dev Vault](docs/ops/dev-vault.md), [server Vault](docs/ops/vault-server.md), [server baseline](docs/ops/server-baseline.md), [known warnings](docs/ops/known-warnings.md) |
 | Observability (traces) | [docs/observability.md](docs/observability.md), [ADR-023](docs/adr/023-observability.md) |
