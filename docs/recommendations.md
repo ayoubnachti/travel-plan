@@ -114,8 +114,9 @@ different travels and that each has at least one reason. It prints both.
 ## When Neo4j is down
 
 - catalog stays healthy: Neo4j is not part of its health check. Search works.
-- `/api/recommendations` answers 503 quickly (Neo4j connection timeout: 1 s, `application.yml`).
-  `/browse` hides the block.
+- `/api/recommendations` answers 503. Measured in dev with the Neo4j container stopped: the first
+  call takes about 4 s (again after about 30 s without calls), the next ones under 50 ms. That is
+  still under the gateway's 5 s, so the web app gets a 503, not a 504. `/browse` hides the block.
 - Graph events that arrive during the outage fail their retries (about 7 s) and wait in the
   `catalog.graph-*.dlq` queues.
 

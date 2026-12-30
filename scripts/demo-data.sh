@@ -479,32 +479,28 @@ ensure_cancelled_booking() {
   echo "CREATED: cancelled booking $username on $title" >&2
 }
 
-# booking keeps a copy of each travel, filled from travel.saved. Waits until My trips of
-# traveler one shows the past dates, at most 30 seconds.
-wait_for_past_dates() {
-  local expected
+# booking keeps a copy of each travel, filled from travel.saved. Waits until each traveler's own
+# My trips shows the past dates of their past travels, at most 30 seconds per traveler.
+# $1 token, $2 username, $3 JSON object {travelId: expected startDate}.
+wait_for_trip_dates() {
+  local token="$1"
+  local username="$2"
+  local expected="$3"
   local waited=0
 
-  expected="$(jq -n --arg atlas "$ATLAS_ID" --arg atlasStart "$ATLAS_START" \
-    --arg fes "$FES_ID" --arg fesStart "$FES_START" \
-    --arg chef "$CHEFCHAUEN_ID" --arg chefStart "$CHEFCHAUEN_START" \
-    '{($atlas): $atlasStart, ($fes): $fesStart, ($chef): $chefStart}')"
-
-  echo "Waiting until booking shows the past dates..."
   while :; do
-    request GET "/api/bookings/me" "$TRAVELER_ONE_TOKEN"
-    expect_status 200 "My trips of demo.traveler.one"
+    request GET "/api/bookings/me" "$token"
+    expect_status 200 "My trips of $username"
 
-    if jq -e --argjson expected "$expected" \
-      '[.[] | select($expected[.travelId] != null)
-            | select(.travel != null and .travel.startDate == $expected[.travelId])]
-       | length == ($expected | length)' <<<"$HTTP_BODY" >/dev/null; then
+    if jq -e --argjson expected "$expected"       '[.[] | select($expected[.travelId] != null)
+            | select(.travel != null and .travel.startDate == $expected[.travelId])
+            | .travelId] | unique | length == ($expected | length)' <<<"$HTTP_BODY" >/dev/null; then
       return
     fi
 
     if (( waited >= 30 )); then
       echo "ERROR: After 30 s, booking still doesn't show the past dates in My trips of" >&2
-      echo "       demo.traveler.one. Check the booking.travel-saved queue and its DLQ," >&2
+      echo "       $username. Check the booking.travel-saved queue and its DLQ," >&2
       echo "       or resend the travels with POST /api/travels/republish." >&2
       exit 1
     fi
@@ -512,6 +508,13 @@ wait_for_past_dates() {
     sleep 2
     waited=$((waited + 2))
   done
+}
+
+wait_for_past_dates() {
+  echo "Waiting until booking shows the past dates..."
+  # Traveler one has Atlas and Fes; only traveler four has Chefchaouen.
+  wait_for_trip_dates "$TRAVELER_ONE_TOKEN" demo.traveler.one     "$(jq -n --arg atlas "$ATLAS_ID" --arg atlasStart "$ATLAS_START"       --arg fes "$FES_ID" --arg fesStart "$FES_START"       '{($atlas): $atlasStart, ($fes): $fesStart}')"
+  wait_for_trip_dates "$TRAVELER_FOUR_TOKEN" demo.traveler.four     "$(jq -n --arg chef "$CHEFCHAUEN_ID" --arg chefStart "$CHEFCHAUEN_START"       '{($chef): $chefStart}')"
 }
 
 rate_if_missing() {
