@@ -108,18 +108,13 @@ public class PaymentApi {
 
     public Answer<Captured> capture(UUID paymentId, CaptureRequest request) {
         return post("/internal/payments/{id}/capture", paymentId, request, Captured.class,
-                c -> "CAPTURED".equals(c.status())
-                        && c.amount() != null
-                        && c.currency() != null
-                        && !c.currency().isBlank()
-                        && PAID_WITH.contains(c.paidWith()));
+                c -> "CAPTURED".equals(c.status()) && c.amount() != null && c.currency() != null
+                        && !c.currency().isBlank() && PAID_WITH.contains(c.paidWith()));
     }
 
     public Answer<Refunded> refund(UUID paymentId, UUID bookingId) {
         return post("/internal/payments/{id}/refund", paymentId, new RefundRequest(bookingId), Refunded.class,
-                r -> REFUND_STATUSES.contains(r.status())
-                        && r.amount() != null
-                        && r.currency() != null
+                r -> REFUND_STATUSES.contains(r.status()) && r.amount() != null && r.currency() != null
                         && !r.currency().isBlank());
     }
 
