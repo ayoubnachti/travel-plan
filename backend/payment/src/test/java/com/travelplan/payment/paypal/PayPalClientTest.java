@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.net.URI;
 import java.net.UnknownHostException;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -463,10 +465,16 @@ class PayPalClientTest {
     // log
 
     @Test
-    void paypalConnectsWithin2SecondsAndAnswersWithin3() {
+    void paypalConnectsWithin2SecondsForEveryCall() {
         assertThat(PayPalConfig.payPalHttpClient().connectTimeout()).contains(Duration.ofSeconds(2));
         assertThat(PayPalConfig.CONNECT_TIMEOUT).isEqualTo(Duration.ofSeconds(2));
-        assertThat(PayPalConfig.READ_TIMEOUT).isEqualTo(Duration.ofSeconds(3));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/v1/oauth2/token, 3", "/v2/checkout/orders, 3", "/v2/checkout/orders/ORDER-1, 3",
+            "/v2/checkout/orders/ORDER-1/capture, 10", "/v2/payments/captures/3C679366HH908993F/refund, 10"})
+    void captureAndRefundWait10SecondsForAnAnswerAndTheOtherCalls3(String path, long seconds) {
+        assertThat(PayPalConfig.readTimeout(URI.create(BASE + path))).isEqualTo(Duration.ofSeconds(seconds));
     }
 
     /** Every PayPal call, as it fails without an answer. */

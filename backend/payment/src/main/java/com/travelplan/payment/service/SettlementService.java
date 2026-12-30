@@ -40,8 +40,14 @@ import org.springframework.transaction.support.TransactionTemplate;
  * ({@code FOR UPDATE NOWAIT}); a row another request holds is 503 at once. The
  * transaction <b>stays open during the PayPal call</b>, on purpose and unlike
  * {@code POST /api/payments}: a refund must not pass a capture that is still
- * running on another replica. PayPal's timeouts (2 s connect, 3 s read,
- * paypal/PayPalConfig) limit how long the connection is held.
+ * running on another replica. PayPal's timeouts (paypal/PayPalConfig) limit how
+ * long the row and its database connection are held: 2 s to connect, and 10 s
+ * to read for the capture and the refund (3 s for reading the order first).
+ * That is longer than booking waits (4 s): booking may answer {@code PENDING}
+ * while this transaction still waits for PayPal, then saves PayPal's answer, so
+ * the next identical request is answered from the row. A request that arrives
+ * meanwhile gets 503 at once (NOWAIT), and booking keeps the booking
+ * {@code PENDING}.
  * <p>
  * <b>Nothing is thrown after the row changed.</b> An exception inside the
  * transaction would roll the change back (a {@code REFUSED} would be lost). So
