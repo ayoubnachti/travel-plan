@@ -128,7 +128,7 @@ class SettlementServiceTest {
         payment.markCaptured(CAPTURE_ID, PayMethod.CARD, NOW);
 
         assertThat(service.capture(PAYMENT, CAPTURE))
-                .isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, PayMethod.CARD));
+                .isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, "EUR", PayMethod.CARD));
         verifyNoInteractions(paypal);
     }
 
@@ -164,7 +164,8 @@ class SettlementServiceTest {
         order.verify(payments).saveAndFlush(payment);
         order.verify(paypal).captureOrder(ORDER, PAYMENT + "-" + BOOKING);
         verify(paypal, never()).getOrder(any());
-        assertThat(response).isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, PayMethod.CARD));
+        assertThat(response)
+                .isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, "EUR", PayMethod.CARD));
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CAPTURED);
         assertThat(payment.getPaypalCaptureId()).isEqualTo(CAPTURE_ID);
         assertThat(payment.getPaidWith()).isEqualTo(PayMethod.CARD);
@@ -202,7 +203,7 @@ class SettlementServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"DECLINED", "FAILED"})
+    @ValueSource(strings = { "DECLINED", "FAILED" })
     void declinedOrFailedCaptureIsRefused(String status) {
         given(paypal.captureOrder(any(), any())).willReturn(order(status));
 
@@ -226,7 +227,7 @@ class SettlementServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"REFUNDED", "PARTIALLY_REFUNDED"})
+    @ValueSource(strings = { "REFUNDED", "PARTIALLY_REFUNDED" })
     void refundedCaptureIs409AndSavesRefunded(String status) {
         given(paypal.captureOrder(any(), any())).willReturn(order(status));
 
@@ -270,7 +271,7 @@ class SettlementServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {400, 401, 403, 429, 500, 503})
+    @ValueSource(ints = { 400, 401, 403, 429, 500, 503 })
     void alreadyCapturedThenReadFailureIs503(int status) {
         given(paypal.captureOrder(any(), any())).willReturn(error(422, "ORDER_ALREADY_CAPTURED"));
         given(paypal.getOrder(ORDER)).willReturn(error(status, null));
@@ -295,7 +296,7 @@ class SettlementServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ORDER_NOT_APPROVED", "PAYER_ACTION_REQUIRED"})
+    @ValueSource(strings = { "ORDER_NOT_APPROVED", "PAYER_ACTION_REQUIRED" })
     void notApprovedIs409AndFreesTheBooking(String issue) {
         given(paypal.captureOrder(any(), any())).willReturn(error(422, issue));
 
@@ -312,7 +313,7 @@ class SettlementServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"INSTRUMENT_DECLINED", "PAYER_CANNOT_PAY", "TRANSACTION_REFUSED"})
+    @ValueSource(strings = { "INSTRUMENT_DECLINED", "PAYER_CANNOT_PAY", "TRANSACTION_REFUSED" })
     void another422IsRefused(String issue) {
         given(paypal.captureOrder(any(), any())).willReturn(error(422, issue));
 
@@ -334,7 +335,7 @@ class SettlementServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {400, 401, 403, 429, 500, 502, 503})
+    @ValueSource(ints = { 400, 401, 403, 429, 500, 502, 503 })
     void otherErrorsAre503AndKeepTheBooking(int status) {
         given(paypal.captureOrder(any(), any())).willReturn(error(status, null));
 
@@ -400,7 +401,7 @@ class SettlementServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {400, 401, 403, 429, 500})
+    @ValueSource(ints = { 400, 401, 403, 429, 500 })
     void retryWhenTheReadFailsIs503WithoutCapturing(int status) {
         payment.attachBooking(BOOKING, NOW);
         given(paypal.getOrder(ORDER)).willReturn(error(status, null));
@@ -434,7 +435,8 @@ class SettlementServiceTest {
         captured();
         payment.markRefunded(null, NOW);
 
-        assertThat(service.refund(PAYMENT, REFUND)).isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT));
+        assertThat(service.refund(PAYMENT, REFUND))
+                .isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT, "EUR"));
         verifyNoInteractions(paypal);
     }
 
@@ -442,7 +444,7 @@ class SettlementServiceTest {
     void closedOrRefusedAnswersClosedWithZeroAndKeepsTheStatus() {
         payment.markRefused(NOW);
         assertThat(service.refund(PAYMENT, REFUND))
-                .isEqualTo(new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO));
+                .isEqualTo(new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO, "EUR"));
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUSED);
 
         payment.markClosed(BOOKING, NOW);
@@ -451,13 +453,14 @@ class SettlementServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"COMPLETED", "PENDING"})
+    @ValueSource(strings = { "COMPLETED", "PENDING" })
     void capturedIsRefunded(String refundStatus) {
         captured();
         given(paypal.refundCapture(CAPTURE_ID, PAYMENT + "-refund"))
                 .willReturn(new PayPalAnswer.Ok<>(new PayPalRefund("REFUND-1", refundStatus)));
 
-        assertThat(service.refund(PAYMENT, REFUND)).isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT));
+        assertThat(service.refund(PAYMENT, REFUND))
+                .isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT, "EUR"));
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(payment.getPaypalCaptureId()).isEqualTo(CAPTURE_ID);
     }
@@ -508,7 +511,7 @@ class SettlementServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"PENDING", "SOMETHING_NEW"})
+    @ValueSource(strings = { "PENDING", "SOMETHING_NEW" })
     void createdWithAPendingOrUnknownCaptureIs503AndNothingChanges(String status) {
         given(paypal.getOrder(ORDER)).willReturn(order(status));
 
@@ -517,7 +520,7 @@ class SettlementServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {400, 401, 403, 429, 500})
+    @ValueSource(ints = { 400, 401, 403, 429, 500 })
     void createdWhenTheReadFailsIs503AndNothingChanges(int status) {
         given(paypal.getOrder(ORDER)).willReturn(error(status, null));
 
@@ -537,13 +540,14 @@ class SettlementServiceTest {
     void createdWithARefundedCaptureIsRefunded() {
         given(paypal.getOrder(ORDER)).willReturn(order("REFUNDED"));
 
-        assertThat(service.refund(PAYMENT, REFUND)).isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT));
+        assertThat(service.refund(PAYMENT, REFUND))
+                .isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT, "EUR"));
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
         verify(paypal, never()).refundCapture(any(), any());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"DECLINED", "FAILED"})
+    @ValueSource(strings = { "DECLINED", "FAILED" })
     void createdWithADeclinedCaptureIsClosed(String status) {
         given(paypal.getOrder(ORDER)).willReturn(order(status));
 
@@ -605,7 +609,7 @@ class SettlementServiceTest {
 
     private void assertClosed() {
         assertThat(service.refund(PAYMENT, REFUND))
-                .isEqualTo(new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO));
+                .isEqualTo(new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO, "EUR"));
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CLOSED);
         assertThat(payment.getBookingId()).isEqualTo(BOOKING);
         verify(paypal, never()).refundCapture(any(), any());
