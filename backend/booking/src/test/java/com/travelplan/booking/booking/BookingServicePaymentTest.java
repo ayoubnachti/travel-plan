@@ -304,9 +304,9 @@ class BookingServicePaymentTest {
                 withStatus(Booking.pending(TRAVEL, TRAVELER, PAYMENT, PRICE), BookingStatus.CONFIRMED));
         travel(10, PRICE);
         willThrow(new RefundFailedException()).given(payments).refundBeforeCancel(booking);
+        UUID bookingId = booking.getId();
 
-        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, booking.getId()))
-                .isInstanceOf(RefundFailedException.class);
+        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, bookingId)).isInstanceOf(RefundFailedException.class);
         verify(writer, never()).cancel(any(), any());
     }
 
@@ -316,9 +316,9 @@ class BookingServicePaymentTest {
         Booking booking = stored(
                 withStatus(Booking.pending(TRAVEL, TRAVELER, PAYMENT, PRICE), BookingStatus.CONFIRMED));
         travel(2, PRICE);
+        UUID bookingId = booking.getId();
 
-        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, booking.getId()))
-                .isInstanceOf(BookingConflictException.class);
+        assertThatThrownBy(() -> service.cancel(AS_TRAVELER, bookingId)).isInstanceOf(BookingConflictException.class);
         verifyNoInteractions(payments);
     }
 

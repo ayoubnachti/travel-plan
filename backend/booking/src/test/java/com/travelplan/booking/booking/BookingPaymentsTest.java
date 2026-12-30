@@ -1,6 +1,7 @@
 package com.travelplan.booking.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -198,7 +199,10 @@ class BookingPaymentsTest {
     void refundClosedLetsTheCancelGoOn() {
         given(api.refund(PAYMENT, pending.getId())).willReturn(new Done<>(new Refunded("CLOSED", BigDecimal.ZERO)));
 
-        payments.refundBeforeCancel(pending);
+        assertThatCode(() -> payments.refundBeforeCancel(pending)).doesNotThrowAnyException();
+        verify(api).refund(PAYMENT, pending.getId());
+        // The cancel itself is BookingService's: nothing written or deleted here.
+        verifyNoInteractions(writer, bookings);
     }
 
     @Test
@@ -222,7 +226,9 @@ class BookingPaymentsTest {
     void refundNotPossibleOnAPendingBookingLetsTheCancelGoOn(int status) {
         given(api.refund(PAYMENT, pending.getId())).willReturn(new NotPossible<>(status, "detail"));
 
-        payments.refundBeforeCancel(pending);
+        assertThatCode(() -> payments.refundBeforeCancel(pending)).doesNotThrowAnyException();
+        verify(api).refund(PAYMENT, pending.getId());
+        verifyNoInteractions(writer, bookings);
     }
 
     /** Should never happen: 503 and an error in the log. */

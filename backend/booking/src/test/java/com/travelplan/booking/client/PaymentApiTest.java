@@ -30,7 +30,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -290,8 +292,11 @@ class PaymentApiTest {
         slow.setExecutor(Executors.newCachedThreadPool());
         slow.createContext("/", exchange -> {
             try {
-                Thread.sleep(3000);
-            } catch (InterruptedException e) {
+                // Nobody counts this latch down: await always waits the full 3 s.
+                if (new CountDownLatch(1).await(3, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("The 3 s wait ended early.");
+                }
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
             byte[] body = "{\"status\":\"CAPTURED\",\"amount\":499.00,\"paidWith\":\"PAYPAL\"}"

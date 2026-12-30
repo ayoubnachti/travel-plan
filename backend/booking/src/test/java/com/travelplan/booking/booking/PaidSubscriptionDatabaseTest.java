@@ -101,8 +101,9 @@ class PaidSubscriptionDatabaseTest {
         UUID traveler = UUID.randomUUID();
         UUID refusedPayment = UUID.randomUUID();
         given(payments.capture(eq(refusedPayment), any())).willReturn(new Refused<>(null));
+        Caller caller = traveler(traveler);
 
-        assertThatThrownBy(() -> service.add(traveler(traveler), travelId, null, refusedPayment))
+        assertThatThrownBy(() -> service.add(caller, travelId, null, refusedPayment))
                 .isInstanceOf(PaymentRefusedException.class);
 
         assertThat(rowsOf(travelId)).isZero();
@@ -177,8 +178,14 @@ class PaidSubscriptionDatabaseTest {
         UUID travelId = travel(5, PRICE);
         UUID traveler = UUID.randomUUID();
         UUID paymentId = UUID.randomUUID();
+        // Each capture waits until the other request is in its capture too: the two
+        // requests overlap for sure, with the booking still PENDING for both.
+        CountDownLatch bothCapturing = new CountDownLatch(2);
         given(payments.capture(eq(paymentId), any())).willAnswer(call -> {
-            Thread.sleep(200); // a capture takes time: the two requests overlap
+            bothCapturing.countDown();
+            if (!bothCapturing.await(10, SECONDS)) {
+                throw new AssertionError("The two requests did not capture at the same time.");
+            }
             return new Done<>(new Captured("CAPTURED", PRICE, "PAYPAL"));
         });
 
@@ -206,8 +213,9 @@ class PaidSubscriptionDatabaseTest {
             return new Done<>(new Captured("CAPTURED", PRICE, "PAYPAL"));
         });
         given(payments.refund(eq(paymentId), any())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE)));
+        Caller caller = traveler(traveler);
 
-        assertThatThrownBy(() -> service.add(traveler(traveler), travelId, null, paymentId))
+        assertThatThrownBy(() -> service.add(caller, travelId, null, paymentId))
                 .isInstanceOf(BookingConflictException.class).hasMessage("This booking was cancelled.");
 
         verify(payments).refund(eq(paymentId), any());
@@ -224,9 +232,10 @@ class PaidSubscriptionDatabaseTest {
         captureDone(paymentId, "CARD");
         Booking booking = service.add(traveler(traveler), travelId, null, paymentId).booking();
         given(payments.refund(paymentId, booking.getId())).willReturn(new NoAnswer<>("timeout"));
+        Caller caller = traveler(traveler);
+        UUID bookingId = booking.getId();
 
-        assertThatThrownBy(() -> service.cancel(traveler(traveler), booking.getId()))
-                .isInstanceOf(RefundFailedException.class);
+        assertThatThrownBy(() -> service.cancel(caller, bookingId)).isInstanceOf(RefundFailedException.class);
 
         assertThat(row(booking.getId())).containsEntry("status", "CONFIRMED").containsEntry("cancelled_at", null)
                 .containsEntry("paid_with", "CARD");

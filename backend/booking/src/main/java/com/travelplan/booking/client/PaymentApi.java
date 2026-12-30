@@ -126,7 +126,7 @@ public class PaymentApi {
             // interceptor), no live replica, or anything else: we don't know.
             answer = new NoAnswer<>(e.getClass().getSimpleName() + ": " + e.getMessage());
         }
-        if (answer instanceof NoAnswer<T>(String reason)) {
+        if (answer instanceof NoAnswer<T>(String reason) && log.isWarnEnabled()) {
             log.warn("payment {} {}: no answer ({})", path.substring(path.lastIndexOf('/') + 1), paymentId, reason);
         }
         return answer;
@@ -167,7 +167,7 @@ public class PaymentApi {
             ProblemDetail problem = body.read(ProblemDetail.class);
             String detail = problem == null ? null : problem.getDetail();
             return detail == null || detail.isBlank() ? null : detail;
-        } catch (Exception e) {
+        } catch (Exception _) {
             return null;
         }
     }
