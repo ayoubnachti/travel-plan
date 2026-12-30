@@ -133,7 +133,7 @@ class PaidSubscriptionDatabaseTest {
 
         // The travel's price changes in the meantime: the resend still sends 499.
         travelWith(travelId, 5, new BigDecimal("599.00"));
-        given(payments.capture(eq(paymentId), any())).willReturn(new Done<>(new Captured("CAPTURED", PRICE, "PAYPAL")));
+        given(payments.capture(eq(paymentId), any())).willReturn(new Done<>(new Captured("CAPTURED", PRICE, "EUR", "PAYPAL")));
 
         Subscription resend = service.add(traveler(traveler), travelId, null, paymentId);
 
@@ -186,7 +186,7 @@ class PaidSubscriptionDatabaseTest {
             if (!bothCapturing.await(10, SECONDS)) {
                 throw new AssertionError("The two requests did not capture at the same time.");
             }
-            return new Done<>(new Captured("CAPTURED", PRICE, "PAYPAL"));
+            return new Done<>(new Captured("CAPTURED", PRICE, "EUR", "PAYPAL"));
         });
 
         List<Object> results = runAtOnce(() -> service.add(traveler(traveler), travelId, null, paymentId),
@@ -210,9 +210,9 @@ class PaidSubscriptionDatabaseTest {
         given(payments.capture(eq(paymentId), any())).willAnswer(call -> {
             CaptureRequest request = call.getArgument(1);
             writer.cancel(request.bookingId(), travelId); // a cancel, or travel.deleted, meanwhile
-            return new Done<>(new Captured("CAPTURED", PRICE, "PAYPAL"));
+            return new Done<>(new Captured("CAPTURED", PRICE, "EUR", "PAYPAL"));
         });
-        given(payments.refund(eq(paymentId), any())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE)));
+        given(payments.refund(eq(paymentId), any())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE, "EUR")));
         Caller caller = traveler(traveler);
 
         assertThatThrownBy(() -> service.add(caller, travelId, null, paymentId))
@@ -249,7 +249,7 @@ class PaidSubscriptionDatabaseTest {
         UUID paymentId = UUID.randomUUID();
         captureDone(paymentId, "CARD");
         Booking booking = service.add(traveler(traveler), travelId, null, paymentId).booking();
-        given(payments.refund(paymentId, booking.getId())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE)));
+        given(payments.refund(paymentId, booking.getId())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE, "EUR")));
 
         service.cancel(traveler(traveler), booking.getId());
         service.cancel(traveler(traveler), booking.getId()); // again: 204, no second refund
@@ -272,7 +272,7 @@ class PaidSubscriptionDatabaseTest {
     }
 
     private void captureDone(UUID paymentId, String paidWith) {
-        given(payments.capture(eq(paymentId), any())).willReturn(new Done<>(new Captured("CAPTURED", PRICE, paidWith)));
+        given(payments.capture(eq(paymentId), any())).willReturn(new Done<>(new Captured("CAPTURED", PRICE, "EUR", paidWith)));
     }
 
     private static Caller traveler(UUID id) {
