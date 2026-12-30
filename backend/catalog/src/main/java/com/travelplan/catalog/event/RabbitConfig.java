@@ -88,16 +88,12 @@ class RabbitConfig {
 
     @Bean
     TopicExchange userEvents() {
-        TopicExchange exchange = new TopicExchange("user.events", true, false);
-        exchange.setShouldDeclare(false);
-        return exchange;
+        return new TopicExchange("user.events", true, false);
     }
 
     @Bean
     TopicExchange bookingEvents() {
-        TopicExchange exchange = new TopicExchange("booking.events", true, false);
-        exchange.setShouldDeclare(false);
-        return exchange;
+        return new TopicExchange("booking.events", true, false);
     }
 
     @Bean
