@@ -112,8 +112,7 @@ class GraphIndexIntegrationTest {
             assertThat(row.get("bookings").asLong()).isEqualTo(1);
         }
 
-        assertThat(graph.recommendations(userId, LocalDate.now()))
-                .extracting(Recommendation::id)
+        assertThat(graph.recommendations(userId, LocalDate.now())).extracting(Recommendation::id)
                 .doesNotContain(travelId);
     }
 

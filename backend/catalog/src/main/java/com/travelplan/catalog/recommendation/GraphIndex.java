@@ -30,8 +30,8 @@ class GraphIndex {
 
     void deleted(GraphDeletedEvent event) {
         write(event.eventId(),
-                tx -> tx.run("MERGE (t:Travel {id:$id}) ON CREATE SET t.version=-1, t.deleted=false SET t.deleted=true", Map.of("id", event.travelId().toString()))
-                        .consume());
+                tx -> tx.run("MERGE (t:Travel {id:$id}) ON CREATE SET t.version=-1, t.deleted=false SET t.deleted=true",
+                        Map.of("id", event.travelId().toString())).consume());
     }
 
     void userDeleted(GraphUserDeletedEvent event) {
@@ -48,7 +48,8 @@ class GraphIndex {
             tx.run("MATCH (b:Booking {id:$bookingId}) WHERE b.status <> 'CANCELLED' "
                     + "AND NOT EXISTS { MATCH (:DeletedUser {id:$userId}) } "
                     + "SET b.status='CONFIRMED', b.travelId=$travelId, b.userId=$userId "
-                    + "MERGE (u:User {id:$userId}) MERGE (t:Travel {id:$travelId}) " + "ON CREATE SET t.version=-1, t.deleted=false "
+                    + "MERGE (u:User {id:$userId}) MERGE (t:Travel {id:$travelId}) "
+                    + "ON CREATE SET t.version=-1, t.deleted=false "
                     + "MERGE (u)-[r:BOOKED {bookingId:$bookingId}]->(t)", bookingParams(event)).consume();
         });
     }
