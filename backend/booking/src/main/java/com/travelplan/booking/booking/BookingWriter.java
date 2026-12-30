@@ -1,14 +1,16 @@
 package com.travelplan.booking.booking;
 
-import com.travelplan.booking.client.RemoteNotFoundException;
-import com.travelplan.booking.client.TravelApi.TravelInfo;
-import com.travelplan.booking.messaging.outbox.BookingOutboxService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+
+import com.travelplan.booking.client.RemoteNotFoundException;
+import com.travelplan.booking.client.TravelApi.TravelInfo;
+import com.travelplan.booking.messaging.outbox.BookingOutboxService;
 
 /**
  * The database part of adding, confirming and cancelling a booking, one
@@ -19,7 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Component
 class BookingWriter {
-
     private final TravelSeatsRepository seats;
     private final BookingRepository bookings;
     private final TravelCopyWriter copies;
@@ -110,7 +111,13 @@ class BookingWriter {
     @Transactional
     boolean confirmPending(UUID bookingId, UUID travelId, BigDecimal amountPaid, PaidWith paidWith) {
         seats.findByIdForUpdate(travelId);
-        return bookings.confirmPendingNow(bookingId, amountPaid, paidWith) == 1;
+        if (bookings.confirmPendingNow(bookingId, amountPaid, paidWith) != 1) {
+            return false;
+        }
+        Booking confirmed = bookings.findById(bookingId)
+                .orElseThrow(() -> new IllegalStateException("Confirmed booking disappeared: " + bookingId));
+        outbox.confirmed(confirmed);
+        return true;
     }
 
     /**
