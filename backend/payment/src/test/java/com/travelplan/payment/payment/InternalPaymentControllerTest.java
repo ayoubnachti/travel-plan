@@ -67,8 +67,8 @@ class InternalPaymentControllerTest {
 
     @Test
     void captureAnswersTheContractsBodyForEveryRole() throws Exception {
-        given(service.capture(eq(PAYMENT), any()))
-                .willReturn(new CaptureResponse(PaymentStatus.CAPTURED, new BigDecimal("499.00"), "EUR", PayMethod.CARD));
+        given(service.capture(eq(PAYMENT), any())).willReturn(
+                new CaptureResponse(PaymentStatus.CAPTURED, new BigDecimal("499.00"), "EUR", PayMethod.CARD));
 
         for (String role : ROLES) {
             as(role, post(CAPTURE_URL).content(CAPTURE_BODY)).andExpect(status().isOk()).andExpect(content().json("""
