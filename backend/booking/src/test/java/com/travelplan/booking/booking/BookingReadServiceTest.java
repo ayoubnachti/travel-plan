@@ -46,7 +46,8 @@ class BookingReadServiceTest {
     private final TravelSeatsRepository seats = mock(TravelSeatsRepository.class);
     private final MyTripsReader trips = mock(MyTripsReader.class);
     private final BookingService service = new BookingService(mock(UserApi.class), travels, mock(BookingWriter.class),
-            bookings, seats, trips, Clock.fixed(Instant.parse("2026-12-14T23:59:00Z"), ZoneOffset.UTC));
+            bookings, seats, trips, mock(BookingPayments.class),
+            Clock.fixed(Instant.parse("2026-12-14T23:59:00Z"), ZoneOffset.UTC));
 
     // --- Reading one booking by its id (GET on the bookings route with an id)
 

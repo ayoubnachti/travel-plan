@@ -76,6 +76,7 @@ Boot way to do that job.
 | `@ng-bootstrap/ng-bootstrap` `21.0.0` | runtime | Modals, dropdowns, date pickers written for Angular | Not Bootstrap's own JavaScript, which works outside Angular | ADR-019 |
 | `bootstrap` `5.3.8` | runtime | Layout, grid, styles | Responsive grid; the version ng-bootstrap 21 supports | ADR-019, ADR-006 |
 | `rxjs` `7.8.2`, `tslib` `2.9.1` | runtime | Observables, TypeScript helpers | Required by Angular | |
+| `@paypal/paypal-js` `12.0.0` | runtime, loaded on demand | Loads PayPal's browser SDK v6 (`web-sdk/v6/core`) and its types; imported as `@paypal/paypal-js/sdk-v6` with a dynamic `import()`, so it is not in the first bundle | PayPal's own loader; v6, because PayPal marks v5 as deprecated. Pulls in `promise-polyfill` `8.3.0` | ADR-022 amendment, [frontend/README.md](../frontend/README.md#payments) |
 | `@angular/cli`, `@angular/build`, `@angular/compiler-cli` | dev | Build, dev server, compiler | Angular's own tools | |
 | `typescript` `6.0.3` | dev | Compiler | Required by Angular | |
 | `vitest` `5.1.2`, `@vitest/coverage-v8`, `jsdom` | dev | Unit tests, coverage (sent to SonarQube), a browser DOM for the tests | Angular 22's default runner; not Karma and Jasmine | ADR-019 |
@@ -108,3 +109,5 @@ Pinned in the CI images or scripts, not in a POM or `package.json`.
 | nginx for the frontend | One more image to pin; Caddy is already pinned | ADR-019 |
 | Trivy, OWASP Dependency-Check | Dependabot and SonarQube already flag vulnerable dependencies | ADR-009 |
 | Playwright | Cut (#34) | ADR-019 amendment |
+| PayPal's Java SDK | Five simple REST calls; Spring's own `RestClient` does them without a new dependency | ADR-022 amendment |
+| PayPal's browser SDK v5 (`sdk/js?client-id=…`) | PayPal marks it as deprecated; we use v6 | ADR-022 amendment |

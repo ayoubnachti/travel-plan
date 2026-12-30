@@ -1,7 +1,9 @@
 package com.travelplan.booking.booking;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -109,4 +111,34 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     @Modifying
     @Query("update Booking b set b.userId = null where b.userId = :userId")
     int removeUserNow(@Param("userId") UUID userId);
+
+    /** The booking this payment pays for, whatever its status (unique). */
+    Optional<Booking> findByPaymentId(UUID paymentId);
+
+    /**
+     * L7: the capture is done. Confirms the booking only if it is still
+     * {@code PENDING}. Call it with the travel's seats row locked.
+     *
+     * @return 1 if this call confirmed it, 0 if it is no longer {@code PENDING}
+     */
+    @Modifying
+    @Query("""
+            update Booking b set b.status = com.travelplan.booking.booking.BookingStatus.CONFIRMED,
+                b.amountPaid = :amountPaid, b.paidWith = :paidWith
+            where b.id = :id and b.status = com.travelplan.booking.booking.BookingStatus.PENDING""")
+    int confirmPendingNow(@Param("id") UUID id, @Param("amountPaid") BigDecimal amountPaid,
+            @Param("paidWith") PaidWith paidWith);
+
+    /**
+     * L7: the payment was refused or is not possible. Deletes the booking only if
+     * it is still {@code PENDING}: no booking is left (docs/contracts.md section
+     * 4). Call it with the travel's seats row locked.
+     *
+     * @return 1 if this call deleted it, 0 if it is no longer {@code PENDING}
+     */
+    @Modifying
+    @Query("""
+            delete from Booking b
+            where b.id = :id and b.status = com.travelplan.booking.booking.BookingStatus.PENDING""")
+    int deletePendingNow(@Param("id") UUID id);
 }

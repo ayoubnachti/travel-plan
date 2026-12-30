@@ -12,7 +12,7 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [004](004-no-kubernetes.md) | No Kubernetes | Accepted (amended in TP-38) |
 | [005](005-cross-service-consistency.md) | Cross-service consistency | Accepted |
 | [006](006-versions.md) | Versions | Accepted (amended in TP-38) |
-| [007](007-postgresql-layout.md) | PostgreSQL layout | Accepted (amended in TP-38: no backups) |
+| [007](007-postgresql-layout.md) | PostgreSQL layout | Accepted (amended in TP-38: no backups; in TP-105: the payments table) |
 | [008](008-neo4j-in-phase-1.md) | Neo4j in phase 1 | Accepted (known risk) |
 | [009](009-ci-cd.md) | CI/CD | Accepted (amended in TP-38: pipeline as built) |
 | [010](010-ci-home-and-tool-access.md) | CI home and tool access | Accepted (amended in TP-29) |
@@ -25,9 +25,9 @@ Each ADR has the same parts: Context, Decision, Not adopted, Consequences.
 | [017](017-hardening-and-patching.md) | Hardening and patching | Accepted (amended in TP-27, TP-23, TP-38) |
 | [018](018-git-workflow.md) | Git workflow | Accepted (amended in TP-38: admin can bypass in a PR) |
 | [019](019-frontend-and-browser-support.md) | Frontend and browser support | Accepted (amended in TP-25, TP-38: no browser tests, no API docs page) |
-| [020](020-api-conventions.md) | API conventions | Accepted (amended in TP-38: no OpenAPI docs) |
+| [020](020-api-conventions.md) | API conventions | Accepted (amended in TP-38: no OpenAPI docs; in TP-105: 402, no version in the URL) |
 | [021](021-container-images-and-compose-layout.md) | Container images and Compose layout | Accepted (amended in TP-25) |
-| [022](022-payments.md) | Payments | Accepted (replaces ADR-014) |
+| [022](022-payments.md) | Payments | Accepted (replaces ADR-014; amended in TP-105: real payments with PayPal) |
 | [023](023-observability.md) | Observability | Accepted |
 
 ## Adding or changing an ADR

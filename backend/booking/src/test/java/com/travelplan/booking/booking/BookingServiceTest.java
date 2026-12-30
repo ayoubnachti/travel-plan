@@ -14,6 +14,7 @@ import com.travelplan.booking.client.TravelApi;
 import com.travelplan.booking.client.TravelApi.TravelInfo;
 import com.travelplan.booking.client.UserApi;
 import com.travelplan.booking.client.UserApi.UserInfo;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -48,8 +49,9 @@ class BookingServiceTest {
     private final TravelApi travels = mock(TravelApi.class);
     private final BookingWriter writer = mock(BookingWriter.class);
     private final BookingRepository bookings = mock(BookingRepository.class);
+    private final BookingPayments payments = mock(BookingPayments.class);
     private final BookingService service = new BookingService(users, travels, writer, bookings,
-            mock(TravelSeatsRepository.class), mock(MyTripsReader.class),
+            mock(TravelSeatsRepository.class), mock(MyTripsReader.class), payments,
             Clock.fixed(Instant.parse("2026-12-14T23:59:00Z"), ZoneOffset.UTC));
 
     // --- subscribe myself
@@ -59,7 +61,7 @@ class BookingServiceTest {
     void subscribeWithThreeOrMoreDaysLeftTakesAPlace(int daysLeft) {
         TravelInfo travel = travelIn(daysLeft);
 
-        service.add(AS_TRAVELER, TRAVEL, null);
+        service.add(AS_TRAVELER, TRAVEL, null, null);
 
         verify(writer).add(travel, TRAVELER);
         verifyNoInteractions(users);
@@ -70,7 +72,8 @@ class BookingServiceTest {
     void subscribeWithFewerThanThreeDaysLeftGives409(int daysLeft) {
         travelIn(daysLeft);
 
-        assertThatThrownBy(() -> service.add(AS_TRAVELER, TRAVEL, null)).isInstanceOf(BookingConflictException.class)
+        assertThatThrownBy(() -> service.add(AS_TRAVELER, TRAVEL, null, null))
+                .isInstanceOf(BookingConflictException.class)
                 .hasMessage("Subscriptions close 3 days before the travel starts.");
         verifyNoInteractions(writer);
     }
@@ -79,7 +82,8 @@ class BookingServiceTest {
     void managerSubscribingToTheirOwnTravelGives409() {
         travelIn(10);
 
-        assertThatThrownBy(() -> service.add(AS_MANAGER, TRAVEL, null)).isInstanceOf(BookingConflictException.class)
+        assertThatThrownBy(() -> service.add(AS_MANAGER, TRAVEL, null, null))
+                .isInstanceOf(BookingConflictException.class)
                 .hasMessage("You manage this travel: you can't subscribe to it.");
         verifyNoInteractions(writer);
     }
@@ -89,7 +93,7 @@ class BookingServiceTest {
     void managerOnTheirOwnTravelTwoDaysAwayGetsTheManagerMessage() {
         travelIn(2);
 
-        assertThatThrownBy(() -> service.add(AS_MANAGER, TRAVEL, null))
+        assertThatThrownBy(() -> service.add(AS_MANAGER, TRAVEL, null, null))
                 .hasMessage("You manage this travel: you can't subscribe to it.");
     }
 
@@ -97,7 +101,7 @@ class BookingServiceTest {
     void managerCanSubscribeToAnotherManagersTravel() {
         TravelInfo travel = travelIn(10);
 
-        service.add(AS_OTHER_MANAGER, TRAVEL, null);
+        service.add(AS_OTHER_MANAGER, TRAVEL, null, null);
 
         verify(writer).add(travel, OTHER_MANAGER);
     }
@@ -106,7 +110,8 @@ class BookingServiceTest {
     void unknownTravelGives404() {
         given(travels.get(TRAVEL)).willThrow(new RemoteNotFoundException("travel", TRAVEL.toString()));
 
-        assertThatThrownBy(() -> service.add(AS_TRAVELER, TRAVEL, null)).isInstanceOf(RemoteNotFoundException.class);
+        assertThatThrownBy(() -> service.add(AS_TRAVELER, TRAVEL, null, null))
+                .isInstanceOf(RemoteNotFoundException.class);
         verifyNoInteractions(writer);
     }
 
@@ -114,14 +119,14 @@ class BookingServiceTest {
 
     @Test
     void userIdFromATravelerGives403EvenWithTheirOwnId() {
-        assertThatThrownBy(() -> service.add(AS_TRAVELER, TRAVEL, TRAVELER))
+        assertThatThrownBy(() -> service.add(AS_TRAVELER, TRAVEL, TRAVELER, null))
                 .isInstanceOf(BookingForbiddenException.class);
         verifyNoInteractions(users, travels, writer);
     }
 
     @Test
     void userIdFromAManagerGives403() {
-        assertThatThrownBy(() -> service.add(AS_MANAGER, TRAVEL, TRAVELER))
+        assertThatThrownBy(() -> service.add(AS_MANAGER, TRAVEL, TRAVELER, null))
                 .isInstanceOf(BookingForbiddenException.class);
         verifyNoInteractions(users, travels, writer);
     }
@@ -133,7 +138,7 @@ class BookingServiceTest {
         TravelInfo travel = travelIn(daysLeft);
         given(users.get(TRAVELER)).willReturn(new UserInfo(TRAVELER, "TRAVELER"));
 
-        service.add(AS_ADMIN, TRAVEL, TRAVELER);
+        service.add(AS_ADMIN, TRAVEL, TRAVELER, null);
 
         verify(writer).add(travel, TRAVELER);
     }
@@ -143,8 +148,8 @@ class BookingServiceTest {
         travelIn(-1);
         given(users.get(TRAVELER)).willReturn(new UserInfo(TRAVELER, "TRAVELER"));
 
-        assertThatThrownBy(() -> service.add(AS_ADMIN, TRAVEL, TRAVELER)).isInstanceOf(BookingConflictException.class)
-                .hasMessage("This travel has already started.");
+        assertThatThrownBy(() -> service.add(AS_ADMIN, TRAVEL, TRAVELER, null))
+                .isInstanceOf(BookingConflictException.class).hasMessage("This travel has already started.");
         verifyNoInteractions(writer);
     }
 
@@ -154,8 +159,8 @@ class BookingServiceTest {
         travelIn(10);
         given(users.get(MANAGER)).willReturn(new UserInfo(MANAGER, "TRAVEL_MANAGER"));
 
-        assertThatThrownBy(() -> service.add(AS_ADMIN, TRAVEL, MANAGER)).isInstanceOf(BookingConflictException.class)
-                .hasMessage("User " + MANAGER + " is not a TRAVELER.");
+        assertThatThrownBy(() -> service.add(AS_ADMIN, TRAVEL, MANAGER, null))
+                .isInstanceOf(BookingConflictException.class).hasMessage("User " + MANAGER + " is not a TRAVELER.");
         verify(travels).get(TRAVEL);
         verifyNoInteractions(writer);
     }
@@ -165,14 +170,16 @@ class BookingServiceTest {
         given(users.get(MANAGER)).willReturn(new UserInfo(MANAGER, "TRAVEL_MANAGER"));
         given(travels.get(TRAVEL)).willThrow(new RemoteNotFoundException("travel", TRAVEL.toString()));
 
-        assertThatThrownBy(() -> service.add(AS_ADMIN, TRAVEL, MANAGER)).isInstanceOf(RemoteNotFoundException.class);
+        assertThatThrownBy(() -> service.add(AS_ADMIN, TRAVEL, MANAGER, null))
+                .isInstanceOf(RemoteNotFoundException.class);
     }
 
     @Test
     void adminAddingAnUnknownUserGives404AndTravelIsNotAsked() {
         given(users.get(TRAVELER)).willThrow(new RemoteNotFoundException("user", TRAVELER.toString()));
 
-        assertThatThrownBy(() -> service.add(AS_ADMIN, TRAVEL, TRAVELER)).isInstanceOf(RemoteNotFoundException.class);
+        assertThatThrownBy(() -> service.add(AS_ADMIN, TRAVEL, TRAVELER, null))
+                .isInstanceOf(RemoteNotFoundException.class);
         verifyNoInteractions(travels, writer);
     }
 
@@ -388,7 +395,8 @@ class BookingServiceTest {
 
     private TravelInfo travelIn(int daysLeft) {
         LocalDate start = TODAY.plusDays(daysLeft);
-        TravelInfo travel = new TravelInfo(TRAVEL, "Desert week", start, start.plusDays(6), 5, MANAGER, 1, null);
+        TravelInfo travel = new TravelInfo(TRAVEL, "Desert week", start, start.plusDays(6), 5, MANAGER, 1,
+                BigDecimal.ZERO);
         given(travels.get(TRAVEL)).willReturn(travel);
         return travel;
     }

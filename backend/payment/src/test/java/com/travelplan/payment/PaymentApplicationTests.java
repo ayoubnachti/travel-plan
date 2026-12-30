@@ -8,7 +8,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest(properties = {"spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
-        "eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false"})
+        "eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
+        "travelplan.paypal.client-id=test-client-id", "travelplan.paypal.client-secret=dev-only-paypal-secret"})
 @Testcontainers
 class PaymentApplicationTests {
     @Container
