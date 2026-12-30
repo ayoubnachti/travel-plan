@@ -21,12 +21,12 @@ import com.travelplan.booking.client.PaymentApi.Refunded;
 import com.travelplan.booking.client.PaymentApi.Refused;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.math.BigDecimal;
 import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -92,12 +92,12 @@ class PaymentApiTest {
                         {"bookingId":"%s","userId":"%s","travelId":"%s","amount":499.00}""".formatted(BOOKING, USER,
                         TRAVEL), JsonCompareMode.STRICT))
                 .andRespond(withSuccess("""
-                        {"status":"CAPTURED","amount":499.00,"paidWith":"CARD","extra":1}""",
+                        {"status":"CAPTURED","amount":499.00,"currency":"EUR","paidWith":"CARD","extra":1}""",
                         MediaType.APPLICATION_JSON));
 
         Answer<Captured> answer = payments.capture(PAYMENT, CAPTURE);
 
-        assertThat(answer).isEqualTo(new Done<>(new Captured("CAPTURED", new BigDecimal("499.00"), "CARD")));
+        assertThat(answer).isEqualTo(new Done<>(new Captured("CAPTURED", new BigDecimal("499.00"), "EUR", "CARD")));
         server.verify();
     }
 
@@ -106,19 +106,24 @@ class PaymentApiTest {
         server.expect(requestTo(REFUND_URL)).andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer caller-token"))
                 .andExpect(content().json("{\"bookingId\":\"" + BOOKING + "\"}", JsonCompareMode.STRICT))
-                .andRespond(withSuccess("{\"status\":\"REFUNDED\",\"amount\":499.00}", MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess(
+                        "{\"status\":\"REFUNDED\",\"amount\":499.00,\"currency\":\"EUR\"}",
+                        MediaType.APPLICATION_JSON));
 
         assertThat(payments.refund(PAYMENT, BOOKING))
-                .isEqualTo(new Done<>(new Refunded("REFUNDED", new BigDecimal("499.00"))));
+                .isEqualTo(new Done<>(new Refunded("REFUNDED", new BigDecimal("499.00"), "EUR")));
         server.verify();
     }
 
     @Test
     void refundReadsClosed() {
         server.expect(requestTo(REFUND_URL))
-                .andRespond(withSuccess("{\"status\":\"CLOSED\",\"amount\":0}", MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess(
+                        "{\"status\":\"CLOSED\",\"amount\":0,\"currency\":\"EUR\"}",
+                        MediaType.APPLICATION_JSON));
 
-        assertThat(payments.refund(PAYMENT, BOOKING)).isEqualTo(new Done<>(new Refunded("CLOSED", BigDecimal.ZERO)));
+        assertThat(payments.refund(PAYMENT, BOOKING))
+                .isEqualTo(new Done<>(new Refunded("CLOSED", BigDecimal.ZERO, "EUR")));
     }
 
     // --- 402, 404, 409
@@ -299,7 +304,7 @@ class PaymentApiTest {
             } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
-            byte[] body = "{\"status\":\"CAPTURED\",\"amount\":499.00,\"paidWith\":\"PAYPAL\"}"
+            byte[] body = "{\"status\":\"CAPTURED\",\"amount\":499.00,\"currency\":\"EUR\",\"paidWith\":\"PAYPAL\"}"
                     .getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
@@ -316,7 +321,7 @@ class PaymentApiTest {
 
             assertThatThrownBy(() -> travels.get(TRAVEL)).isInstanceOf(DependencyUnavailableException.class);
             assertThat(api.capture(PAYMENT, CAPTURE))
-                    .isEqualTo(new Done<>(new Captured("CAPTURED", new BigDecimal("499.00"), "PAYPAL")));
+                    .isEqualTo(new Done<>(new Captured("CAPTURED", new BigDecimal("499.00"), "EUR", "PAYPAL")));
         } finally {
             slow.stop(0);
         }
