@@ -2,6 +2,7 @@ package com.travelplan.booking.booking;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.travelplan.booking.client.TravelApi.TravelInfo;
 import java.math.BigDecimal;
@@ -19,6 +20,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -30,6 +33,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  */
 @SpringBootTest(properties = {"eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
         "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
+        "travelplan.outbox.relay.enabled=false",
         // No RabbitMQ in these tests: the consumer is called directly.
         "spring.rabbitmq.listener.simple.auto-startup=false"})
 @Testcontainers
@@ -56,6 +60,8 @@ class SubscriptionDatabaseTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Test
     void subscribeCancelSubscribeAgainGivesTwoRowsAndOnePlaceTaken() {
@@ -80,6 +86,25 @@ class SubscriptionDatabaseTest {
         assertThat(booked(travelId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT title FROM travel_copies WHERE travel_id = ?", String.class, travelId))
                 .isEqualTo("Desert week");
+        assertThat(
+                jdbc.queryForList(
+                        "SELECT event_type FROM outbox_events WHERE aggregate_id IN "
+                                + "(SELECT id FROM bookings WHERE travel_id=?) ORDER BY created_at",
+                        String.class, travelId))
+                .containsExactly("booking.confirmed", "booking.cancelled", "booking.confirmed");
+    }
+
+    @Test
+    void bookingAndOutboxAreRolledBackTogether() {
+        UUID travelId = UUID.randomUUID();
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            writer.add(travel(travelId, 5), UUID.randomUUID());
+            throw new IllegalStateException("rollback transaction");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE travel_id=?", Integer.class, travelId))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events", Integer.class)).isZero();
     }
 
     @Test

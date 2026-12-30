@@ -18,6 +18,7 @@ import com.travelplan.booking.client.RemoteNotFoundException;
 import com.travelplan.booking.client.UserApi;
 import com.travelplan.booking.client.UserApi.UserName;
 import com.travelplan.booking.security.TestSecurity;
+import com.travelplan.booking.messaging.outbox.BookingEventRepublisher;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -29,6 +30,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -40,7 +43,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest(properties = {"eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
         "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
-        "spring.rabbitmq.listener.simple.auto-startup=false"})
+        "travelplan.outbox.relay.enabled=false", "spring.rabbitmq.listener.simple.auto-startup=false"})
 @Testcontainers
 @AutoConfigureMockMvc
 class FeedbackReportsDatabaseTest {
@@ -55,6 +58,10 @@ class FeedbackReportsDatabaseTest {
     @Autowired
     FeedbackDataRetentionService retention;
     @Autowired
+    BookingEventRepublisher republisher;
+    @Autowired
+    PlatformTransactionManager transactionManager;
+    @Autowired
     JdbcTemplate jdbc;
     @Autowired
     MockMvc mvc;
@@ -65,7 +72,7 @@ class FeedbackReportsDatabaseTest {
 
     @BeforeEach
     void names() {
-        jdbc.execute("TRUNCATE feedback, reports, bookings, travel_copies, travel_seats CASCADE");
+        jdbc.execute("TRUNCATE outbox_events, feedback, reports, bookings, travel_copies, travel_seats CASCADE");
         NimbusJwtDecoder testDecoder = NimbusJwtDecoder.withPublicKey((RSAPublicKey) TestSecurity.keys().getPublic())
                 .build();
         given(jwtDecoder.decode(anyString())).willAnswer(call -> testDecoder.decode(call.getArgument(0)));
@@ -86,6 +93,11 @@ class FeedbackReportsDatabaseTest {
         booking(travel, traveler, "CONFIRMED");
 
         var rating = feedback.create(traveler, new FeedbackModels.CreateFeedback(travel, 5, "Great"));
+        assertThat(jdbc.queryForList("select event_type from outbox_events", String.class))
+                .containsExactly("feedback.saved");
+        String feedbackPayload = jdbc.queryForObject("select payload::text from outbox_events", String.class);
+        assertThat(feedbackPayload).contains("\"eventId\"", "\"feedbackId\"", "\"travelId\"", "userId\"",
+                "\"rating\": 5", "\"occurredAt\"");
         var ratingPage = feedback.list("ADMIN", travel, null, 0, 20);
         assertThat(ratingPage.content()).singleElement().satisfies(row -> {
             assertThat(row.id()).isEqualTo(rating.id());
@@ -95,6 +107,7 @@ class FeedbackReportsDatabaseTest {
         var duplicateRating = new FeedbackModels.CreateFeedback(travel, 4, "Again");
         assertThatThrownBy(() -> feedback.create(traveler, duplicateRating))
                 .isInstanceOf(BookingConflictException.class);
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events", Integer.class)).isEqualTo(1);
 
         var report = reports.report(traveler,
                 new FeedbackModels.CreateReport(FeedbackModels.TargetType.MANAGER, MANAGER, "Bad service"));
@@ -107,6 +120,40 @@ class FeedbackReportsDatabaseTest {
         var duplicateReport = new FeedbackModels.CreateReport(FeedbackModels.TargetType.MANAGER, MANAGER, "Again");
         assertThatThrownBy(() -> reports.report(traveler, duplicateReport))
                 .isInstanceOf(BookingConflictException.class);
+    }
+
+    @Test
+    void feedbackAndOutboxRollBackTogetherAndRepublishRequeuesCurrentData() {
+        UUID travel = travel(MANAGER, LocalDate.now().minusDays(10));
+        UUID traveler = UUID.randomUUID();
+        booking(travel, traveler, "CONFIRMED");
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            feedback.create(traveler, new FeedbackModels.CreateFeedback(travel, 4, "rolled back"));
+            throw new IllegalStateException("rollback transaction");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("select count(*) from feedback", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events", Integer.class)).isZero();
+
+        var saved = feedback.create(traveler, new FeedbackModels.CreateFeedback(travel, 4, "keep"));
+        UUID cancelledBooking = UUID.randomUUID();
+        UUID cancellationEvent = UUID.randomUUID();
+        String body = "{\"eventId\":\"" + cancellationEvent + "\",\"occurredAt\":\"2026-12-29T10:00:00Z\","
+                + "\"bookingId\":\"" + cancelledBooking + "\",\"travelId\":\"" + travel + "\",\"userId\":\"" + traveler
+                + "\"}";
+        jdbc.update(
+                "insert into outbox_events(id,aggregate_id,event_type,payload,published_at) "
+                        + "values(?,?, 'booking.cancelled', ?::jsonb, now())",
+                cancellationEvent, cancelledBooking, body);
+
+        assertThat(republisher.republish()).isEqualTo(3);
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events where event_type='booking.confirmed'",
+                Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events where event_type='feedback.saved'",
+                Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select published_at is null from outbox_events where id=?", Boolean.class,
+                cancellationEvent)).isTrue();
+        assertThat(saved.userId()).isEqualTo(traveler);
     }
 
     @Test

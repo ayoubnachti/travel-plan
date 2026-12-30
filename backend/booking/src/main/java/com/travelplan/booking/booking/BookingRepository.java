@@ -16,6 +16,10 @@ import org.springframework.data.repository.query.Param;
  */
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
+    List<Booking> findAllByStatus(BookingStatus status);
+
+    List<Booking> findAllByStatusAndUserIdIsNotNull(BookingStatus status);
+
     /**
      * Same rule as the partial unique index
      * {@code bookings_active_travel_user_key}.

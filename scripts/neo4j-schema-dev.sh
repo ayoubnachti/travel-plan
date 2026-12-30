@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SCHEMA=neo4j/constraints.cypher
-EXPECTED_CONSTRAINTS=5
+EXPECTED_CONSTRAINTS=8
 
 die() { printf 'neo4j-schema-dev: ERROR: %s\n' "$*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*"; }

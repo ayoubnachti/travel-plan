@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.travelplan.booking.client.DependencyUnavailableException;
 import com.travelplan.booking.client.RemoteNotFoundException;
+import com.travelplan.booking.messaging.outbox.BookingEventRepublisher;
 import com.travelplan.booking.security.TestSecurity;
 import java.math.BigDecimal;
 import java.util.List;
@@ -52,8 +53,23 @@ class BookingControllerTest {
 
     @MockitoBean
     private BookingService service;
+    @MockitoBean
+    private BookingEventRepublisher republisher;
 
     private final Booking booking = new Booking(TRAVEL, USER);
+
+    @Test
+    void adminCanRequestEventRepublishAndReceivesAcceptedCount() throws Exception {
+        org.mockito.BDDMockito.given(republisher.republish()).willReturn(12);
+
+        admin(post("/api/bookings/republish")).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.published").value(12));
+    }
+
+    @Test
+    void travelerCannotRequestEventRepublish() throws Exception {
+        expectProblem(as("TRAVELER", post("/api/bookings/republish")), 403);
+    }
 
     // --- add
 

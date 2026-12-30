@@ -38,6 +38,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         // Before /api/bookings/{id}, which matches it too.
                         .requestMatchers("/api/bookings/ping").hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.POST, "/api/bookings/republish").hasRole(ADMIN)
                         // Subscribe and cancel (TP-103): any role. Ownership is checked in
                         // BookingService.
                         .requestMatchers(HttpMethod.POST, "/api/bookings").hasRole(TRAVELER)

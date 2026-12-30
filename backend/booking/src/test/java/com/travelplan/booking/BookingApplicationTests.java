@@ -33,6 +33,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  */
 @SpringBootTest(properties = {"eureka.client.register-with-eureka=false", "eureka.client.fetch-registry=false",
         "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
+        "travelplan.outbox.relay.enabled=false",
         // No RabbitMQ in these tests: the consumer is called directly.
         "spring.rabbitmq.listener.simple.auto-startup=false"})
 @Testcontainers
@@ -52,12 +53,12 @@ class BookingApplicationTests {
     private BookingRepository bookings;
 
     @Test
-    void flywayCreatesTheBookingFeedbackAndReportsTables() {
+    void flywayCreatesTheBookingFeedbackReportsAndOutboxTables() {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(4);
+                .isEqualTo(5);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
                 + " AND table_name IN ('travel_seats', 'bookings', 'processed_events', 'travel_copies',"
-                + " 'feedback', 'reports')", Integer.class)).isEqualTo(6);
+                + " 'feedback', 'reports', 'outbox_events')", Integer.class)).isEqualTo(7);
         // V4 (TP-105): the price to capture, nullable.
         assertThat(jdbc.queryForMap("SELECT data_type, is_nullable, numeric_precision, numeric_scale"
                 + " FROM information_schema.columns WHERE table_name = 'bookings' AND column_name = 'amount_due'"))

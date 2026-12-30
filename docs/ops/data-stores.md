@@ -74,7 +74,7 @@ environment variables, never on a command line.
 | Script | What it does | What it checks at the end |
 |---|---|---|
 | `postgres-provision-dev.sh` | one database per service, owned by `<service>_svc`; `CONNECT` removed from `PUBLIC` everywhere | each user opens its own database and is refused on the next one |
-| `neo4j-schema-dev.sh` | applies `neo4j/constraints.cypher` | exactly 5 uniqueness constraints exist |
+| `neo4j-schema-dev.sh` | applies `neo4j/constraints.cypher` | exactly 8 uniqueness constraints exist |
 | `rabbitmq-provision-dev.sh` | vhost `travel-plan`, `admin` user, one user per service, deletes `guest` | each service user logs in, has no tags (no UI) and rights only on `travel-plan`; `guest` is gone |
 
 RabbitMQ service users get only the rights they need on the `travel-plan` vhost
@@ -86,17 +86,19 @@ and on the server (`app_rabbitmq_permissions` in the Ansible `app` role):
 | `booking_svc` (TP-18, TP-16, TP-102) | `travel.events`, `user.events`, `booking.*` | `booking.*` | `travel.events`, `user.events`, `booking.*` | declares `travel.events` and `user.events` (same arguments as their owners), its queues `booking.travel-deleted`, `booking.travel-saved`, and `booking.user-deleted`, the dead-letter exchange `booking.dlx` and the two `.dlq` queues; binding a queue needs write on the queue and read on the exchange |
 | `travel_svc` (TP-17) | `travel.events` | `travel.events` | nothing | declares `travel.events` (same arguments as `booking`) and publishes to it ([travel-events.md](../travel-events.md)) |
 | `user_svc` (TP-16) | `user.events` | `user.events` | nothing | declares `user.events` (same arguments as `booking`) and publishes to it ([user-events.md](../user-events.md)) |
-| `catalog_svc` (TP-101, TP-104) | `travel.events`, `catalog.*` | `catalog.*` | `travel.events`, `user.events`, `booking.events`, `catalog.*` | declares `travel.events` (same arguments as its owner, so it can start before `travel`), its queues `catalog.travel-saved` and `catalog.travel-deleted`, the dead-letter exchange `catalog.dlx` and the two `.dlq` queues, and binds them to the event exchanges. It cannot declare `user.events` or `booking.events`, so the L9 readers must not declare them as beans |
-
+| `catalog_svc` (TP-101, TP-104, TP-107) | `travel.events`, `user.events`, `booking.events`, `catalog.*` | `catalog.*` | `travel.events`, `user.events`, `booking.events`, `catalog.*` | declares all three durable topic exchanges with the same arguments as their publishers, plus the search queues, independent graph queues (`catalog.graph-*`), `catalog.dlx` and their DLQs; binds its queues to all three event exchanges |
 Known limit: `configure` on an exchange also lets its users delete it (`travel.events`: `travel_svc`,
-`booking_svc`, `catalog_svc`; `user.events`: `user_svc`, `booking_svc`).
+`booking_svc`, `catalog_svc`; `user.events`: `user_svc`, `booking_svc`, `catalog_svc`;
+`booking.events`: `booking_svc`, `catalog_svc`).
 No service ever does; it is the price of declaring them in any start order.
 
 The RabbitMQ image allows `guest/guest` from the network (`loopback_users.guest = false`
 in its default config). Our config sets it back to `true`, and the script deletes `guest`.
 Check: `curl -u guest:guest http://127.0.0.1:15672/api/whoami` returns 401.
 
-On the server, Ansible does the same work (TP-23+).
+On the server, Ansible does the same work (TP-23+). **Run the app Ansible provisioning before phase 2
+goes live** so catalog's RabbitMQ rights and the expanded Neo4j constraints are installed before its
+graph consumers start.
 
 ## Connecting in dev
 

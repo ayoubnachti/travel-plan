@@ -17,6 +17,10 @@ import { problemMessage } from '../../core/http/problem-message';
 import { Travel, TravelPage } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { SearchService, TravelSuggestion } from '../../core/travels/search.service';
+import {
+  RecommendationsService,
+  TravelRecommendation,
+} from '../../core/travels/recommendations.service';
 
 const PAGE_SIZE = 12;
 
@@ -29,6 +33,7 @@ const PAGE_SIZE = 12;
 export class TravelBrowsePage {
   private readonly travelsService = inject(TravelsService);
   private readonly searchService = inject(SearchService);
+  private readonly recommendationsService = inject(RecommendationsService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -40,6 +45,7 @@ export class TravelBrowsePage {
   readonly query = signal('');
   readonly suggestions = signal<TravelSuggestion[]>([]);
   readonly fallbackMessage = signal('');
+  readonly recommendations = signal<TravelRecommendation[]>([]);
   private readonly searchInput = viewChild.required<ElementRef<HTMLInputElement>>('searchInput');
   private readonly suggestionButtons =
     viewChildren<ElementRef<HTMLButtonElement>>('suggestionButton');
@@ -49,6 +55,7 @@ export class TravelBrowsePage {
   private listRequest = 0;
 
   constructor() {
+    this.loadRecommendations();
     this.queryChanges
       .pipe(
         switchMap((q) =>
@@ -70,6 +77,13 @@ export class TravelBrowsePage {
       // Never errors: a failed suggest call is caught above.
       .subscribe((items) => this.suggestions.set(items));
     this.load();
+  }
+
+  private loadRecommendations(): void {
+    this.recommendationsService
+      .list()
+      .pipe(catchError(() => of([])))
+      .subscribe((items) => this.recommendations.set(items));
   }
 
   onQuery(value: string): void {

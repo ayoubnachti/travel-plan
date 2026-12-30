@@ -7,6 +7,11 @@ import type { Mock } from 'vitest';
 import { Travel, TravelPage } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { SearchService, TravelSuggestion } from '../../core/travels/search.service';
+import {
+  RecommendationsService,
+  TravelRecommendation,
+} from '../../core/travels/recommendations.service';
+import { of } from 'rxjs';
 import { TravelBrowsePage } from './travel-browse-page';
 
 const FALLBACK = 'Search is temporarily unavailable. Showing upcoming travels.';
@@ -21,6 +26,7 @@ describe('TravelBrowsePage', () => {
     travels: Mock<SearchService['travels']>;
     suggest: Mock<SearchService['suggest']>;
   };
+  let recommendationsService: { list: Mock<RecommendationsService['list']> };
 
   const travel: Travel = {
     id: 'travel-1',
@@ -110,6 +116,7 @@ describe('TravelBrowsePage', () => {
       travels: vi.fn<SearchService['travels']>(() => searchResponse$.asObservable()),
       suggest: vi.fn<SearchService['suggest']>(() => suggestions$.asObservable()),
     };
+    recommendationsService = { list: vi.fn<RecommendationsService['list']>(() => of([])) };
 
     await TestBed.configureTestingModule({
       imports: [TravelBrowsePage],
@@ -117,6 +124,7 @@ describe('TravelBrowsePage', () => {
         provideRouter([]),
         { provide: TravelsService, useValue: travelsService },
         { provide: SearchService, useValue: searchService },
+        { provide: RecommendationsService, useValue: recommendationsService },
       ],
     }).compileComponents();
 
@@ -136,6 +144,41 @@ describe('TravelBrowsePage', () => {
     expect(host().querySelector('a[href="/browse/travel-1"]')?.textContent?.trim()).toBe(
       'View details',
     );
+  });
+
+  it('shows recommendation reasons when the recommendation API succeeds', () => {
+    const recommended: TravelRecommendation = {
+      id: 'recommended-1',
+      title: 'Desert week',
+      description: null,
+      startDate: '2027-02-01',
+      endDate: '2027-02-07',
+      durationDays: 7,
+      capacity: 8,
+      price: 600,
+      managerId: 'manager-1',
+      destinations: [{ name: 'Merzouga' }],
+      activities: [{ type: 'Hiking', name: 'Dune walk' }],
+      accommodations: [],
+      transports: [],
+      reasons: ['Destination: Merzouga'],
+    };
+    recommendationsService.list.mockReturnValue(of([recommended]));
+    fixture = TestBed.createComponent(TravelBrowsePage);
+    fixture.detectChanges();
+
+    expect(host().textContent).toContain('Recommended for you');
+    expect(host().textContent).toContain('Destination: Merzouga');
+    expect(host().querySelector('a[href="/browse/recommended-1"]')).not.toBeNull();
+  });
+
+  it('hides recommendations when the recommendation API is unavailable', () => {
+    recommendationsService.list.mockReturnValue(throwError(() => httpError(503)));
+    fixture = TestBed.createComponent(TravelBrowsePage);
+    fixture.detectChanges();
+
+    expect(host().textContent).not.toContain('Recommended for you');
+    expect(host().textContent).toContain('Browse travels');
   });
 
   it('shows loading and empty states', () => {
