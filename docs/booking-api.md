@@ -382,3 +382,94 @@ read right after the delete can still show the old state.
 - **`configure` on `travel.events` and `user.events`** also lets `booking_svc` delete them. Booking
   never does; it is the price of declaring them whatever service starts first.
 - **Messages in the DLQ** are only looked at by hand (RabbitMQ UI); nothing alerts on them yet.
+
+## Statistics (TP-108)
+
+Both endpoints require an access token. Statistics are calculated using plain SQL
+against `booking_db`; no HTTP calls to `travel`, `user` or `payment` are made.
+
+### Income definition
+
+Income is the sum of `bookings.amount_paid` for bookings with status `CONFIRMED`.
+
+- `CANCELLED` and `PENDING` bookings are excluded.
+- Monthly income is grouped by the UTC calendar month of `bookings.created_at`.
+  Bookings are currently created directly as `CONFIRMED`; there is no `confirmed_at` column.
+- Monthly series contain the current UTC month and previous 11 months, oldest first.
+  Months without income have a value of zero.
+- Unless explicitly described as lifetime data, income statistics cover the last 12 months.
+- Upcoming bookings cancelled after user deletion are cancelled without a refund.
+  They are excluded because their status becomes `CANCELLED`.
+
+### Manager dashboard
+
+`GET /api/stats/managers/me`
+
+Requires `TRAVEL_MANAGER`. The manager is identified from the authenticated principal.
+Other roles receive `403`.
+
+Response fields:
+
+- `totalIncome`: confirmed booking income for the manager's travels during the last 12 months.
+- `monthlyIncome`: 12 monthly income values, oldest first.
+- `travelCount`: lifetime number of organized travels, including deleted travels.
+- `travelerCount`: lifetime number of distinct travelers with confirmed bookings
+  on the manager's travels. Cancelled bookings and anonymized users are excluded.
+- `travels`: one entry per organized travel, including deleted travels. Each entry has
+  `travelId`, `title`, `startDate`, `endDate`, `income`, `averageRating` and `ratingCount`.
+  Travel income covers the last 12 months. Ratings include all feedback; `averageRating`
+  is `null` and `ratingCount` is `0` when no ratings exist.
+
+### Admin dashboard
+
+`GET /api/stats/admin`
+
+Requires `ADMIN`. Other roles receive `403`.
+
+Response fields:
+
+- `monthlyIncome`: 12 monthly income values, oldest first.
+- `managers`: all managers ranked by score, descending. Each entry has `managerId`,
+  `score`, `income`, `averageRating`, `ratingCount`, `reportCount` and `travelCount`.
+- `topTravels`: up to five travels with the highest confirmed booking income during
+  the last 12 months. Each entry has `travelId`, `title`, `managerId`, `income`,
+  `averageRating` and `ratingCount`.
+- `travelCount`: lifetime number of travels organized by all managers, including deleted ones.
+- `recentTravels`: up to ten travels ordered by `startDate` descending, including deleted
+  travels. Each entry has `travelId`, `title`, `managerId`, `startDate`, `endDate` and `deleted`.
+
+### Manager score
+
+The approved manager score formula is:
+
+    score = max(0,
+        (averageRating / 5) * 50
+        + (managerIncome / bestManagerIncome) * 50
+        - reportCount * 10
+    )
+
+Rules:
+
+- The rating contribution is zero when the manager has no ratings.
+- The income contribution is zero when the manager has no income or no manager has income.
+- `bestManagerIncome` is the highest last-12-month income among all managers in the ranking.
+- `reportCount` includes every report targeting the manager
+  (`target_type = 'MANAGER'`) and every report targeting one of the manager's travels
+  (`target_type = 'TRAVEL'`). No report status or validity filter is applied.
+- The score cannot be negative and has a maximum of 100.
+- Ratings include all feedback for the manager's travels.
+
+### Historical attribution and deleted travels
+
+Travel history is retained in `travel_copies`, including deleted travels.
+Deleted travels remain included in lifetime travel counts and historical statistics.
+
+`travel_copies.manager_id` represents the current manager assigned to a travel.
+There is no historical ownership snapshot. Income, ratings and travel-targeted reports
+are therefore attributed using the current `manager_id`. Reassigning a travel changes
+which manager receives its historical statistics.
+
+### Data sources
+
+Statistics queries use the `bookings`, `travel_copies`, `feedback` and `reports`
+tables in `booking_db`.
