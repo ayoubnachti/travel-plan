@@ -116,6 +116,12 @@ loaded by `@paypal/paypal-js` 12.0.0, imported from `@paypal/paypal-js/sdk-v6`).
   opens. After PayPal's window or the card form approves, `POST /api/bookings` sends the
   `paymentId`. The card fields are PayPal's iframes: card data never touches our code or our API.
   "Name on card" is our own input, passed to PayPal in `submit`.
+- **A 503 or 504 on `POST /api/payments`** is tried once more by itself (`PaymentsService.create`),
+  for PayPal and card; a second one, or any other error, shows as before.
+- **No PayPal window?** If a PayPal attempt has waited 8 s for approval, the panel offers "No
+  PayPal window? Start again". It destroys the session and makes a new one, ends the attempt and
+  turns the buttons on again. A late callback of the old session is ignored and never subscribes.
+  The link goes as soon as PayPal approves.
 - **Finish payment** sends `POST /api/bookings` again with the booking's own `travelId` and
   `paymentId`, from the travel page or My trips.
 - **A `PENDING` answer is confirmed by itself** (`core/bookings/confirm-booking.ts`, used by the pay

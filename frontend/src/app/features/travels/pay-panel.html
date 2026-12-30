@@ -26,6 +26,18 @@
             Processing your payment...
           </output>
         }
+        @if (paypalStuck()) {
+          <p class="mb-2 pay-stuck">
+            No PayPal window?
+            <button
+              class="btn btn-link p-0 align-baseline pay-start-again"
+              type="button"
+              (click)="startPayPalAgain()"
+            >
+              Start again
+            </button>
+          </p>
+        }
         @if (nothingToPayWith()) {
           <p class="mb-2">{{ nothingMessage }}</p>
         }

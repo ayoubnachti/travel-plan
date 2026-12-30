@@ -18,6 +18,7 @@ import {
   PAY_ERROR_MESSAGE,
   PAY_FORM_FAILED_MESSAGE,
   PAY_OFF_MESSAGE,
+  PAYPAL_STUCK_AFTER_MS,
   PayPanel,
 } from './pay-panel';
 
@@ -643,6 +644,141 @@ describe('PayPanel', () => {
       expect(alerts()).toEqual(['Invalid body.']);
       expect(failed).toEqual([]);
       expect(attempts).toEqual([true, false]);
+    });
+  });
+
+  describe('no PayPal window: Start again (fake timers)', () => {
+    beforeEach(async () => {
+      await open();
+      // Real timers until here: the panel's setup awaits real promises.
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function wait(ms: number): void {
+      vi.advanceTimersByTime(ms);
+      fixture.detectChanges();
+    }
+
+    /** Valid card fields and a name, without a real timer. */
+    function readyCardNow(): void {
+      sdk.cardSessions[0].setValid(true);
+      nameInput().value = 'Ada Lovelace';
+      nameInput().dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    }
+
+    function startAgain(): HTMLButtonElement | null {
+      return element().querySelector('.pay-status .pay-start-again');
+    }
+
+    /** Clicks PayPal and answers the payment of this attempt. */
+    async function clickPayPal(n: number): Promise<void> {
+      paypalButton()!.click();
+      const request = createRequests.at(-1)!.response$;
+      request.next(payment(n));
+      request.complete();
+      await Promise.resolve();
+      fixture.detectChanges();
+    }
+
+    it('shows "No PayPal window? Start again" after 8 s of waiting for approval, and not before', async () => {
+      await clickPayPal(1);
+
+      wait(PAYPAL_STUCK_AFTER_MS - 1);
+      expect(startAgain()).toBeNull();
+
+      wait(1);
+      expect(element().querySelector('.pay-stuck')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+        'No PayPal window? Start again',
+      );
+      expect(element().querySelector('.pay-status')!.getAttribute('aria-live')).toBe('polite');
+      expect(paypalButton()!.disabled).toBe(true);
+    });
+
+    it('starts again: destroys the session, makes a new one, ends the attempt and enables the buttons', async () => {
+      readyCardNow();
+      await clickPayPal(1);
+      wait(PAYPAL_STUCK_AFTER_MS);
+      const old = sdk.paypalSessions[0];
+
+      startAgain()!.click();
+      fixture.detectChanges();
+
+      expect(old.destroyed).toBe(true);
+      expect(sdk.paypalSessions).toHaveLength(2);
+      expect(attempts).toEqual([true, false]);
+      expect(startAgain()).toBeNull();
+      expect(paypalButton()!.disabled).toBe(false);
+      expect(cardButton()!.disabled).toBe(false);
+      expect(alerts()).toEqual([]);
+
+      // The next click uses the new session, with a new payment.
+      paypalButton()!.click();
+      expect(createRequests).toHaveLength(2);
+      expect(sdk.paypalSessions[1].orders).toHaveLength(1);
+      expect(old.orders).toHaveLength(1);
+    });
+
+    it('ignores a late onApprove of the old session: it never subscribes', async () => {
+      await clickPayPal(1);
+      wait(PAYPAL_STUCK_AFTER_MS);
+      const old = sdk.paypalSessions[0];
+      startAgain()!.click();
+      fixture.detectChanges();
+
+      old.callbacks.onApprove('ORDER-1');
+      old.callbacks.onCancel();
+      old.callbacks.onError();
+      fixture.detectChanges();
+      expect(subscribeRequests).toEqual([]);
+      expect(alerts()).toEqual([]);
+
+      // Not even during a new attempt on the new session.
+      await clickPayPal(2);
+      old.callbacks.onApprove('ORDER-2');
+      old.callbacks.onApprove('ORDER-1');
+      expect(subscribeRequests).toEqual([]);
+
+      sdk.paypalSessions[1].callbacks.onApprove('ORDER-2');
+      expect(subscribeRequests.map((request) => request.paymentId)).toEqual(['payment-2']);
+    });
+
+    it('hides the link as soon as onApprove arrives, so nobody starts again while we subscribe', async () => {
+      await clickPayPal(1);
+      wait(PAYPAL_STUCK_AFTER_MS);
+      expect(startAgain()).not.toBeNull();
+
+      sdk.paypalSessions[0].callbacks.onApprove('ORDER-1');
+      fixture.detectChanges();
+
+      expect(startAgain()).toBeNull();
+      expect(subscribeRequests).toHaveLength(1);
+      wait(60_000);
+      expect(startAgain()).toBeNull();
+      // Starting again now would do nothing either.
+      fixture.componentInstance.startPayPalAgain();
+      expect(sdk.paypalSessions).toHaveLength(1);
+    });
+
+    it('never shows the link when PayPal approves within 8 s', async () => {
+      await clickPayPal(1);
+      wait(3000);
+      sdk.paypalSessions[0].callbacks.onApprove('ORDER-1');
+      wait(60_000);
+
+      expect(startAgain()).toBeNull();
+    });
+
+    it('never shows the link for a card attempt', async () => {
+      readyCardNow();
+      cardButton()!.click();
+      wait(60_000);
+
+      expect(startAgain()).toBeNull();
     });
   });
 

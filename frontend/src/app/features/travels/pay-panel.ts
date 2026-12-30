@@ -45,6 +45,9 @@ export const NOT_CHARGED_MESSAGE = 'You have not been charged.';
 export const NOT_BOOKED_FALLBACK = 'The payment was not accepted. Try again.';
 export const SUBSCRIBE_FAILED_FALLBACK = 'Unable to subscribe to this travel.';
 
+/** How long a PayPal attempt waits for approval before "No PayPal window? Start again" shows. */
+export const PAYPAL_STUCK_AFTER_MS = 8000;
+
 type PanelState = 'loading' | 'off' | 'failed' | 'ready';
 
 /** One click on a way to pay: one new payment (docs/contracts.md section 5). */
@@ -111,6 +114,8 @@ export class PayPanel {
   /** booking answered `PENDING`: the same request is sent again by itself. */
   readonly confirming = signal(false);
   readonly confirmingMessage = CONFIRMING_MESSAGE;
+  /** A PayPal attempt has waited 8 s for approval: offer to start again. */
+  readonly paypalStuck = signal(false);
 
   readonly cardOffered = computed(() => this.methods().includes('CARD'));
   /** Both ways to pay are off while an attempt runs, and while it waits on Try again. */
@@ -133,6 +138,8 @@ export class PayPanel {
   private cardMounted = false;
 
   private paypalSession: PayPalButtonSession | null = null;
+  private sdk: PaySdk | null = null;
+  private paypalStuckTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt: Attempt | null = null;
   private requests = new Subscription();
   /** Bumped when the travel changes or the panel goes: older answers are ignored. */
@@ -184,6 +191,30 @@ export class PayPanel {
     // PayPal reads the rejection itself; this only keeps it from counting as unhandled.
     order.catch(() => undefined);
     session.start(order).catch(() => this.paypalError(started.attempt));
+    this.waitForPayPalApproval(started.attempt);
+  }
+
+  /**
+   * "No PayPal window? Start again": PayPal opened no window, or it is lost. Destroys the session
+   * and makes a new one, so any later callback of the old one is ignored and never subscribes,
+   * then ends the attempt: the buttons are on again, and the next click creates a new payment.
+   */
+  startPayPalAgain(): void {
+    const attempt = this.attempt;
+    const sdk = this.sdk;
+    if (!this.paypalStuck() || !sdk || attempt?.method !== 'PAYPAL' || attempt.phase !== 'paying') {
+      return;
+    }
+    const old = this.paypalSession;
+    this.paypalSession = null;
+    try {
+      old?.destroy();
+    } catch {
+      // Already broken: the new session replaces it anyway.
+    }
+    this.paypalReady.set(false);
+    this.createPayPalSession(sdk, this.generation);
+    this.close(attempt);
   }
 
   payWithCard(): void {
@@ -260,6 +291,7 @@ export class PayPanel {
     if (stale()) {
       return;
     }
+    this.sdk = sdk;
 
     if (methods.includes('PAYPAL')) {
       // If the check itself fails, the button stays: PayPal says no when it is clicked.
@@ -285,9 +317,14 @@ export class PayPanel {
   }
 
   private createPayPalSession(sdk: PaySdk, generation: number): void {
-    const current = () => (generation === this.generation ? this.attempt : null);
+    let session: PayPalButtonSession | null = null;
+    // Only the current session's callbacks count: after Start again, the old one's are ignored.
+    const current = () =>
+      generation === this.generation && session !== null && this.paypalSession === session
+        ? this.attempt
+        : null;
     try {
-      this.paypalSession = sdk.createPayPalSession({
+      session = sdk.createPayPalSession({
         onApprove: (orderId) => {
           const attempt = current();
           const payment = attempt?.payment;
@@ -296,6 +333,8 @@ export class PayPanel {
             attempt.phase === 'paying' &&
             payment?.paypalOrderId === orderId
           ) {
+            // No Start again while we subscribe.
+            this.stopWaitingForPayPal();
             this.subscribeWith(attempt, payment.id);
           }
         },
@@ -312,10 +351,29 @@ export class PayPanel {
           }
         },
       });
+      this.paypalSession = session;
       this.paypalReady.set(true);
     } catch {
       this.paypalSession = null;
     }
+  }
+
+  private waitForPayPalApproval(attempt: Attempt): void {
+    this.stopWaitingForPayPal();
+    this.paypalStuckTimer = setTimeout(() => {
+      this.paypalStuckTimer = null;
+      if (this.attempt === attempt && attempt.phase === 'paying') {
+        this.paypalStuck.set(true);
+      }
+    }, PAYPAL_STUCK_AFTER_MS);
+  }
+
+  private stopWaitingForPayPal(): void {
+    if (this.paypalStuckTimer !== null) {
+      clearTimeout(this.paypalStuckTimer);
+      this.paypalStuckTimer = null;
+    }
+    this.paypalStuck.set(false);
   }
 
   private createCardSession(sdk: PaySdk, generation: number): void {
@@ -486,6 +544,7 @@ export class PayPanel {
       return;
     }
     this.attempt = null;
+    this.stopWaitingForPayPal();
     this.busy.set(false);
     this.confirming.set(false);
     this.unfinished.set(null);
@@ -498,6 +557,8 @@ export class PayPanel {
     this.requests.unsubscribe();
     this.requests = new Subscription();
     this.attempt = null;
+    this.stopWaitingForPayPal();
+    this.sdk = null;
     this.confirming.set(false);
     try {
       this.paypalSession?.destroy();
