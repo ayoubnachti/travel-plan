@@ -120,8 +120,7 @@ public class SettlementService {
         return switch (outcome) {
             case Refunded(BigDecimal amount, String currency) ->
                 new RefundResponse(PaymentStatus.REFUNDED, amount, currency);
-            case Closed(String currency) ->
-                new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO, currency);
+            case Closed(String currency) -> new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO, currency);
             default -> throw failure(outcome);
         };
     }
