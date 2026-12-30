@@ -92,6 +92,55 @@ class GraphIndexIntegrationTest {
     }
 
     @Test
+    void bookingBeforeTravelSavedPreservesBookingAndDoesNotLeaveIncompleteTravel() {
+        UUID userId = UUID.randomUUID();
+        UUID travelId = UUID.randomUUID();
+        UUID bookingId = UUID.randomUUID();
+
+        graph.confirmed(new GraphBookingEvent(UUID.randomUUID(), bookingId, travelId, userId));
+        graph.saved(travel(UUID.randomUUID(), travelId, 1, "Booked later", "Sahara", "Trek"));
+
+        try (var session = driver.session()) {
+            var row = session.run("""
+                    MATCH (t:Travel {id:$travelId})
+                    OPTIONAL MATCH (u:User {id:$userId})-[r:BOOKED]->(t)
+                    RETURN t.version AS version, t.title AS title, count(r) AS bookings
+                    """, java.util.Map.of("travelId", travelId.toString(), "userId", userId.toString())).single();
+
+            assertThat(row.get("version").asLong()).isEqualTo(1);
+            assertThat(row.get("title").asString()).isEqualTo("Booked later");
+            assertThat(row.get("bookings").asLong()).isEqualTo(1);
+        }
+
+        assertThat(graph.recommendations(userId, LocalDate.now()))
+                .extracting(Recommendation::id)
+                .doesNotContain(travelId);
+    }
+
+    @Test
+    void ratingBeforeTravelSavedPreservesRatingAndDoesNotLeaveIncompleteTravel() {
+        UUID userId = UUID.randomUUID();
+        UUID travelId = UUID.randomUUID();
+        UUID feedbackId = UUID.randomUUID();
+
+        graph.feedback(new GraphFeedbackEvent(UUID.randomUUID(), feedbackId, travelId, userId, 5));
+        graph.saved(travel(UUID.randomUUID(), travelId, 1, "Rated later", "Sahara", "Trek"));
+
+        try (var session = driver.session()) {
+            var row = session.run("""
+                    MATCH (u:User {id:$userId})-[r:RATED]->(t:Travel {id:$travelId})
+                    RETURN t.version AS version, t.title AS title, r.score AS score,
+                           r.feedbackId AS feedbackId
+                    """, java.util.Map.of("travelId", travelId.toString(), "userId", userId.toString())).single();
+
+            assertThat(row.get("version").asLong()).isEqualTo(1);
+            assertThat(row.get("title").asString()).isEqualTo("Rated later");
+            assertThat(row.get("score").asInt()).isEqualTo(5);
+            assertThat(row.get("feedbackId").asString()).isEqualTo(feedbackId.toString());
+        }
+    }
+
+    @Test
     void personalizedScoringExcludesBookedAndPastTravelsAndFallbackIsTopRated() {
         UUID userId = UUID.randomUUID();
         UUID lovedTrip = UUID.randomUUID();

@@ -30,7 +30,7 @@ class GraphIndex {
 
     void deleted(GraphDeletedEvent event) {
         write(event.eventId(),
-                tx -> tx.run("MERGE (t:Travel {id:$id}) SET t.deleted=true", Map.of("id", event.travelId().toString()))
+                tx -> tx.run("MERGE (t:Travel {id:$id}) ON CREATE SET t.version=-1, t.deleted=false SET t.deleted=true", Map.of("id", event.travelId().toString()))
                         .consume());
     }
 
@@ -48,7 +48,7 @@ class GraphIndex {
             tx.run("MATCH (b:Booking {id:$bookingId}) WHERE b.status <> 'CANCELLED' "
                     + "AND NOT EXISTS { MATCH (:DeletedUser {id:$userId}) } "
                     + "SET b.status='CONFIRMED', b.travelId=$travelId, b.userId=$userId "
-                    + "MERGE (u:User {id:$userId}) MERGE (t:Travel {id:$travelId}) "
+                    + "MERGE (u:User {id:$userId}) MERGE (t:Travel {id:$travelId}) " + "ON CREATE SET t.version=-1, t.deleted=false "
                     + "MERGE (u)-[r:BOOKED {bookingId:$bookingId}]->(t)", bookingParams(event)).consume();
         });
     }
@@ -67,7 +67,7 @@ class GraphIndex {
     void feedback(GraphFeedbackEvent event) {
         write(event.eventId(),
                 tx -> tx.run(
-                        "MERGE (t:Travel {id:$travelId}) ON CREATE SET t.deleted=false "
+                        "MERGE (t:Travel {id:$travelId}) ON CREATE SET t.version=-1, t.deleted=false "
                                 + "WITH t WHERE NOT EXISTS { MATCH (:DeletedUser {id:$userId}) } "
                                 + "MERGE (u:User {id:$userId}) MERGE (u)-[r:RATED]->(t) "
                                 + "SET r.feedbackId=$feedbackId, r.score=$rating",
@@ -79,7 +79,7 @@ class GraphIndex {
     List<Recommendation> recommendations(UUID userId, LocalDate today) {
         try (Session session = driver.session()) {
             List<Record> candidateRows = session.run(
-                    "MATCH (t:Travel) WHERE t.deleted=false AND t.startDate >= date($today) "
+                    "MATCH (t:Travel) WHERE t.version >= 0 AND t.deleted=false AND t.startDate >= date($today) "
                             + "AND NOT EXISTS { MATCH (:User {id:$userId})-[:BOOKED]->(t) } "
                             + "OPTIONAL MATCH (rater:User)-[rating:RATED]->(t) "
                             + "RETURN t, coalesce(avg(rating.score),0.0) AS averageRating, count(rating) AS ratingCount "
@@ -139,7 +139,7 @@ class GraphIndex {
     private Map<String, Double> preferences(Session session, UUID userId) {
         Map<String, Double> result = new HashMap<>();
         for (Record row : session.run(
-                "MATCH (u:User {id:$userId})-[:BOOKED]->(source:Travel) "
+                "MATCH (u:User {id:$userId})-[:BOOKED]->(source:Travel) WHERE source.version >= 0 "
                         + "OPTIONAL MATCH (u)-[rating:RATED]->(source) "
                         + "RETURN source.destinationKeys AS destinations, source.activityKeys AS activities, "
                         + "source.accommodationKeys AS accommodations, coalesce(rating.score,3) AS score",
