@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -38,7 +39,10 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link PayPalAnswer}, and service/SettlementService decides what it
  * means.</li>
  * <li>The log gets the status, PayPal's {@code debug_id} and the issue names,
- * never the secret, a token or a header.</li>
+ * never the secret, a token or a header. A call without an answer logs the
+ * exception's class, its root cause's class and how long the call took, never
+ * the request, its headers, its body or an exception message (it holds the
+ * URL).</li>
  * </ul>
  */
 public class PayPalClient {
@@ -68,6 +72,7 @@ public class PayPalClient {
      */
     public String createOrder(UUID paymentId, PayMethod method, BigDecimal amount, String currency) {
         AccessToken current = token();
+        long start = System.nanoTime();
         try {
             OrderResponse order = http.post().uri("/v2/checkout/orders")
                     .headers(headers -> headers.setBearerAuth(current.value()))
@@ -85,7 +90,7 @@ public class PayPalClient {
             }
             return order.id();
         } catch (RestClientException e) {
-            log.warn("PayPal create order failed: {}", e.getClass().getSimpleName());
+            logNoAnswer("create order", e, start);
             throw new PayPalUnavailableException(e);
         }
     }
@@ -138,6 +143,7 @@ public class PayPalClient {
         } catch (PayPalUnavailableException _) {
             return new PayPalAnswer.NoAnswer<>(); // token() has logged why
         }
+        long start = System.nanoTime();
         try {
             return request.apply(current).<PayPalAnswer<T>>exchange((req, response) -> {
                 byte[] body = StreamUtils.copyToByteArray(response.getBody());
@@ -155,7 +161,7 @@ public class PayPalClient {
                 return new PayPalAnswer.Ok<>(parse.apply(body));
             });
         } catch (RestClientException | JacksonException e) {
-            log.warn("PayPal {} failed: {}", call, e.getClass().getSimpleName());
+            logNoAnswer(call, e, start);
             return new PayPalAnswer.NoAnswer<>();
         }
     }
@@ -218,6 +224,7 @@ public class PayPalClient {
         if (token != null && now.isBefore(token.renewAt())) {
             return token;
         }
+        long start = System.nanoTime();
         try {
             TokenResponse answer = http.post().uri("/v1/oauth2/token")
                     .headers(headers -> headers.setBasicAuth(settings.clientId(), settings.clientSecret(),
@@ -234,7 +241,7 @@ public class PayPalClient {
                     now.plusSeconds(answer.expiresIn()).minus(RENEW_BEFORE_EXPIRY));
             return token;
         } catch (RestClientException e) {
-            log.warn("PayPal token failed: {}", e.getClass().getSimpleName());
+            logNoAnswer("token", e, start);
             throw new PayPalUnavailableException(e);
         }
     }
@@ -246,6 +253,20 @@ public class PayPalClient {
         if (token == refused) {
             token = null;
         }
+    }
+
+    /**
+     * A call that failed without a usable answer: the exception's class, the class
+     * of its root cause (HttpConnectTimeoutException, HttpTimeoutException,
+     * UnknownHostException...) and the milliseconds since {@code startNanos}. Class
+     * names only: a message can hold the URL, and the request, its headers and its
+     * body are never logged.
+     */
+    private static void logNoAnswer(String call, Exception e, long startNanos) {
+        long millis = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
+        Throwable root = NestedExceptionUtils.getMostSpecificCause(e);
+        log.warn("PayPal {} failed after {} ms: {}, root cause {}", call, millis, e.getClass().getSimpleName(),
+                root.getClass().getSimpleName());
     }
 
     /** Logs PayPal's error (status, debug_id, issue names) and returns the 503. */

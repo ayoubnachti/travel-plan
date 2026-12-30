@@ -14,8 +14,13 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withUnauthorizedRequest;
 
 import com.travelplan.payment.payment.PayMethod;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -25,11 +30,19 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -444,6 +457,122 @@ class PayPalClientTest {
         paypal.refundCapture(CAPTURE_ID, "r");
 
         server.verify();
+    }
+
+    // ------------------------------------------------- timeouts and the no-answer
+    // log
+
+    @Test
+    void paypalConnectsWithin2SecondsAndAnswersWithin3() {
+        assertThat(PayPalConfig.payPalHttpClient().connectTimeout()).contains(Duration.ofSeconds(2));
+        assertThat(PayPalConfig.CONNECT_TIMEOUT).isEqualTo(Duration.ofSeconds(2));
+        assertThat(PayPalConfig.READ_TIMEOUT).isEqualTo(Duration.ofSeconds(3));
+    }
+
+    /** Every PayPal call, as it fails without an answer. */
+    enum Call {
+        TOKEN("token", "/v1/oauth2/token"), CREATE_ORDER("create order", "/v2/checkout/orders"), READ_ORDER(
+                "read order",
+                "/v2/checkout/orders/ORDER-1"), CAPTURE("capture", "/v2/checkout/orders/ORDER-1/capture"), REFUND(
+                        "refund", "/v2/payments/captures/" + CAPTURE_ID + "/refund");
+
+        final String name;
+        final String path;
+
+        Call(String name, String path) {
+            this.name = name;
+            this.path = path;
+        }
+    }
+
+    /** Calls it, with a token first when the call needs one. */
+    private void fail(Call call, org.springframework.test.web.client.ResponseCreator failure) {
+        if (call != Call.TOKEN) {
+            expectToken(3600);
+        }
+        server.expect(requestTo(BASE + call.path)).andRespond(failure);
+        switch (call) {
+            case TOKEN, CREATE_ORDER ->
+                assertThatThrownBy(() -> paypal.createOrder(PAYMENT_ID, PayMethod.PAYPAL, BigDecimal.TEN, "EUR"))
+                        .isInstanceOf(PayPalUnavailableException.class);
+            case READ_ORDER -> assertThat(paypal.getOrder("ORDER-1")).isEqualTo(new PayPalAnswer.NoAnswer<>());
+            case CAPTURE ->
+                assertThat(paypal.captureOrder("ORDER-1", REQUEST_ID)).isEqualTo(new PayPalAnswer.NoAnswer<>());
+            case REFUND ->
+                assertThat(paypal.refundCapture(CAPTURE_ID, REQUEST_ID)).isEqualTo(new PayPalAnswer.NoAnswer<>());
+        }
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Call.class)
+    @ExtendWith(OutputCaptureExtension.class)
+    void everyCallLogsTheRootCauseAndHowLongItTook(Call call, CapturedOutput output) {
+        fail(call, withException(new HttpConnectTimeoutException("HTTP connect timed out")));
+
+        assertThat(output.getOut()).containsPattern("PayPal " + call.name
+                + " failed after \\d+ ms: ResourceAccessException, root cause HttpConnectTimeoutException");
+    }
+
+    @ParameterizedTest
+    @MethodSource("rootCauses")
+    @ExtendWith(OutputCaptureExtension.class)
+    void theRootCauseIsNamed(IOException cause, CapturedOutput output) {
+        fail(Call.CAPTURE, withException(cause));
+
+        assertThat(output.getOut()).contains("root cause " + cause.getClass().getSimpleName());
+    }
+
+    static Stream<IOException> rootCauses() {
+        return Stream.of(new HttpConnectTimeoutException("x"), new HttpTimeoutException("x"),
+                new UnknownHostException("x"), new ConnectException("x"), new SocketTimeoutException("x"));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void theLogSaysHowManyMillisecondsTheCallTook(CapturedOutput output) {
+        fail(Call.READ_ORDER, request -> {
+            try {
+                Thread.sleep(120);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new HttpTimeoutException("request timed out");
+        });
+
+        Matcher logged = Pattern.compile("PayPal read order failed after (\\d+) ms").matcher(output.getOut());
+        assertThat(logged.find()).isTrue();
+        assertThat(Long.parseLong(logged.group(1))).isBetween(120L, 2_000L);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void anUnreadableBodyLogsItsCauseToo(CapturedOutput output) {
+        expectToken(3600);
+        server.expect(requestTo(BASE + "/v2/checkout/orders/ORDER-1/capture"))
+                .andRespond(withSuccess("<html>", MediaType.TEXT_HTML));
+
+        paypal.captureOrder("ORDER-1", REQUEST_ID);
+
+        assertThat(output.getOut()).containsPattern("PayPal capture failed after \\d+ ms: \\w+, root cause \\w+");
+    }
+
+    /**
+     * The exception's message holds the URL, and the request holds ids, the token
+     * and the body: none of it reaches the log.
+     */
+    @ParameterizedTest
+    @EnumSource(Call.class)
+    @ExtendWith(OutputCaptureExtension.class)
+    void theNoAnswerLogNeverHoldsTheRequest(Call call, CapturedOutput output) {
+        fail(call, withException(new UnknownHostException("message-must-not-be-logged")));
+
+        assertThat(output.getOut()).contains("root cause UnknownHostException").doesNotContain(BASE)
+                .doesNotContain("paypal.test").doesNotContain(call.path).doesNotContain("message-must-not-be-logged")
+                .doesNotContain("I/O error").doesNotContain(PAYMENT_ID.toString()).doesNotContain(REQUEST_ID)
+                .doesNotContain(PAYPAL_TOKEN).doesNotContain("dev-only-paypal-secret").doesNotContain("test-client-id")
+                .doesNotContain("Bearer").doesNotContain("Basic").doesNotContain("grant_type")
+                .doesNotContain("CAPTURE\"").doesNotContain("499.00");
     }
 
     /**

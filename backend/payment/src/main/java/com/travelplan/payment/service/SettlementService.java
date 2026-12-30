@@ -40,7 +40,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * ({@code FOR UPDATE NOWAIT}); a row another request holds is 503 at once. The
  * transaction <b>stays open during the PayPal call</b>, on purpose and unlike
  * {@code POST /api/payments}: a refund must not pass a capture that is still
- * running on another replica. PayPal's timeouts (1 s connect, 3 s read,
+ * running on another replica. PayPal's timeouts (2 s connect, 3 s read,
  * paypal/PayPalConfig) limit how long the connection is held.
  * <p>
  * <b>Nothing is thrown after the row changed.</b> An exception inside the

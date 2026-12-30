@@ -82,9 +82,12 @@ Every error body is `application/problem+json`.
 3. **Save:** the payment is saved as `CREATED` after PayPal answers. No database transaction is open
    during the HTTP calls. If the save fails (500), the order is never approved and no money moves.
 
-Timeouts: `travel` 1 s connect and 2 s read, PayPal 1 s connect and 3 s read (the gateway gives up
+Timeouts: `travel` 1 s connect and 2 s read, PayPal 2 s connect and 3 s read (the gateway gives up
 after 5 s). A timeout, a 4xx, a 5xx or an answer without an order id is 503; the log gets the
-status, PayPal's `debug_id` and the issue names.
+status, PayPal's `debug_id` and the issue names. A call without an answer (any PayPal call) logs the
+exception's class, the class of its root cause (`HttpConnectTimeoutException`, `HttpTimeoutException`,
+`UnknownHostException`...) and how many milliseconds it took, never the request, its headers or its
+body.
 
 ### Capture and refund (internal, called by `booking`)
 
@@ -155,7 +158,7 @@ for the same payment at once (a retry, or a cancel during a capture).
 - **One at a time:** each request locks the payment row (`SELECT ... FOR UPDATE NOWAIT`). A row
   that is already locked is 503 "being processed" at once. The transaction stays open during the
   PayPal call on purpose (unlike `POST /api/payments`), so a refund can't pass a capture that is
-  still running; PayPal's 1 s and 3 s timeouts limit how long the connection is held.
+  still running; PayPal's 2 s and 3 s timeouts limit how long the connection is held.
 - **The row answers first:** a payment that is `CAPTURED`, `REFUNDED`, `CLOSED` or `REFUSED`
   answers from the database, without calling PayPal.
 - **PayPal's request id:** a repeated call with the same `PayPal-Request-Id` gets PayPal's first
@@ -276,3 +279,8 @@ curl -i -H "$A" -X DELETE $G/payment-methods/$STRIPE_ID      # 204, then GET it 
 - **`available` is fixed per provider** (Stripe false, PayPal and Card true); there is no API to
   change it.
 - **Adding a provider** needs a new migration: the `CHECK (provider IN …)` constraint lists them.
+- **The 3-D Secure result is checked in the browser only.** The web app reads `liabilityShift` from
+  PayPal's card `submit` and does not subscribe on `NO` or `UNKNOWN`. Our API does not check it
+  again before the capture.
+- **A strict CSP (L12) must allow PayPal's domains** for the SDK's script, frames and calls
+  (https://developer.paypal.com/sdk/js/csp/). Today there is no CSP, so nothing blocks them.
