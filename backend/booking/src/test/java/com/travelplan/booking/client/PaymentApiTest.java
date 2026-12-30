@@ -106,8 +106,7 @@ class PaymentApiTest {
         server.expect(requestTo(REFUND_URL)).andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer caller-token"))
                 .andExpect(content().json("{\"bookingId\":\"" + BOOKING + "\"}", JsonCompareMode.STRICT))
-                .andRespond(withSuccess(
-                        "{\"status\":\"REFUNDED\",\"amount\":499.00,\"currency\":\"EUR\"}",
+                .andRespond(withSuccess("{\"status\":\"REFUNDED\",\"amount\":499.00,\"currency\":\"EUR\"}",
                         MediaType.APPLICATION_JSON));
 
         assertThat(payments.refund(PAYMENT, BOOKING))
@@ -117,10 +116,8 @@ class PaymentApiTest {
 
     @Test
     void refundReadsClosed() {
-        server.expect(requestTo(REFUND_URL))
-                .andRespond(withSuccess(
-                        "{\"status\":\"CLOSED\",\"amount\":0,\"currency\":\"EUR\"}",
-                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(REFUND_URL)).andRespond(
+                withSuccess("{\"status\":\"CLOSED\",\"amount\":0,\"currency\":\"EUR\"}", MediaType.APPLICATION_JSON));
 
         assertThat(payments.refund(PAYMENT, BOOKING))
                 .isEqualTo(new Done<>(new Refunded("CLOSED", BigDecimal.ZERO, "EUR")));
