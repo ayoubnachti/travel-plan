@@ -19,7 +19,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers
 class GraphIndexIntegrationTest {
     @Container
-    static final Neo4jContainer<?> NEO4J = new Neo4jContainer<>("neo4j:5.26-community");
+    static final Neo4jContainer<?> NEO4J = new Neo4jContainer<>("neo4j:2026.10.2-community");
 
     private static final UUID MANAGER = UUID.randomUUID();
     private static Driver driver;
