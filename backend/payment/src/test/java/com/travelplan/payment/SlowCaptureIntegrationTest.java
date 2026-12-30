@@ -89,7 +89,7 @@ class SlowCaptureIntegrationTest {
 
         CaptureResponse first = service.capture(paymentId, request);
 
-        assertThat(first).isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, PayMethod.CARD));
+        assertThat(first).isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, "EUR", PayMethod.CARD));
         assertThat(
                 jdbc.queryForMap("SELECT status, booking_id, paypal_capture_id FROM payments WHERE id = ?", paymentId))
                 .containsEntry("status", "CAPTURED").containsEntry("booking_id", bookingId)
