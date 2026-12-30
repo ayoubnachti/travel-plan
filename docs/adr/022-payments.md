@@ -1,6 +1,6 @@
 # ADR-022: Payments
 
-- **Status:** Accepted. Replaces ADR-014.
+- **Status:** Accepted. Replaces ADR-014. Amended 2026-12-30 in TP-105: real payments with PayPal, see below.
 - **Date:** 2026-12-18
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -37,6 +37,30 @@ This ADR records what was built. Details: `docs/payment-api.md`. Tables: `docs/s
 **No card data.** We never see or store card numbers.
 
 Migration: `backend/payment/src/main/resources/db/migration/V1__payment_methods.sql`.
+
+## Amendment (TP-105, 2026-12-30): real payments with PayPal
+
+- Travelers now pay for a travel with PayPal or a card. PayPal processes both, with one sandbox account. This replaces "Payment methods only", "No provider keys" and "No money moves" above.
+- **Order:** the traveler approves, booking takes the place, then we take the money. Nobody pays for a full travel.
+- **No answer from PayPal:** the booking stays `PENDING` and keeps its place. The same request, sent again, finishes it. The money is taken once.
+- **Cancelling refunds in full.** The refund comes first, the cancel after. Exception: deleting a user gives no refund.
+- **`payments` replaces `payment_method_references`.** A method with payments can't be deleted (409).
+- **PayPal and Card are created by a migration,** both switched on. The admin switches them off or renames them.
+- **Card data never reaches us.** PayPal's own form fields receive it. This follows "Our own card form" under "Not adopted".
+- **One lock per payment.** The row stays locked during a capture or a refund, so the two can't overlap. Cost: one database connection held for up to about 12 seconds.
+- **Time limits:** 2 s to connect to PayPal; 3 s for its answer, 10 s for a capture or a refund. `booking` waits 4 s for `payment`, the gateway 5 s. If `booking` stops waiting, the page sends the request again.
+- Not adopted:
+  - **Webhooks.** We start every capture and refund, so we get the answer directly. They would need a public route and signature checks.
+  - **PayPal's Java SDK.** We make five simple calls. Spring's own client does it without a new dependency.
+  - **PayPal's older browser SDK (v5).** PayPal marks it as deprecated. We use v6.
+- Known limits:
+  - A `PENDING` booking keeps its place until someone finishes or cancels it.
+  - We don't see a refund made on PayPal's website, or a dispute.
+  - The bank check result (3-D Secure) is read in the browser only.
+  - An order that nobody approved stays `CREATED` in our table. It can never take money.
+  - Sandbox only.
+
+Details: [payment-api.md](../payment-api.md), [booking-api.md](../booking-api.md), [contracts.md](../contracts.md) sections 4 and 5.
 
 ## Not adopted
 

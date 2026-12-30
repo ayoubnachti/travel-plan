@@ -23,6 +23,7 @@
               <select id="payment-provider" class="form-select" formControlName="provider">
                 <option value="STRIPE">Stripe</option>
                 <option value="PAYPAL">PayPal</option>
+                <option value="CARD">Card</option>
               </select>
               @if (createForm.controls.provider.value === 'STRIPE') {
                 <div class="form-text text-warning">Stripe is unavailable in Morocco.</div>

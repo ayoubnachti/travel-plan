@@ -8,6 +8,20 @@
     <div class="alert alert-danger" role="alert">{{ cancelError() }}</div>
   }
 
+  @if (finishMessage()) {
+    <div class="alert alert-danger finish-message" role="alert">{{ finishMessage() }}</div>
+  }
+
+  <!-- Always there, so the confirming text is announced when it appears. -->
+  <div class="finish-status" aria-live="polite">
+    @if (confirming()) {
+      <output class="d-block alert alert-info finish-confirming">
+        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+        {{ confirmingMessage }}
+      </output>
+    }
+  </div>
+
   @if (loadError()) {
     <div class="alert alert-danger" role="alert">
       {{ loadError() }}
@@ -84,7 +98,7 @@
             </p>
           }
           @if (trip.amountPaid > 0) {
-            <p class="small mb-0 trip-amount">Paid {{ trip.amountPaid | currency: 'EUR' }}</p>
+            <p class="small mb-0 trip-amount">{{ paidText(trip) }}</p>
           }
         </div>
         <span
@@ -114,7 +128,7 @@
         @if (confirmingTrip()?.id === trip.id) {
           <div class="alert alert-warning mt-3 mb-0" role="alert">
             <strong>Confirm cancellation</strong>
-            <p class="mb-3 mt-1">Cancel your trip "{{ trip.travel?.title }}"?</p>
+            <p class="mb-3 mt-1 cancel-question">{{ cancelQuestion(trip) }}</p>
             <div class="d-flex flex-wrap justify-content-end gap-2">
               <button
                 class="btn btn-sm btn-outline-secondary"
@@ -139,25 +153,43 @@
               </button>
             </div>
           </div>
-        } @else if (!trip.travel) {
-          <!-- No Cancel button: booking has no copy of the travel yet. -->
-        } @else if (trip.canCancel) {
-          <div class="mt-3 text-end">
-            <button
-              class="btn btn-sm btn-outline-danger"
-              type="button"
-              [disabled]="cancelling()"
-              [attr.aria-label]="'Cancel ' + trip.travel.title"
-              (click)="askCancel(trip)"
-            >
-              Cancel
-            </button>
-          </div>
         } @else {
-          <p class="text-secondary small mt-3 mb-0 trip-closed">{{ closedReason(trip) }}</p>
+          <!-- No Cancel button without travel details: booking has no copy of the travel yet. -->
+          @if (trip.travel && !trip.canCancel) {
+            <p class="text-secondary small mt-3 mb-0 trip-closed">{{ closedReason(trip) }}</p>
+          }
+          @if (canFinish(trip) || (trip.travel && trip.canCancel)) {
+            <div class="mt-3 d-flex flex-wrap justify-content-end gap-2">
+              @if (canFinish(trip)) {
+                <ng-container
+                  [ngTemplateOutlet]="finishButton"
+                  [ngTemplateOutletContext]="{ $implicit: trip }"
+                />
+              }
+              @if (trip.travel && trip.canCancel) {
+                <button
+                  class="btn btn-sm btn-outline-danger"
+                  type="button"
+                  [disabled]="cancelling() || finishingId() !== null"
+                  [attr.aria-label]="'Cancel ' + trip.travel.title"
+                  (click)="askCancel(trip)"
+                >
+                  Cancel
+                </button>
+              }
+            </div>
+          }
         }
       } @else if (section === 'past') {
-        @if (rated()[trip.travelId]) {
+        @if (canFinish(trip)) {
+          <!-- A past PENDING trip is not paid yet: no rating until it is. -->
+          <div class="mt-3 text-end">
+            <ng-container
+              [ngTemplateOutlet]="finishButton"
+              [ngTemplateOutletContext]="{ $implicit: trip }"
+            />
+          </div>
+        } @else if (rated()[trip.travelId]) {
           <p class="text-success small mt-3 mb-0">
             Your rating: {{ ratings()[trip.travelId] }} / 5
           </p>
@@ -200,4 +232,20 @@
       }
     </div>
   </article>
+</ng-template>
+
+<ng-template #finishButton let-trip>
+  <button
+    class="btn btn-sm btn-primary"
+    type="button"
+    [disabled]="finishingId() !== null || cancelling()"
+    [attr.aria-label]="'Finish payment for ' + (trip.travel?.title ?? 'this trip')"
+    (click)="finishPayment(trip)"
+  >
+    @if (finishingId() === trip.id) {
+      Finishing payment...
+    } @else {
+      Finish payment
+    }
+  </button>
 </ng-template>

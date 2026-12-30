@@ -11,7 +11,8 @@ spring:
   config:
     import:
       - vault://secret/payment/db?prefix=spring.datasource.
-      # PayPal sandbox app (client-id, client-secret), read by the PayPal client in L7 (TP-101).
+      # PayPal sandbox app (client-id, client-secret): travelplan.paypal.*, read by paypal/PayPalClient
+      # (TP-105). client-id is also sent to the browser by GET /api/payments/config.
       - vault://secret/payment/paypal?prefix=travelplan.paypal.
   cloud:
     vault:
@@ -35,6 +36,11 @@ travelplan:
     # user's public key (JWK Set), inside the Docker network only: Caddy and the gateway never route it.
     # Docker DNS name "user" = both replicas; the key is cached, so one replica down doesn't matter.
     jwks-uri: ${USER_JWKS_URI:http://user:8080/.well-known/jwks.json}
+  # PayPal sandbox (TP-105). client-id and client-secret come from Vault (spring.config.import above).
+  paypal:
+    base-url: https://api-m.sandbox.paypal.com
+    # Where PayPal sends the buyer back after approving or cancelling an order.
+    return-url: ${PAYPAL_RETURN_URL:https://travel.ayoubnachti.dev/my-trips}
 
 server:
   port: ${SERVER_PORT:8084}

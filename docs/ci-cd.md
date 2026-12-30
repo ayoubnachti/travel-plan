@@ -72,19 +72,19 @@ artifacts.
 
 ## Tests
 
-Measured on 2026-12-18 by counting files that contain `@Test` (backend) or end in `.spec.ts`
+Measured on 2026-12-30 by counting files that contain `@Test` (backend) or end in `.spec.ts`
 (frontend). A file count, not a test count.
 
 | Module | Test files | Database tests |
 |---|---|---|
-| `gateway` | 7 | none |
-| `discovery` | 1 | none |
-| `user` | 17 | Testcontainers, PostgreSQL |
-| `travel` | 12 | Testcontainers, PostgreSQL |
-| `booking` | 11 | Testcontainers, PostgreSQL |
-| `payment` | 6 | Testcontainers, PostgreSQL |
-| `catalog` | 5 (28 tests, `./mvnw verify`, 2026-12-21) | none |
-| `frontend` | 19 | none (Vitest) |
+| `gateway` | 9 | none |
+| `discovery` | 2 | none |
+| `user` | 18 | Testcontainers, PostgreSQL |
+| `travel` | 14 | Testcontainers, PostgreSQL |
+| `booking` | 27 | Testcontainers, PostgreSQL |
+| `payment` | 16 | Testcontainers, PostgreSQL; a fake PayPal over HTTP on localhost for the timeouts |
+| `catalog` | 9 | none |
+| `frontend` | 35 | none (Vitest); PayPal's SDK replaced by a fake, no test loads PayPal's script |
 
 What the payment tests cover: [payment-api.md](payment-api.md), "Tests". Manual proofs of the
 other APIs: the "Proof" sections of [auth.md](auth.md), [users-api.md](users-api.md) and

@@ -220,6 +220,21 @@ scripts/vault-unseal.sh
 scripts/ansible.sh ansible-playbook deploy.yml --diff     # brings back anything that gave up
 ```
 
+## Before a demo
+
+The same on the server and on the dev stack, after any start, deploy or restart:
+
+1. **Wait 2 minutes** after the services report healthy: Eureka and the gateway need a few refresh
+   cycles before every replica gets requests.
+2. **Make one payment, then cancel it.** The first call to PayPal after a restart is slow. On
+   2026-12-30, on the dev stack, a create-order call took more than its 3 s limit and the page said
+   "PayPal is not available right now"; the next attempt was subscribed 8 s after the click. Use a
+   throwaway traveler and PayPal's
+   test card ([README](../../README.md#try-a-payment)). Check My trips: "Paid … with card", then
+   "refunded" after the cancel.
+3. If it fails, `payment`'s log says why: `PayPal <call> failed after <n> ms: …, root cause …`, or
+   `PayPal <call> answered <status>, debug_id …` ([payment-api.md](../payment-api.md)).
+
 ## Admin UIs (SSH tunnel)
 
 Nothing publishes a port. To reach the RabbitMQ UI or Neo4j Browser, tunnel to the container address:

@@ -74,7 +74,10 @@ class RemoteClientsTest {
         server.verify();
     }
 
-    /** Before L4, travel sends no price: booking treats the travel as free. */
+    /**
+     * travel sends no price: {@code priceOrZero()} is 0. Since L7 only the ADMIN's
+     * add uses it; a subscription without a price is a 503 (BookingService).
+     */
     @Test
     void missingPriceIsZero() {
         server.expect(requestTo(URL)).andRespond(withSuccess("""

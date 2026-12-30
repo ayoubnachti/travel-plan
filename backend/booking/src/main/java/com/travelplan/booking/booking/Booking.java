@@ -15,13 +15,16 @@ import lombok.NoArgsConstructor;
 
 /**
  * One traveler on one travel (ADR-002, docs/contracts.md section 4). Table
- * {@code bookings}, Flyway V1 and V2. {@code travelId} and {@code userId} are
- * ids owned by the travel and user services.
+ * {@code bookings}, Flyway V1, V2 and V4. {@code travelId} and {@code userId}
+ * are ids owned by the travel and user services.
  * <p>
  * Since V2 a booking has a status and the payment's result, and it can change:
  * it can be cancelled, and {@code userId} becomes null when the user is
- * deleted. A booking is never deleted: {@code travel.deleted} and
- * {@code user.deleted} cancel it or remove its user instead.
+ * deleted. {@code travel.deleted} and {@code user.deleted} cancel it or remove
+ * its user, they never delete it. The only delete (L7): a {@code PENDING}
+ * booking whose payment was refused or is not possible, so its place is free
+ * and no booking is left (docs/contracts.md section 4). A {@code CONFIRMED} or
+ * {@code CANCELLED} booking is never deleted.
  */
 @Entity
 @Table(name = "bookings")
@@ -66,6 +69,14 @@ public class Booking {
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
 
+    /**
+     * The travel's price when the place was taken (V4): the amount every capture of
+     * this booking sends. Null without a payment. Internal only: never in an API
+     * answer.
+     */
+    @Column(name = "amount_due", precision = 8, scale = 2, updatable = false)
+    private BigDecimal amountDue;
+
     /** A confirmed booking with nothing paid, as in phase 1. */
     public Booking(UUID travelId, UUID userId) {
         this.id = UUID.randomUUID();
@@ -74,5 +85,17 @@ public class Booking {
         this.createdAt = Instant.now();
         this.status = BookingStatus.CONFIRMED;
         this.amountPaid = BigDecimal.ZERO;
+    }
+
+    /**
+     * A booking waiting for its payment: it takes a place, 0 paid until the capture
+     * is done.
+     */
+    static Booking pending(UUID travelId, UUID userId, UUID paymentId, BigDecimal amountDue) {
+        Booking booking = new Booking(travelId, userId);
+        booking.status = BookingStatus.PENDING;
+        booking.paymentId = paymentId;
+        booking.amountDue = amountDue;
+        return booking;
     }
 }

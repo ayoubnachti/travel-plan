@@ -34,6 +34,30 @@
         @case ('manager') {
           <p class="mb-0">You manage this travel.</p>
         }
+        @case ('pending') {
+          <p class="mb-2">
+            Your place is kept, but the payment is not finished.
+            <a routerLink="/my-trips">See my trips</a>
+          </p>
+          @if (confirming()) {
+            <output class="d-block text-secondary mb-2 subscribe-confirming">
+              <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+              {{ confirmingMessage }}
+            </output>
+          }
+          <button
+            class="btn btn-primary"
+            type="button"
+            [disabled]="finishing()"
+            (click)="finishPayment()"
+          >
+            @if (finishing()) {
+              Finishing payment...
+            } @else {
+              Finish payment
+            }
+          </button>
+        }
         @case ('subscribed') {
           <p class="mb-0">You are subscribed. <a routerLink="/my-trips">See my trips</a></p>
         }
@@ -44,20 +68,33 @@
           <p class="mb-0">This travel is full.</p>
         }
         @case ('open') {
-          <button
-            class="btn btn-primary"
-            type="button"
-            [disabled]="subscribing()"
-            (click)="subscribe()"
-          >
-            @if (subscribing()) {
-              Subscribing...
-            } @else {
-              Subscribe
-            }
-          </button>
+          @if (travel().price <= 0) {
+            <button
+              class="btn btn-primary"
+              type="button"
+              [disabled]="subscribing()"
+              (click)="subscribe()"
+            >
+              @if (subscribing()) {
+                Subscribing...
+              } @else {
+                Subscribe
+              }
+            </button>
+          }
         }
       }
     </div>
+  }
+
+  <!-- Outside the live region: the pay panel announces its own status changes. Only status()
+       decides when it goes, and status() stays 'open' while an attempt runs. -->
+  @if (status() === 'open' && travel().price > 0) {
+    <app-pay-panel
+      [travel]="travel()"
+      (attemptChange)="onAttempt($event)"
+      (booked)="onBooked($event)"
+      (failed)="onPayFailed($event)"
+    />
   }
 </section>

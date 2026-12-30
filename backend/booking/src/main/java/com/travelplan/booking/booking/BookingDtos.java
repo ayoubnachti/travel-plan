@@ -11,12 +11,17 @@ final class BookingDtos {
     }
 
     /**
-     * Without {@code userId}: subscribe myself. With it: an ADMIN adds a traveler.
+     * Without {@code userId}: subscribe myself, with {@code paymentId} for a paid
+     * travel. With {@code userId}: an ADMIN adds a traveler, no payment. Both
+     * together: 400.
      */
-    record AddBookingRequest(@NotNull UUID travelId, UUID userId) {
+    record AddBookingRequest(@NotNull UUID travelId, UUID userId, UUID paymentId) {
     }
 
-    /** A booking as in docs/contracts.md section 4. */
+    /**
+     * A booking as in docs/contracts.md section 4. Never {@code amountDue}: it is
+     * internal.
+     */
     record BookingResponse(UUID id, UUID travelId, UUID userId, Instant createdAt, BookingStatus status,
             BigDecimal amountPaid, PaidWith paidWith, UUID paymentId, Instant cancelledAt) {
 

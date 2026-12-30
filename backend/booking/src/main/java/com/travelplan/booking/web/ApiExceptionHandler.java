@@ -4,6 +4,9 @@ import com.travelplan.booking.booking.BookingConflictException;
 import com.travelplan.booking.booking.BookingBadRequestException;
 import com.travelplan.booking.booking.BookingForbiddenException;
 import com.travelplan.booking.booking.BookingNotFoundException;
+import com.travelplan.booking.booking.PaymentNotFoundException;
+import com.travelplan.booking.booking.PaymentRefusedException;
+import com.travelplan.booking.booking.RefundFailedException;
 import com.travelplan.booking.client.DependencyUnavailableException;
 import com.travelplan.booking.client.RemoteNotFoundException;
 import org.slf4j.Logger;
@@ -25,7 +28,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
-    @ExceptionHandler({BookingNotFoundException.class, RemoteNotFoundException.class})
+    @ExceptionHandler({BookingNotFoundException.class, RemoteNotFoundException.class, PaymentNotFoundException.class})
     ProblemDetail notFound(RuntimeException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
     }
@@ -40,14 +43,30 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 
+    /**
+     * 402: the payment was refused (docs/contracts.md section 1, used only for
+     * this). The base class handles nothing for it.
+     */
+    @ExceptionHandler(PaymentRefusedException.class)
+    ProblemDetail paymentRefused(PaymentRefusedException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.PAYMENT_REQUIRED, e.getMessage());
+    }
+
+    /** The refund before a cancel did not go through: nothing was cancelled. */
+    @ExceptionHandler(RefundFailedException.class)
+    ProblemDetail refundFailed(RefundFailedException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+    }
+
     @ExceptionHandler(BookingBadRequestException.class)
     ProblemDetail badRequest(BookingBadRequestException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
     /**
-     * The unique index on active bookings (Flyway V2), if the check under the lock
-     * is ever bypassed.
+     * A unique constraint, if the check under the lock is ever bypassed: the index
+     * on active bookings or {@code bookings_payment_id_key} (Flyway V2), and the
+     * feedback and report keys (V3).
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     ProblemDetail dataConflict(DataIntegrityViolationException e) {
@@ -58,6 +77,9 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         }
         if (cause != null && cause.contains("reports_reporter_target_key")) {
             return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "You have already reported this target.");
+        }
+        if (cause != null && cause.contains("bookings_payment_id_key")) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "This payment was already used.");
         }
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "This traveler is already subscribed to this travel.");

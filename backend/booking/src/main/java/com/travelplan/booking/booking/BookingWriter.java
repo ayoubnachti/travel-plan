@@ -3,6 +3,7 @@ package com.travelplan.booking.booking;
 import com.travelplan.booking.client.RemoteNotFoundException;
 import com.travelplan.booking.client.TravelApi.TravelInfo;
 import com.travelplan.booking.messaging.outbox.BookingOutboxService;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,10 +11,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The database part of adding and cancelling a booking, one transaction each.
- * Separate from {@link BookingService} so the HTTP calls to travel and user
- * happen before the transaction: the row lock is held only for a few SQL
- * statements.
+ * The database part of adding, confirming and cancelling a booking, one
+ * transaction each, all under the travel's seats row lock (ADR-007). Separate
+ * from {@link BookingService} and {@link BookingPayments} so the HTTP calls to
+ * travel, user and payment happen outside any transaction: the row lock is held
+ * only for a few SQL statements.
  */
 @Component
 class BookingWriter {
@@ -33,7 +35,8 @@ class BookingWriter {
 
     /**
      * Takes a place on the travel for this user: a {@code CONFIRMED} booking with 0
-     * paid (payment is L7). Saves the travel's copy in the same transaction.
+     * paid (a free travel, or an ADMIN adding a traveler). A paid subscription uses
+     * {@link #addPending}. Saves the travel's copy in the same transaction.
      * <p>
      * A travel deleted since the HTTP check ({@code travel.deleted} already
      * handled): 404 as for an unknown travel, and the whole transaction rolls back,
@@ -57,10 +60,76 @@ class BookingWriter {
             throw new BookingConflictException("This travel is full (capacity " + travel.capacity() + ").");
         }
         Booking booking = bookings.save(new Booking(travelId, userId));
-        copies.save(new TravelCopy(travelId, travel.version(), travel.title(), travel.startDate(), travel.endDate(),
-                travel.priceOrZero(), travel.capacity(), travel.managerId()));
+        saveCopy(travel);
         outbox.confirmed(booking);
         return booking;
+    }
+
+    /** What {@link #addPending} did. */
+    record Pending(Booking booking, boolean created) {
+    }
+
+    /**
+     * L7: takes a place for a paid subscription, a {@code PENDING} booking with the
+     * payment id and the price to capture. Same checks as {@link #add}, after one
+     * more: a booking that already has this payment id is returned as it is
+     * ({@code created} false). Two identical requests can arrive together; the
+     * second waits for the lock, then finishes the first one's booking instead of
+     * getting "already subscribed".
+     */
+    @Transactional
+    Pending addPending(TravelInfo travel, UUID userId, UUID paymentId, BigDecimal amountDue) {
+        UUID travelId = travel.id();
+        seats.insertIfMissing(travelId);
+        TravelSeats row = seats.findByIdForUpdate(travelId).orElseThrow();
+        Optional<Booking> existing = bookings.findByPaymentId(paymentId);
+        if (existing.isPresent()) {
+            return new Pending(existing.get(), false);
+        }
+        if (copies.isDeleted(travelId)) {
+            throw new RemoteNotFoundException("travel", travelId.toString());
+        }
+        if (bookings.existsActive(travelId, userId)) {
+            throw new BookingConflictException("This traveler is already subscribed to this travel.");
+        }
+        if (!row.tryBook(travel.capacity())) {
+            throw new BookingConflictException("This travel is full (capacity " + travel.capacity() + ").");
+        }
+        Booking booking = bookings.save(Booking.pending(travelId, userId, paymentId, amountDue));
+        saveCopy(travel);
+        return new Pending(booking, true);
+    }
+
+    /**
+     * L7: the capture is done. Confirms the booking with what was paid, only if it
+     * is still {@code PENDING}. The place was taken when it became {@code PENDING}:
+     * nothing changes in {@code travel_seats}.
+     *
+     * @return true if this call confirmed it
+     */
+    @Transactional
+    boolean confirmPending(UUID bookingId, UUID travelId, BigDecimal amountPaid, PaidWith paidWith) {
+        seats.findByIdForUpdate(travelId);
+        return bookings.confirmPendingNow(bookingId, amountPaid, paidWith) == 1;
+    }
+
+    /**
+     * L7: the payment was refused or is not possible. Deletes the booking if it is
+     * still {@code PENDING}, and gives its place back only then.
+     *
+     * @return true if this call deleted it
+     */
+    @Transactional
+    boolean deletePending(UUID bookingId, UUID travelId) {
+        Optional<TravelSeats> row = seats.findByIdForUpdate(travelId);
+        if (row.isEmpty()) {
+            return false;
+        }
+        if (bookings.deletePendingNow(bookingId) == 1) {
+            row.get().release();
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -82,5 +151,14 @@ class BookingWriter {
                 outbox.cancelled(current);
             }
         }
+    }
+
+    /**
+     * {@code priceOrZero()}: only the ADMIN's add can get here without a price; a
+     * subscription needs one (503 before this).
+     */
+    private void saveCopy(TravelInfo travel) {
+        copies.save(new TravelCopy(travel.id(), travel.version(), travel.title(), travel.startDate(), travel.endDate(),
+                travel.priceOrZero(), travel.capacity(), travel.managerId()));
     }
 }
