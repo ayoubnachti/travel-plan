@@ -665,7 +665,7 @@ FES_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
 COASTAL_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
   "Demo — Coastal Escape (Upcoming)" \
   "An upcoming demo trip along the Moroccan coast." \
-  "$future_two" "$future_two_end" 990 "Essaouira, Morocco" Water "Coastal cycling" Guesthouse "Ocean house")"
+  "$future_two" "$future_two_end" 990 "Essaouira, Morocco" Hiking "Dune walk" Guesthouse "Ocean house")"
 
 CHEFCHAUEN_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
   "Demo — Chefchaouen Discovery (Past)" \
@@ -675,14 +675,14 @@ CHEFCHAUEN_ID="$(get_or_create_travel "$MANAGER_TWO_TOKEN" \
 put_travel_recommendation_fields "$ATLAS_ID" "Imlil, Morocco" Hiking "Ridge trek" Camp "Mountain guesthouse" || exit 1
 put_travel_recommendation_fields "$SAHARA_ID" "Merzouga, Morocco" Hiking "Dune walk" Camp "Erg Chebbi camp" || exit 1
 put_travel_recommendation_fields "$FES_ID" "Fes, Morocco" Cultural "Medina history walk" Riad "Old medina riad" || exit 1
-put_travel_recommendation_fields "$COASTAL_ID" "Essaouira, Morocco" Water "Coastal cycling" Guesthouse "Ocean house" || exit 1
+put_travel_recommendation_fields "$COASTAL_ID" "Essaouira, Morocco" Hiking "Dune walk" Guesthouse "Ocean house" || exit 1
 put_travel_recommendation_fields "$CHEFCHAUEN_ID" "Chefchaouen, Morocco" Walking "Blue medina walk" Riad "Blue medina riad" || exit 1
 
 LAST_MINUTE_ID="$(find_travel_id "$LAST_MINUTE_TITLE")"
 if [[ -z "$LAST_MINUTE_ID" ]]; then
   LAST_MINUTE_ID="$(create_travel "$MANAGER_ONE_TOKEN" "$LAST_MINUTE_TITLE" \
     "A demo trip that starts in 2 days: too late to subscribe or cancel." \
-    "$last_minute" "$last_minute_end" 300 "Chefchaouen, Morocco" Cultural "Blue city walk" Riad "Blue medina riad")"
+    "$last_minute" "$last_minute_end" 300 "Chefchaouen, Morocco" Cultural "Medina history walk" Riad "Old medina riad")"
 else
   # Its dates drift as days pass: put them back to today + 2 days. This runs before traveler
   # four is added below, so a travel that has started gets future dates first.
@@ -695,7 +695,7 @@ else
     echo "UPDATED: $LAST_MINUTE_TITLE — $last_minute to $last_minute_end" >&2
   fi
 fi
-put_travel_recommendation_fields "$LAST_MINUTE_ID" "Chefchaouen, Morocco" Cultural "Blue city walk" Riad "Blue medina riad" || exit 1
+put_travel_recommendation_fields "$LAST_MINUTE_ID" "Chefchaouen, Morocco" Cultural "Medina history walk" Riad "Old medina riad" || exit 1
 
 ensure_in_past "$ATLAS_ID" "Demo — Atlas Mountains (Past)"
 ensure_in_past "$FES_ID" "Demo — Fes Discovery (Past)"
@@ -750,30 +750,35 @@ expect_status 202 "Republish travel events"
 request POST "/api/bookings/republish" "$ADMIN_TOKEN"
 expect_status 202 "Republish booking and feedback events"
 
-echo "Waiting for personalized recommendation projections..."
-ONE_RECOMMENDATIONS=""
-FOUR_RECOMMENDATIONS=""
+# The two histories differ on purpose (docs/recommendations.md, "Demo data"):
+# - traveler one booked Fes: Last Minute has the same activity and riad (2 shared nodes, 1.2).
+#   Coastal Escape shares only "Hiking: Dune walk" with Sahara, which one booked (0.6).
+# - traveler four booked Coastal Escape (activity "Hiking: Dune walk"): Sahara has the same activity.
+# So each one's first suggestion is a different travel, with a reason that comes from the graph.
+echo "Waiting for personalized recommendations..."
+ONE_FIRST=""
+FOUR_FIRST=""
+# Prints "<title> | <reason>; <reason>" for the first suggestion, or nothing when it has no reason.
+first_recommendation() {
+  local token="$1"
+  request GET "/api/recommendations" "$token"
+  [[ "$HTTP_STATUS" == 200 ]] || return 0
+  jq -r '.[0] // empty | select((.reasons | length) > 0) | .title + " | " + (.reasons | join("; "))'     <<<"$HTTP_BODY"
+}
 for _ in $(seq 1 30); do
-  request GET "/api/recommendations" "$TRAVELER_ONE_TOKEN"
-  if [[ "$HTTP_STATUS" == 200 ]]; then
-    ONE_RECOMMENDATIONS="$(jq -r '[.[].id] | sort | join(",")' <<<"$HTTP_BODY")"
-  fi
-
-  request GET "/api/recommendations" "$TRAVELER_FOUR_TOKEN"
-  if [[ "$HTTP_STATUS" == 200 ]]; then
-    FOUR_RECOMMENDATIONS="$(jq -r '[.[].id] | sort | join(",")' <<<"$HTTP_BODY")"
-  fi
-
-  if [[ -n "$ONE_RECOMMENDATIONS" && -n "$FOUR_RECOMMENDATIONS" \
-    && "$ONE_RECOMMENDATIONS" != "$FOUR_RECOMMENDATIONS" ]]; then
+  ONE_FIRST="$(first_recommendation "$TRAVELER_ONE_TOKEN")"
+  FOUR_FIRST="$(first_recommendation "$TRAVELER_FOUR_TOKEN")"
+  if [[ -n "$ONE_FIRST" && -n "$FOUR_FIRST" && "${ONE_FIRST%% | *}" != "${FOUR_FIRST%% | *}" ]]; then
     break
   fi
   sleep 2
 done
 
-if [[ -z "$ONE_RECOMMENDATIONS" || -z "$FOUR_RECOMMENDATIONS" \
-  || "$ONE_RECOMMENDATIONS" == "$FOUR_RECOMMENDATIONS" ]]; then
-  echo "ERROR: Demo travelers did not receive different recommendation results." >&2
+echo "First suggestion for demo.traveler.one:  ${ONE_FIRST:-none with a reason}"
+echo "First suggestion for demo.traveler.four: ${FOUR_FIRST:-none with a reason}"
+if [[ -z "$ONE_FIRST" || -z "$FOUR_FIRST" || "${ONE_FIRST%% | *}" == "${FOUR_FIRST%% | *}" ]]; then
+  echo "ERROR: Demo travelers one and four need different first suggestions, each with a reason." >&2
+  echo "       Check the catalog.graph-* queues and their DLQs, then the two republish routes." >&2
   exit 1
 fi
 
@@ -796,5 +801,5 @@ echo "Managers: $MANAGER_ONE_ID, $MANAGER_TWO_ID"
 echo "Travelers: 4"
 echo "Travels: 3 past + 2 upcoming + 1 starting $last_minute"
 echo "Bookings: 10 confirmed + 1 cancelled; $PAID_LINE"
-echo "Recommendation ids differ: traveler one [$ONE_RECOMMENDATIONS], traveler four [$FOUR_RECOMMENDATIONS]"
+echo "First suggestions: traveler one [$ONE_FIRST], traveler four [$FOUR_FIRST]"
 echo "To make a real payment: README.md, \"Try a payment\"."

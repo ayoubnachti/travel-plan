@@ -1,6 +1,11 @@
 package com.travelplan.catalog.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.mapping.Property;
@@ -16,8 +21,12 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -31,6 +40,7 @@ import org.testcontainers.utility.DockerImageName;
  * searches.
  */
 @Testcontainers
+@AutoConfigureMockMvc
 @SpringBootTest(classes = CatalogApplication.class, properties = {"eureka.client.register-with-eureka=false",
         "eureka.client.fetch-registry=false", "spring.cloud.vault.enabled=false", "spring.config.on-not-found=ignore",
         "spring.neo4j.uri=bolt://127.0.0.1:1", "spring.rabbitmq.host=127.0.0.1", "spring.rabbitmq.port=1"})
@@ -63,6 +73,9 @@ class ElasticsearchIntegrationTest {
     private ElasticsearchClient elasticsearchClient;
 
     @Autowired
+    private MockMvc mvc;
+
+    @Autowired
     private SearchIndex searchIndex;
 
     @Autowired
@@ -73,14 +86,27 @@ class ElasticsearchIntegrationTest {
         assertThat(elasticsearchClient.ping().value()).isTrue();
     }
 
+    /**
+     * This context points Neo4j at a closed port (spring.neo4j.uri above): the
+     * recommendations call answers 503, and search on the same replica still
+     * answers 200 with the travel.
+     */
     @Test
-    void searchStillWorksWhileNeo4jIsUnavailable() throws Exception {
+    void recommendationsAre503WhileNeo4jIsDownAndSearchStillWorks() throws Exception {
         searchIndex.ensureIndex();
         UUID id = UUID.randomUUID();
         searchIndex.saved(event(UUID.randomUUID(), id, 1, "Independent Elasticsearch", LocalDate.now().plusDays(20)));
         refresh();
 
-        assertThat(searchIndex.search("Independent", 0, 10).content()).extracting(SearchTravel::id).contains(id);
+        mvc.perform(get("/api/recommendations").with(traveler())).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.detail").value("Recommendations are temporarily unavailable."));
+        mvc.perform(get("/api/search/travels").param("q", "Independent").with(traveler())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].id").value(hasItem(id.toString())));
+    }
+
+    private static RequestPostProcessor traveler() {
+        return jwt().jwt(token -> token.subject(UUID.randomUUID().toString()).claim("role", "TRAVELER"))
+                .authorities(new SimpleGrantedAuthority("ROLE_TRAVELER"));
     }
 
     @Test

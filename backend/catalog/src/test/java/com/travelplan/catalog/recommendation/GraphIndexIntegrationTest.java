@@ -203,6 +203,127 @@ class GraphIndexIntegrationTest {
         }
     }
 
+    @Test
+    void twoSharedThingsBeatOneEvenAgainstABetterRatedTravel() {
+        LocalDate today = LocalDate.now();
+        UUID userId = UUID.randomUUID();
+        UUID trip = save(1, today.minusDays(20), "Merzouga", "Dune walk", "Trip camp");
+        UUID two = save(1, today.plusDays(30), "Merzouga", "Dune walk", "Other camp");
+        UUID one = save(1, today.plusDays(10), "Merzouga", "Kayak", "Third camp");
+        book(userId, trip);
+        rateByOthers(one, 5);
+
+        List<Recommendation> result = graph.recommendations(userId, today);
+
+        assertThat(result).extracting(Recommendation::id).startsWith(two, one);
+        assertThat(result.get(0).reasons()).containsExactly("Destination: Merzouga", "Activity: Hiking: Dune walk");
+        assertThat(result.get(1).reasons()).containsExactly("Destination: Merzouga");
+    }
+
+    @Test
+    void aLowRatingCountsLessThanAHighOne() {
+        LocalDate today = LocalDate.now();
+        UUID userId = UUID.randomUUID();
+        UUID disliked = save(1, today.minusDays(20), "Merzouga", "Dune walk", "Desert camp");
+        UUID liked = save(1, today.minusDays(15), "Fes", "Medina walk", "Old riad");
+        UUID likeDisliked = save(1, today.plusDays(10), "Merzouga", "Dune walk", "Desert camp");
+        UUID likeLiked = save(1, today.plusDays(20), "Fes", "Kayak", "Beach house");
+        book(userId, disliked);
+        book(userId, liked);
+        rate(userId, disliked, 1);
+        rate(userId, liked, 5);
+
+        // 3 shared things x 1/5 = 0.6 is less than 1 shared thing x 5/5 = 1.0.
+        assertThat(graph.recommendations(userId, today)).extracting(Recommendation::id).containsExactly(likeLiked,
+                likeDisliked);
+    }
+
+    @Test
+    void scoresAddUpOverBookedTripsButATripBookedTwiceCountsOnce() {
+        LocalDate today = LocalDate.now();
+        UUID userId = UUID.randomUUID();
+        UUID bookedTwice = save(1, today.minusDays(30), "Merzouga", "Dune walk", "Desert camp");
+        UUID firstFes = save(1, today.minusDays(20), "Fes", "Medina walk", "Old riad");
+        UUID secondFes = save(1, today.minusDays(10), "Fes", "Food tour", "New riad");
+        UUID desert = save(1, today.plusDays(10), "Merzouga", "Kayak", "Beach house");
+        UUID city = save(1, today.plusDays(20), "Fes", "Surf", "Surf camp");
+        UUID other = save(1, today.plusDays(30), "Rabat", "Surf", "Surf camp");
+        book(userId, bookedTwice);
+        book(userId, bookedTwice);
+        book(userId, firstFes);
+        book(userId, secondFes);
+        rateByOthers(desert, 5);
+
+        // Fes is shared with two booked trips: 0.6 + 0.6. Merzouga with one trip booked
+        // twice: 0.6.
+        assertThat(graph.recommendations(userId, today)).extracting(Recommendation::id).containsExactly(city, desert,
+                other);
+    }
+
+    @Test
+    void theListIsFilledUpToTenWithTopRatedTravelsWithoutReasons() {
+        LocalDate today = LocalDate.now();
+        UUID userId = UUID.randomUUID();
+        UUID trip = save(1, today.minusDays(20), "Merzouga", "Dune walk", "Desert camp");
+        UUID match = save(1, today.plusDays(40), "Merzouga", "Kayak", "Beach house");
+        book(userId, trip);
+        List<UUID> others = new java.util.ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            UUID id = save(1, today.plusDays(5 + i), "Town " + i, "Walk " + i, "Hotel " + i);
+            others.add(id);
+            rateByOthers(id, 1 + i % 5);
+        }
+
+        List<Recommendation> result = graph.recommendations(userId, today);
+
+        assertThat(result).hasSize(10);
+        assertThat(result.getFirst().id()).isEqualTo(match);
+        assertThat(result.getFirst().reasons()).containsExactly("Destination: Merzouga");
+        assertThat(result.subList(1, 10)).allSatisfy(item -> assertThat(item.reasons()).isEmpty());
+        assertThat(result.subList(1, 10)).extracting(Recommendation::id).isSubsetOf(others);
+        // Ratings 5, 5, 4, 4, ...: the fill is ordered by average rating, best first.
+        assertThat(result.get(1).id()).isIn(others.get(4), others.get(9));
+    }
+
+    @Test
+    void removingTheLinksOfATravelRemovesItsScore() {
+        LocalDate today = LocalDate.now();
+        UUID userId = UUID.randomUUID();
+        UUID trip = save(1, today.minusDays(20), "Merzouga", "Dune walk", "Desert camp");
+        UUID candidate = save(1, today.plusDays(10), "Merzouga", "Dune walk", "Desert camp");
+        book(userId, trip);
+        assertThat(graph.recommendations(userId, today).getFirst().reasons()).hasSize(3);
+
+        graph.saved(new GraphTravelEvent(UUID.randomUUID(), candidate, 2, "Changed", null, today.plusDays(10),
+                today.plusDays(15), 6, 10, new BigDecimal("100.00"), MANAGER, List.of(), List.of(), List.of(),
+                List.of()));
+
+        List<Recommendation> result = graph.recommendations(userId, today);
+        assertThat(result).extracting(Recommendation::id).containsExactly(candidate);
+        assertThat(result.getFirst().reasons()).isEmpty();
+    }
+
+    private UUID save(long version, LocalDate startDate, String destination, String activity, String accommodation) {
+        UUID id = UUID.randomUUID();
+        graph.saved(new GraphTravelEvent(UUID.randomUUID(), id, version, destination + " trip", null, startDate,
+                startDate.plusDays(5), 6, 10, new BigDecimal("100.00"), MANAGER,
+                List.of(new GraphNamedItem(destination)), List.of(new GraphTypedItem("Hiking", activity)),
+                List.of(new GraphTypedItem("Camp", accommodation)), List.of()));
+        return id;
+    }
+
+    private void book(UUID userId, UUID travelId) {
+        graph.confirmed(new GraphBookingEvent(UUID.randomUUID(), UUID.randomUUID(), travelId, userId));
+    }
+
+    private void rate(UUID userId, UUID travelId, int score) {
+        graph.feedback(new GraphFeedbackEvent(UUID.randomUUID(), UUID.randomUUID(), travelId, userId, score));
+    }
+
+    private void rateByOthers(UUID travelId, int score) {
+        rate(UUID.randomUUID(), travelId, score);
+    }
+
     private static GraphTravelEvent travel(UUID eventId, UUID id, long version, String title, String destination,
             String activity) {
         return travel(eventId, id, version, title, destination, activity, LocalDate.now().plusDays(30));

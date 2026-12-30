@@ -31,9 +31,10 @@ recommendations. How they run and how to connect: [ops/data-stores.md](ops/data-
    (ADR-022). Since TP-105 that table is `payments`.
 6. **Who changes the schema?** Flyway, with versioned SQL files in each service's
    `src/main/resources/db/migration`. Hibernate only checks the schema (`ddl-auto=validate`).
-7. **Why Neo4j?** Recommendations compare confirmed bookings and ratings across shared destination,
-   activity and accommodation nodes. Catalog keeps this graph projection separate from its
-   Elasticsearch search projection ([recommendations.md](recommendations.md)).
+7. **Why Neo4j?** Recommendations follow paths in a graph: from a user to the trips they booked,
+   to the destination, activity and accommodation nodes those trips share with other travels. One
+   Cypher query computes the score from these paths, weighted by the user's ratings (Neo4j part
+   below, and [recommendations.md](recommendations.md), "Explain it in the audit").
 8. **How do you show it?** PostgreSQL: `\d` in `psql`, run inside the PostgreSQL container
    (`docker exec`). Neo4j: `SHOW CONSTRAINTS; SHOW INDEXES;` in the Neo4j Browser, on
    `127.0.0.1:7474` in dev, through an SSH tunnel on the server
@@ -344,7 +345,6 @@ shared node is what links travelers who never booked the same travel.
 flowchart LR
     U((User)) -- "BOOKED {bookingId}" --> T((Travel))
     U -- "RATED {score, feedbackId}" --> T
-    T -- ORGANIZED_BY --> M((User<br/>manager))
     T -- GOES_TO --> D((Destination))
     T -- INCLUDES --> A((Activity))
     T -- STAYS_IN --> H((Accommodation))
@@ -353,11 +353,11 @@ flowchart LR
 | Node | Key | Other properties | Comes from |
 |---|---|---|---|
 | `User` | `id` (UUID from `user_db`) | — | booking and feedback events |
-| `Travel` | `id` (UUID from `travel_db`) | `version`, `deleted`, `title`, `description`, dates, `durationDays`, `capacity`, `price`, `managerId`, card fields | `travel.saved` |
+| `Travel` | `id` (UUID from `travel_db`) | `version` (-1 until `travel.saved` fills it), `deleted`, and the card fields: `title`, `description`, dates, `durationDays`, `capacity`, `price`, `managerId` (a plain property), `destinationNames`, `activityNames`, `accommodationNames`, `transports` | `travel.saved` |
 | `Destination` | `key`: normalized name, lowercase | `name` | `travel` events |
 | `Activity` | `key`: normalized type and name, lowercase | `type`, `name` | `travel` events |
 | `Accommodation` | `key`: normalized type and name, lowercase | `type`, `name` | `travel` events |
-| `Booking` | `id` (booking id) | status plus travel/user ids; cancelled state remains a tombstone | booking events |
+| `Booking` | `id` (booking id) | `status`, `travelId`; no user id. A cancelled one stays, so a late confirmation can't bring it back | booking events |
 | `DeletedUser` | `id` | deletion marker | `user.deleted` |
 | `ProcessedEvent` | `id` (event id) | completion marker | graph event transaction |
 
@@ -365,7 +365,6 @@ flowchart LR
 |---|---|---|
 | `(User)-[:BOOKED {bookingId}]->(Travel)` | currently confirmed booking | `booking.confirmed`; removed on cancellation |
 | `(User)-[:RATED {score, feedbackId}]->(Travel)` | feedback score, 1–5 | `feedback.saved` |
-| `(Travel)-[:ORGANIZED_BY]->(User)` | the travel manager | `travel` events |
 | `(Travel)-[:GOES_TO]->(Destination)` | one per destination | `travel` events |
 | `(Travel)-[:INCLUDES]->(Activity)` | one per activity | `travel` events |
 | `(Travel)-[:STAYS_IN]->(Accommodation)` | one per accommodation type | `travel` events |
@@ -398,34 +397,49 @@ SHOW CONSTRAINTS;
 SHOW INDEXES;
 ```
 
-### Recommendation behavior
+### Recommendation query
+
+The query that runs (`GraphIndex.RECOMMENDATIONS_QUERY` in `backend/catalog`):
 
 ```cypher
-// Shared destination/activity/accommodation keys are weighted by the source trip rating / 5.
-MATCH (me:User {id: $userId})-[:BOOKED]->(past:Travel)-[:GOES_TO|INCLUDES|STAYS_IN]->(shared)
-MATCH (shared)<-[:GOES_TO|INCLUDES|STAYS_IN]-(candidate:Travel)
-WHERE candidate.deleted = false AND candidate.startDate >= date($today)
-  AND NOT EXISTS { MATCH (me)-[:BOOKED]->(candidate) }
-RETURN candidate.id, candidate.title, shared.name
-LIMIT 10;
+MATCH (candidate:Travel)
+WHERE candidate.version >= 0 AND candidate.deleted = false
+  AND candidate.startDate >= date($today)
+  AND NOT EXISTS { MATCH (:User {id: $userId})-[:BOOKED]->(candidate) }
+CALL (candidate) {
+  MATCH (me:User {id: $userId})-[:BOOKED]->(past:Travel)
+  WITH DISTINCT me, past
+  OPTIONAL MATCH (me)-[rating:RATED]->(past)
+  WITH past, coalesce(rating.score, 3) / 5.0 AS weight
+  MATCH (past)-[:GOES_TO|INCLUDES|STAYS_IN]->(shared)<-[:GOES_TO|INCLUDES|STAYS_IN]-(candidate)
+  WITH shared, sum(weight) AS points
+  ORDER BY CASE WHEN shared:Destination THEN 0 WHEN shared:Activity THEN 1 ELSE 2 END,
+           shared.key
+  RETURN sum(points) AS score,
+         collect(CASE WHEN shared:Destination THEN 'Destination: ' + shared.name
+                      WHEN shared:Activity THEN 'Activity: ' + shared.type + ': ' + shared.name
+                      ELSE 'Accommodation: ' + shared.type + ': ' + shared.name END) AS reasons
+}
+OPTIONAL MATCH (:User)-[given:RATED]->(candidate)
+WITH candidate, score, reasons,
+     coalesce(avg(given.score), 0.0) AS averageRating, count(given) AS ratingCount
+RETURN candidate, reasons
+ORDER BY score DESC, averageRating DESC, ratingCount DESC, candidate.startDate ASC, candidate.id ASC
+LIMIT 10
 ```
 
-Each shared destination, activity, and accommodation contributes the source trip's rating divided
-by five (unrated trips use a neutral 3/5). Matching fields appear as readable reasons such as
-`Destination: Merzouga`. With no booked-trip history, upcoming travels are ranked by average rating
-and have empty reasons. Catalog returns 503 when Neo4j is unavailable.
+- Each shared node adds the booked trip's rating / 5, or 3 / 5 without a rating. The points add up
+  over all booked trips; a trip booked twice counts once (`DISTINCT past`).
+- Travels that are deleted, started, already booked or not filled yet (`version < 0`) are skipped.
+- The shared nodes become the reasons: `Destination: Merzouga`, `Activity: Hiking: Dune walk`.
+- Order: score, average rating, number of ratings, start date, id. At most 10. Travels with no
+  shared node score 0 and fill the list by rating, with empty reasons. That is the whole list for a
+  user without history.
+- `travel_start_date` serves the date filter. The uniqueness constraints make the `{id: ...}`
+  lookups and the `MERGE` of each event fast and free of duplicates.
 
-Travel snapshots replace relationship sets only when the incoming version is at least the stored
-version. Deletion leaves a travel tombstone. Cancellation leaves a booking state node and removes
-the `BOOKED` relationship, so a late confirmation cannot restore it. A user delete removes its
-`User` node and leaves a tombstone against late booking events. `ProcessedEvent` is written in the
-same Neo4j transaction as each graph mutation.
-
-PostgreSQL remains authoritative for booking and feedback data. Booking writes these events into its
-transactional outbox; travel and user use their own outboxes. Catalog sends travel events to both
-independent consumers: Elasticsearch and Neo4j. `POST /api/bookings/republish` replays retained
-booking and feedback history with fresh event ids for graph bootstrap. Run app Ansible provisioning
-before phase 2 starts on the server so RabbitMQ rights and Neo4j constraints are ready.
+How events keep the graph right (order, duplicates, deletes) and how to recover after an outage:
+[recommendations.md](recommendations.md).
 
 ### Known risks
 
