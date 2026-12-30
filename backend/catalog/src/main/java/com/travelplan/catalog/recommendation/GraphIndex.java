@@ -47,7 +47,7 @@ class GraphIndex {
                     Map.of("id", event.bookingId().toString())).consume();
             tx.run("MATCH (b:Booking {id:$bookingId}) WHERE b.status <> 'CANCELLED' "
                     + "AND NOT EXISTS { MATCH (:DeletedUser {id:$userId}) } "
-                    + "SET b.status='CONFIRMED', b.travelId=$travelId, b.userId=$userId "
+                    + "SET b.status='CONFIRMED', b.travelId=$travelId "
                     + "MERGE (u:User {id:$userId}) MERGE (t:Travel {id:$travelId}) "
                     + "ON CREATE SET t.version=-1, t.deleted=false "
                     + "MERGE (u)-[r:BOOKED {bookingId:$bookingId}]->(t)", bookingParams(event)).consume();
@@ -56,10 +56,8 @@ class GraphIndex {
 
     void cancelled(GraphBookingEvent event) {
         write(event.eventId(), tx -> {
-            tx.run("MERGE (b:Booking {id:$id}) SET b.status='CANCELLED', b.travelId=$travelId, b.userId=$userId",
-                    Map.of("id", event.bookingId().toString(), "travelId", event.travelId().toString(), "userId",
-                            event.userId().toString()))
-                    .consume();
+            tx.run("MERGE (b:Booking {id:$id}) SET b.status='CANCELLED', b.travelId=$travelId",
+                    Map.of("id", event.bookingId().toString(), "travelId", event.travelId().toString())).consume();
             tx.run("MATCH ()-[r:BOOKED {bookingId:$id}]->() DELETE r", Map.of("id", event.bookingId().toString()))
                     .consume();
         });

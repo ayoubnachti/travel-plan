@@ -175,6 +175,34 @@ class GraphIndexIntegrationTest {
         assertThat(fallback).allSatisfy(item -> assertThat(item.reasons()).isEmpty());
     }
 
+    @Test
+    void userDeletionLeavesNoUserIdOutsideDeletedUserMarker() {
+        UUID userId = UUID.randomUUID();
+        UUID travelId = UUID.randomUUID();
+        UUID bookingId = UUID.randomUUID();
+
+        graph.confirmed(new GraphBookingEvent(UUID.randomUUID(), bookingId, travelId, userId));
+        graph.cancelled(new GraphBookingEvent(UUID.randomUUID(), bookingId, travelId, userId));
+        graph.userDeleted(new GraphUserDeletedEvent(UUID.randomUUID(), userId));
+
+        try (var session = driver.session()) {
+            var remaining = session.run("""
+                    MATCH (n)
+                    WHERE any(key IN keys(n) WHERE n[key] = $userId)
+                      AND NOT n:DeletedUser
+                    RETURN count(n) AS count
+                    """, java.util.Map.of("userId", userId.toString())).single();
+
+            var marker = session.run("""
+                    MATCH (u:DeletedUser {id:$userId})
+                    RETURN count(u) AS count
+                    """, java.util.Map.of("userId", userId.toString())).single();
+
+            assertThat(remaining.get("count").asLong()).isZero();
+            assertThat(marker.get("count").asLong()).isEqualTo(1);
+        }
+    }
+
     private static GraphTravelEvent travel(UUID eventId, UUID id, long version, String title, String destination,
             String activity) {
         return travel(eventId, id, version, title, destination, activity, LocalDate.now().plusDays(30));
