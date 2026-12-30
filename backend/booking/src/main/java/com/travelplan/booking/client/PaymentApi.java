@@ -92,7 +92,7 @@ public class PaymentApi {
 
     /** 200 of the capture: {@code status} is always {@code CAPTURED}. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Captured(String status, BigDecimal amount, String paidWith) {
+    public record Captured(String status, BigDecimal amount, String currency, String paidWith) {
     }
 
     record RefundRequest(UUID bookingId) {
@@ -100,20 +100,27 @@ public class PaymentApi {
 
     /**
      * 200 of the refund: {@code REFUNDED} with the amount, or {@code CLOSED} with
-     * 0.
+     * 0; both include the payment currency.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Refunded(String status, BigDecimal amount) {
+    public record Refunded(String status, BigDecimal amount, String currency) {
     }
 
     public Answer<Captured> capture(UUID paymentId, CaptureRequest request) {
         return post("/internal/payments/{id}/capture", paymentId, request, Captured.class,
-                c -> "CAPTURED".equals(c.status()) && c.amount() != null && PAID_WITH.contains(c.paidWith()));
+                c -> "CAPTURED".equals(c.status())
+                        && c.amount() != null
+                        && c.currency() != null
+                        && !c.currency().isBlank()
+                        && PAID_WITH.contains(c.paidWith()));
     }
 
     public Answer<Refunded> refund(UUID paymentId, UUID bookingId) {
         return post("/internal/payments/{id}/refund", paymentId, new RefundRequest(bookingId), Refunded.class,
-                r -> REFUND_STATUSES.contains(r.status()) && r.amount() != null);
+                r -> REFUND_STATUSES.contains(r.status())
+                        && r.amount() != null
+                        && r.currency() != null
+                        && !r.currency().isBlank());
     }
 
     private <T> Answer<T> post(String path, UUID paymentId, Object body, Class<T> type, Predicate<T> readable) {
