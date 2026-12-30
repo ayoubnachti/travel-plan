@@ -127,7 +127,7 @@ class SettlementIntegrationTest {
         CaptureResponse first = service.capture(paymentId, capture());
         CaptureResponse second = service.capture(paymentId, capture());
 
-        assertThat(first).isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, PayMethod.CARD));
+        assertThat(first).isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, "EUR", PayMethod.CARD));
         assertThat(second).isEqualTo(first);
         verify(paypal, times(1)).captureOrder(orderId, paymentId + "-" + bookingId);
         verify(paypal, never()).getOrder(any());
@@ -193,7 +193,7 @@ class SettlementIntegrationTest {
         RefundResponse first = service.refund(paymentId, new RefundRequest(bookingId));
         RefundResponse second = service.refund(paymentId, new RefundRequest(bookingId));
 
-        assertThat(first).isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT));
+        assertThat(first).isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT, "EUR"));
         assertThat(second).isEqualTo(first);
         verify(paypal, times(1)).refundCapture(any(), any());
         assertThat(row()).containsEntry("status", "REFUNDED");
