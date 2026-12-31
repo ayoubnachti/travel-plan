@@ -206,11 +206,22 @@
               [value]="ratings()[trip.travelId] ?? 5"
               (change)="updateRating(trip.travelId, $any($event.target).value)"
             >
-              <option [value]="5">5 — Excellent</option>
-              <option [value]="4">4 — Good</option>
-              <option [value]="3">3 — Average</option>
-              <option [value]="2">2 — Poor</option>
-              <option [value]="1">1 — Very poor</option>
+              <!-- [selected] on each option: [value] on the select runs before the options exist. -->
+              <option [value]="5" [selected]="(ratings()[trip.travelId] ?? 5) === 5">
+                5 — Excellent
+              </option>
+              <option [value]="4" [selected]="(ratings()[trip.travelId] ?? 5) === 4">
+                4 — Good
+              </option>
+              <option [value]="3" [selected]="(ratings()[trip.travelId] ?? 5) === 3">
+                3 — Average
+              </option>
+              <option [value]="2" [selected]="(ratings()[trip.travelId] ?? 5) === 2">
+                2 — Poor
+              </option>
+              <option [value]="1" [selected]="(ratings()[trip.travelId] ?? 5) === 1">
+                1 — Very poor
+              </option>
             </select>
             <label class="form-label mt-2" [for]="'comment-' + trip.travelId"
               >Comment (optional)</label
