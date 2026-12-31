@@ -21,6 +21,7 @@ import { TravelBrowsePage } from './features/travels/travel-browse-page';
 import { TravelDetailPage } from './features/travels/travel-detail-page';
 import { PaymentMethodsPage } from './features/payment-methods/payment-methods-page';
 import { UsersPage } from './features/users/users-page';
+import { DashboardPage } from './features/dashboard/dashboard-page';
 
 @Component({
   standalone: true,
@@ -93,6 +94,13 @@ describe('app routes', () => {
     expect(child(path)?.data?.['roles']).toEqual(roles);
   });
 
+  it('should load /dashboard lazily with the dashboard page', async () => {
+    const dashboard = child('dashboard');
+
+    expect(dashboard?.component).toBeUndefined();
+    await expect(dashboard?.loadComponent?.()).resolves.toBe(DashboardPage);
+  });
+
   it('should serve /my-trips with the My trips page', () => {
     expect(child('my-trips')?.component).toBe(MyTripsPage);
   });
@@ -120,8 +128,11 @@ describe('role-based route redirects', () => {
       return { ...route };
     }
 
+    // A route can't have both component and loadComponent.
+    const eager: Route = { ...route };
+    delete eager.loadComponent;
     return {
-      ...route,
+      ...eager,
       component: route.children ? TestShell : TestPage,
       ...(route.children ? { children: route.children.map(replaceComponent) } : {}),
     };
@@ -177,6 +188,26 @@ describe('role-based route redirects', () => {
     const user = { id: 'user-1', username: 'someone', role } as CurrentUser;
 
     await expect(navigateWithUser('/travelers', user)).resolves.toBe(expected);
+  });
+
+  it.each([
+    ['TRAVELER', '/browse'],
+    ['TRAVEL_MANAGER', '/dashboard'],
+    ['ADMIN', '/dashboard'],
+  ] as const)('should land a %s on %s', async (role, expected) => {
+    const user = { id: 'user-1', username: 'someone', role } as CurrentUser;
+
+    await expect(navigateWithUser('/', user)).resolves.toBe(expected);
+  });
+
+  it.each([
+    ['TRAVEL_MANAGER', '/dashboard'],
+    ['ADMIN', '/dashboard'],
+    ['TRAVELER', '/browse'],
+  ] as const)('should send a %s who opens /dashboard to %s', async (role, expected) => {
+    const user = { id: 'user-1', username: 'someone', role } as CurrentUser;
+
+    await expect(navigateWithUser('/dashboard', user)).resolves.toBe(expected);
   });
 
   it('should redirect a logged-out user from /browse to /login', async () => {

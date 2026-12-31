@@ -38,6 +38,7 @@ describe('Login', () => {
           { path: 'browse', component: Login },
           { path: 'travels', component: Login },
           { path: 'users', component: Login },
+          { path: 'dashboard', component: Login },
           { path: 'register', component: Login },
         ]),
         { provide: AuthService, useValue: authServiceMock },
@@ -153,8 +154,8 @@ describe('Login', () => {
 
   it.each([
     ['TRAVELER', '/browse'],
-    ['TRAVEL_MANAGER', '/travels'],
-    ['ADMIN', '/users'],
+    ['TRAVEL_MANAGER', '/dashboard'],
+    ['ADMIN', '/dashboard'],
   ] as const)('should redirect a %s to %s after signing in', async (role, homepage) => {
     const fixture = TestBed.createComponent(Login);
     fixture.detectChanges();

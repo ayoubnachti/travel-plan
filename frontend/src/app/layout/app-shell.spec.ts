@@ -135,8 +135,8 @@ describe('AppShell', () => {
 
   it.each([
     ['TRAVELER', '/browse'],
-    ['TRAVEL_MANAGER', '/travels'],
-    ['ADMIN', '/users'],
+    ['TRAVEL_MANAGER', '/dashboard'],
+    ['ADMIN', '/dashboard'],
   ] as const)('should link the %s logo to its homepage', async (role, homepage) => {
     const roleFixture = createForRole(role);
     const logo = (roleFixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(

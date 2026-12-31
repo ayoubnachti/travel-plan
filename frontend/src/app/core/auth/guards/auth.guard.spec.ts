@@ -102,7 +102,7 @@ describe('roleGuard', () => {
     expect(clearSessionCalls).toBe(0);
 
     currentUser = { id: 'user-3', username: 'manager', role: 'TRAVEL_MANAGER' };
-    expect(await runGuard({ roles: ['ADMIN'] })).toEqual({ commands: ['/travels'] });
+    expect(await runGuard({ roles: ['ADMIN'] })).toEqual({ commands: ['/dashboard'] });
   });
 
   it('should apply the role hierarchy to route access', async () => {
@@ -154,7 +154,7 @@ describe('roleGuard', () => {
   it('should redirect authenticated users away from login and registration', async () => {
     currentUser = { id: 'user-3', username: 'manager', role: 'TRAVEL_MANAGER' };
 
-    expect(await runStandaloneGuard(guestGuard)).toEqual({ commands: ['/travels'] });
+    expect(await runStandaloneGuard(guestGuard)).toEqual({ commands: ['/dashboard'] });
   });
 
   it('should allow login and registration when no session can be restored', async () => {
@@ -167,8 +167,8 @@ describe('roleGuard', () => {
 
   it.each([
     ['TRAVELER', '/browse'],
-    ['TRAVEL_MANAGER', '/travels'],
-    ['ADMIN', '/users'],
+    ['TRAVEL_MANAGER', '/dashboard'],
+    ['ADMIN', '/dashboard'],
   ] as const)('should send root navigation for %s to %s', async (role, path) => {
     currentUser = { id: 'user-1', username: 'person', role };
 

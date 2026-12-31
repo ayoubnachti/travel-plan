@@ -1,0 +1,150 @@
+<section class="dashboard-page">
+  <div class="mb-4">
+    <h1 class="h3 fw-bold mb-1">Dashboard</h1>
+    <p class="text-secondary mb-0">Income, managers and travels across Let's Travel.</p>
+  </div>
+
+  @if (error()) {
+    <div class="alert alert-danger" role="alert">
+      {{ error() }}
+      <button class="btn btn-sm btn-outline-danger ms-2" type="button" (click)="load()">
+        Retry
+      </button>
+    </div>
+  } @else if (loading() && !data()) {
+    <output class="d-block text-center py-4">
+      <span class="spinner-border text-primary" aria-hidden="true"></span>
+      <span class="d-block text-secondary mt-2 mb-0">Loading the dashboard...</span>
+    </output>
+  } @else if (data(); as d) {
+    @if (namesFailed()) {
+      <div class="alert alert-warning small" role="status" data-testid="names-failed">
+        Manager names could not be loaded. Managers are shown by id.
+      </div>
+    }
+
+    <div class="row g-3 mb-4">
+      <div class="col-12 col-sm-4">
+        <div class="card card-body h-100">
+          <span class="text-secondary small">Organized travels</span>
+          <strong class="fs-4" data-testid="travel-count">{{ d.travelCount }}</strong>
+        </div>
+      </div>
+    </div>
+
+    <section class="card card-body mb-4" aria-labelledby="income-heading">
+      <h2 id="income-heading" class="h5 fw-bold">Income per month · last 12 months</h2>
+      @if (!hasIncome()) {
+        <p class="text-secondary small">No income in the last 12 months yet.</p>
+      }
+      <app-income-bars [months]="d.monthlyIncome" />
+    </section>
+
+    <section class="mb-4" aria-labelledby="managers-heading">
+      <h2 id="managers-heading" class="h5 fw-bold">Managers</h2>
+      <p class="text-secondary small" data-testid="score-help">
+        Score out of 100: up to 50 for the rating, 30 for income and 20 for completed trips
+        (compared with the best manager), minus 10 per report, at most 50.
+      </p>
+      @if (!d.managers.length) {
+        <div class="alert alert-secondary mb-0">No manager has a travel yet.</div>
+      } @else {
+        <div class="table-responsive">
+          <table class="table align-middle">
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Manager</th>
+                <th scope="col" class="text-end">Score</th>
+                <th scope="col">Rating · all time</th>
+                <th scope="col" class="text-end">Income · last 12 months</th>
+                <th scope="col" class="text-end">Completed trips · last 12 months</th>
+                <th scope="col" class="text-end">Reports · all time</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (manager of d.managers; track manager.managerId; let rank = $index) {
+                <tr data-testid="manager-row">
+                  <td>{{ rank + 1 }}</td>
+                  <td>
+                    <a [routerLink]="['/managers', manager.managerId]">{{
+                      managerName(manager.managerId)
+                    }}</a>
+                  </td>
+                  <td class="text-end fw-bold">{{ manager.score | number: '1.1-1' }}</td>
+                  <td class="text-nowrap">
+                    @if (manager.averageRating === null) {
+                      <span class="text-secondary">No ratings yet</span>
+                    } @else {
+                      {{ manager.averageRating | number: '1.1-2' }} / 5 ({{ manager.ratingCount }})
+                    }
+                  </td>
+                  <td class="text-end text-nowrap">
+                    {{ manager.income | currency: 'EUR' : 'symbol' : '1.2-2' }}
+                  </td>
+                  <td class="text-end">{{ manager.completedTrips }}</td>
+                  <td class="text-end">{{ manager.reportCount }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+
+    <div class="row g-4">
+      <section class="col-12 col-lg-6" aria-labelledby="top-heading">
+        <h2 id="top-heading" class="h5 fw-bold">Top travels · income, last 12 months</h2>
+        @if (!d.topTravels.length) {
+          <div class="alert alert-secondary mb-0">No income yet</div>
+        } @else {
+          <ol class="list-group list-group-numbered">
+            @for (travel of d.topTravels; track travel.travelId) {
+              <li class="list-group-item d-flex gap-2" data-testid="top-travel">
+                <div class="flex-grow-1 text-break">
+                  <a [routerLink]="['/browse', travel.travelId]">{{ travel.title }}</a>
+                  <div class="small text-secondary">
+                    <a [routerLink]="['/managers', travel.managerId]">{{
+                      managerName(travel.managerId)
+                    }}</a>
+                    ·
+                    @if (travel.averageRating === null) {
+                      No ratings yet
+                    } @else {
+                      {{ travel.averageRating | number: '1.1-2' }} / 5 ({{ travel.ratingCount }})
+                    }
+                  </div>
+                </div>
+                <strong class="text-nowrap">
+                  {{ travel.income | currency: 'EUR' : 'symbol' : '1.2-2' }}
+                </strong>
+              </li>
+            }
+          </ol>
+        }
+      </section>
+
+      <section class="col-12 col-lg-6" aria-labelledby="recent-heading">
+        <h2 id="recent-heading" class="h5 fw-bold">Recent travels</h2>
+        @if (!d.recentTravels.length) {
+          <div class="alert alert-secondary mb-0">No travels yet.</div>
+        } @else {
+          <ul class="list-group">
+            @for (travel of d.recentTravels; track travel.travelId) {
+              <li class="list-group-item" data-testid="recent-travel">
+                <a [routerLink]="['/browse', travel.travelId]">{{ travel.title }}</a>
+                <div class="small text-secondary">
+                  {{ travel.startDate | date: 'mediumDate' }} to
+                  {{ travel.endDate | date: 'mediumDate' }} ·
+                  <a [routerLink]="['/managers', travel.managerId]">{{
+                    managerName(travel.managerId)
+                  }}</a>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    </div>
+  }
+</section>
