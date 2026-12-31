@@ -11,8 +11,8 @@ export const ALL_ROLES: readonly Role[] = ['TRAVELER', 'TRAVEL_MANAGER', 'ADMIN'
 
 export const ROLE_HOME_PATH: Record<Role, string> = {
   TRAVELER: '/browse',
-  TRAVEL_MANAGER: '/travels',
-  ADMIN: '/users',
+  TRAVEL_MANAGER: '/dashboard',
+  ADMIN: '/dashboard',
 };
 
 const ROLE_HIERARCHY: Record<Role, readonly Role[]> = {

@@ -223,6 +223,16 @@ describe('MyTripsPage', () => {
     expect(button(cancelled, 'Cancel')).toBeUndefined();
   });
 
+  it('should show date-only travel dates on their own day, whatever the time zone', () => {
+    // Angular reads "2026-07-10" as local midnight: formatting it in UTC showed Jul 9 east of
+    // Greenwich (Casablanca is UTC+1 then). The test can only fail on a machine ahead of UTC.
+    render([trip('summer', travel('Summer coast', '2026-07-10', '2026-07-12'))]);
+
+    expect(card('Summer coast').querySelector('.trip-dates')?.textContent).toMatch(
+      /Jul 10, 2026\s+–\s+Jul 12, 2026/,
+    );
+  });
+
   it('should put a trip without travel details last in Upcoming, with no Cancel button', () => {
     render([
       trip('no-details', null),
@@ -423,6 +433,30 @@ describe('MyTripsPage', () => {
     fixture.detectChanges();
     expect(card('Past trip').textContent).toContain('Your rating: 4 / 5');
     expect(card('Past trip').querySelector('textarea')).toBeNull();
+  });
+
+  it('should display the default 5-star rating after submitting without changing the select', () => {
+    render([trip('past', travel('Past trip', '2026-12-01', '2026-12-07'))]);
+
+    button(card('Past trip'), 'Submit rating')!.click();
+    fixture.detectChanges();
+
+    expect(ratingRequests.map(({ travelId, rating }) => [travelId, rating])).toEqual([
+      ['travel-past', 5],
+    ]);
+    ratingRequests[0].response$.next({
+      id: 'feedback-5-star',
+      travelId: 'travel-past',
+      userId: 'traveler-1',
+      rating: 5,
+      comment: '',
+      createdAt: '2027-01-18T08:00:00Z',
+    });
+    fixture.detectChanges();
+
+    expect(card('Past trip').textContent?.replace(/\s+/g, ' ').trim()).toContain(
+      'Your rating: 5 / 5',
+    );
   });
 
   it('should show the saved rating and comment after a reload', () => {

@@ -15,6 +15,9 @@ import { problemMessage } from '../../core/http/problem-message';
 import { PageNavigation } from './page-navigation';
 import { ReportFormComponent } from './report-form';
 
+/** A user id: a UUID, as the API checks it. */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Component({
   selector: 'app-traveler-profile',
   imports: [ReportFormComponent],
@@ -101,29 +104,37 @@ export class TravelerProfilePage {
         <p>Reports: {{ s.reportCount }}</p>
       </div>
     }
-    <h2 class="h5">Ratings</h2>
-    @for (f of feedback(); track f.id) {
-      <p>{{ f.rating }} / 5 · {{ f.comment || 'No comment' }}</p>
-    } @empty {
-      <p>No ratings yet.</p>
+    @if (validId) {
+      <h2 class="h5">Ratings</h2>
+      @for (f of feedback(); track f.id) {
+        <p>{{ f.rating }} / 5 · {{ f.comment || 'No comment' }}</p>
+      } @empty {
+        <p>No ratings yet.</p>
+      }
+      <app-report-form
+        targetType="MANAGER"
+        [targetId]="id"
+        label="Report this manager"
+        buttonLabel="Report manager"
+        reasonId="manager-report-reason"
+      />
     }
-    <app-report-form
-      targetType="MANAGER"
-      [targetId]="id"
-      label="Report this manager"
-      buttonLabel="Report manager"
-      reasonId="manager-report-reason"
-    />
   </main>`,
 })
 export class ManagerPage {
   private readonly api = inject(FeedbackService);
   private readonly route = inject(ActivatedRoute);
   readonly id = this.route.snapshot.paramMap.get('id')!;
+  /** Not a user id (e.g. a typed /managers/abc): no API call, so no answer of another route. */
+  readonly validId = UUID_PATTERN.test(this.id);
   readonly stats = signal<ManagerStats | null>(null);
   readonly feedback = signal<import('../../core/feedback/feedback.service').Feedback[]>([]);
   readonly error = signal('');
   constructor() {
+    if (!this.validId) {
+      this.error.set('Manager not found.');
+      return;
+    }
     this.api.manager(this.id).subscribe({
       next: (v) => this.stats.set(v),
       error: (e) => this.error.set(problemMessage(e, 'Unable to load manager page.')),

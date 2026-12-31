@@ -58,6 +58,7 @@ const page = <T>(content: T[]): Page<T> => ({
   totalElements: content.length,
   totalPages: content.length ? 1 : 0,
 });
+const MANAGER_ID = '5c6339ee-9107-4864-a346-cb34a0d1f325';
 const failure = (detail: string) =>
   throwError(() => new HttpErrorResponse({ status: 503, error: { detail } }));
 
@@ -183,12 +184,12 @@ describe('TP-106 feedback pages', () => {
   });
 
   it('loads manager statistics and manager travel feedback', () => {
-    routeParams = { id: 'manager-1' };
+    routeParams = { id: MANAGER_ID };
     const fixture = create(ManagerPage);
     const text = fixture.nativeElement.textContent as string;
 
-    expect(api.manager).toHaveBeenCalledWith('manager-1');
-    expect(api.feedback).toHaveBeenCalledWith({ managerId: 'manager-1' });
+    expect(api.manager).toHaveBeenCalledWith(MANAGER_ID);
+    expect(api.feedback).toHaveBeenCalledWith({ managerId: MANAGER_ID });
     expect(text).toContain('Travels: 2 · Travelers: 10');
     expect(text).toContain('Average rating: 4.5 / 5 (4 ratings)');
     expect(text).toContain('Reports: 1');
@@ -196,7 +197,7 @@ describe('TP-106 feedback pages', () => {
   });
 
   it('submits a manager report and clears the reason after success', () => {
-    routeParams = { id: 'manager-1' };
+    routeParams = { id: MANAGER_ID };
     const fixture = create(ManagerPage);
     const textarea = fixture.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
     textarea.value = 'Manager concern';
@@ -205,13 +206,13 @@ describe('TP-106 feedback pages', () => {
     (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
     fixture.detectChanges();
 
-    expect(api.report).toHaveBeenCalledWith('MANAGER', 'manager-1', 'Manager concern');
+    expect(api.report).toHaveBeenCalledWith('MANAGER', MANAGER_ID, 'Manager concern');
     expect(textarea.value).toBe('');
     expect(fixture.nativeElement.textContent).toContain('Report sent');
   });
 
   it('waits for the report API before showing success', () => {
-    routeParams = { id: 'manager-1' };
+    routeParams = { id: MANAGER_ID };
     const response$ = new Subject<Report>();
     api.report.mockReturnValue(response$.asObservable());
     const fixture = create(ManagerPage);
@@ -229,7 +230,7 @@ describe('TP-106 feedback pages', () => {
   });
 
   it('shows manager statistics and report errors', () => {
-    routeParams = { id: 'manager-1' };
+    routeParams = { id: MANAGER_ID };
     api.manager.mockReturnValue(failure('Stats unavailable.'));
     api.report.mockReturnValue(failure('Could not report manager.'));
     const fixture = create(ManagerPage);
@@ -245,12 +246,27 @@ describe('TP-106 feedback pages', () => {
   });
 
   it('shows an error when manager feedback cannot load', () => {
-    routeParams = { id: 'manager-1' };
+    routeParams = { id: MANAGER_ID };
     api.feedback.mockReturnValue(failure('Ratings unavailable.'));
     const fixture = create(ManagerPage);
 
     expect(fixture.nativeElement.textContent).toContain('Ratings unavailable.');
   });
+
+  it.each(['me', 'not-a-manager'])(
+    'shows "Manager not found." for /managers/%s and calls no API',
+    (id) => {
+      routeParams = { id };
+      const fixture = create(ManagerPage);
+      const text = fixture.nativeElement.textContent as string;
+
+      expect(text).toContain('Manager not found.');
+      expect(api.manager).not.toHaveBeenCalled();
+      expect(api.feedback).not.toHaveBeenCalled();
+      expect(fixture.nativeElement.querySelector('textarea')).toBeNull();
+      expect(text).not.toContain('Travels:');
+    },
+  );
 
   it('loads all feedback for an admin', () => {
     currentUser = { id: 'admin-1', role: 'ADMIN' };

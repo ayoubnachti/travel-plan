@@ -93,8 +93,8 @@
           </h3>
           @if (trip.travel) {
             <p class="text-secondary small mb-0 trip-dates">
-              {{ trip.travel.startDate | date: 'mediumDate' : 'UTC' }} –
-              {{ trip.travel.endDate | date: 'mediumDate' : 'UTC' }}
+              {{ trip.travel.startDate | date: 'mediumDate' }} –
+              {{ trip.travel.endDate | date: 'mediumDate' }}
             </p>
           }
           @if (trip.amountPaid > 0) {

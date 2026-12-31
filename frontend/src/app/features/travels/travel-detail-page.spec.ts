@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { NEVER, Subject, of, throwError } from 'rxjs';
 import type { Mock } from 'vitest';
@@ -11,6 +12,7 @@ import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { UserName } from '../../core/users/user.models';
 import { UsersService } from '../../core/users/users.service';
+import { ReportFormComponent } from '../feedback/report-form';
 import { TravelDetailPage } from './travel-detail-page';
 
 describe('TravelDetailPage', () => {
@@ -132,6 +134,16 @@ describe('TravelDetailPage', () => {
 
     expect(host().textContent).toContain('5 / 5 · Alice');
     expect(host().textContent).toContain('Excellent guide');
+  });
+
+  it('configures the shared report form for the current travel', () => {
+    travelResponse$.next(travel);
+    fixture.detectChanges();
+
+    const reportForm = fixture.debugElement.query(By.directive(ReportFormComponent))
+      .componentInstance as ReportFormComponent;
+    expect(reportForm.targetType()).toBe('TRAVEL');
+    expect(reportForm.targetId()).toBe(travel.id);
   });
 
   it('validates and submits a travel report, then shows confirmation', () => {
