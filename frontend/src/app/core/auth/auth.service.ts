@@ -52,27 +52,28 @@ export class AuthService {
   }
 
   refresh(): Observable<TokenResponse> {
-    if (!this.refreshRequest$) {
-      this.refreshRequest$ ??= this.http
-        .post<TokenResponse>(
-          `${this.authUrl}/refresh`,
-          {},
-          {
-            withCredentials: true,
-          },
-        )
-        .pipe(
-          tap((response) => this.setAccessToken(response)),
-          catchError((error: unknown) => {
-            this.clearSession();
-            return throwError(() => error);
-          }),
-          finalize(() => {
-            this.refreshRequest$ = null;
-          }),
-          shareReplay({ bufferSize: 1, refCount: false }),
-        );
-    }
+    this.refreshRequest$ ??= this.http
+      .post<TokenResponse>(
+        `${this.authUrl}/refresh`,
+        {},
+        {
+          withCredentials: true,
+        },
+      )
+      .pipe(
+        tap((response) => this.setAccessToken(response)),
+        catchError((error: unknown) => {
+          this.clearSession();
+          return throwError(() => error);
+        }),
+        finalize(() => {
+          this.refreshRequest$ = null;
+        }),
+        shareReplay({ bufferSize: 1, refCount: false }),
+      );
+
+    return this.refreshRequest$;
+  }
 
     return this.refreshRequest$;
   }
