@@ -210,6 +210,23 @@ describe('role-based route redirects', () => {
     await expect(navigateWithUser('/dashboard', user)).resolves.toBe(expected);
   });
 
+  it.each([
+    ['TRAVEL_MANAGER', '/dashboard'],
+    ['ADMIN', '/dashboard'],
+    ['TRAVELER', '/browse'],
+  ] as const)('should send a %s who opens /managers/me to %s', async (role, expected) => {
+    const user = { id: 'user-1', username: 'someone', role } as CurrentUser;
+
+    await expect(navigateWithUser('/managers/me', user)).resolves.toBe(expected);
+  });
+
+  it('should keep /managers/:id for a real manager id', async () => {
+    const user = { id: 'user-1', username: 'someone', role: 'TRAVELER' } as CurrentUser;
+    const url = '/managers/5c6339ee-9107-4864-a346-cb34a0d1f325';
+
+    await expect(navigateWithUser(url, user)).resolves.toBe(url);
+  });
+
   it('should redirect a logged-out user from /browse to /login', async () => {
     await expect(navigateWithUser('/browse', null)).resolves.toBe('/login');
   });

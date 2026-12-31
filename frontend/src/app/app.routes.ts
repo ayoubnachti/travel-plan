@@ -72,6 +72,9 @@ export const routes: Routes = [
 
       roleRoute('my-trips', MyTripsPage, ['TRAVELER']),
       roleRoute('profile', TravelerProfilePage, ALL_ROLES),
+      // Before managers/:id: "me" is not a manager id. Managers and the admin get their dashboard,
+      // a traveler is then sent home by the guard (TP-108).
+      { path: 'managers/me', pathMatch: 'full', redirectTo: '/dashboard' },
       roleRoute('managers/:id', ManagerPage, ALL_ROLES),
       {
         // Lazy: the initial bundle is already over its budget (TP-108).
