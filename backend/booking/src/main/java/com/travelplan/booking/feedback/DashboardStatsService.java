@@ -98,7 +98,7 @@ class DashboardStatsService {
         double i = bestIncome.signum() <= 0 ? 0 : income.doubleValue() / bestIncome.doubleValue();
         double t = mostCompletedTrips <= 0 ? 0 : (double) completedTrips / mostCompletedTrips;
         double raw = 50 * r + 30 * i + 20 * t - 10 * Math.min(reports, 5);
-        double bounded = Math.max(0, Math.min(100, raw));
+        double bounded = Math.clamp(raw, 0.0, 100.0);
         return BigDecimal.valueOf(bounded).setScale(1, RoundingMode.HALF_UP).doubleValue();
     }
 

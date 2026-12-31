@@ -10,12 +10,14 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.util.HashMap;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -28,8 +30,8 @@ import org.springframework.stereotype.Repository;
 class DashboardStatsRepository {
     /**
      * Every travel that is not deleted, with its income in the window and its
-     * ratings. Parameters: window start, window end. Callers add a where clause on
-     * {@code c}.
+     * ratings. Parameters: window start, window end. MANAGER_TRAVELS and
+     * TOP_TRAVELS build on it.
      */
     private static final String TRAVELS = """
             select c.travel_id, c.title, c.start_date, c.end_date, c.manager_id,
@@ -43,37 +45,59 @@ class DashboardStatsRepository {
             where c.deleted_at is null
             """;
 
+    /** {@link #TRAVELS} of one manager, latest start first. Then: manager id. */
+    private static final String MANAGER_TRAVELS = TRAVELS
+            + " and c.manager_id = ? order by c.start_date desc, c.travel_id";
+
+    /** {@link #TRAVELS} with income, best first. Then: limit. */
+    private static final String TOP_TRAVELS = "select * from (" + TRAVELS + ") x where x.income > 0 "
+            + "order by x.income desc, x.start_date desc, x.travel_id limit ?";
+
+    /**
+     * CONFIRMED income per UTC month of travels that are not deleted. Parameters:
+     * window start, window end.
+     */
+    private static final String MONTHLY_INCOME = """
+            select to_char(b.created_at at time zone 'UTC', 'YYYY-MM') year_month, sum(b.amount_paid) income
+            from bookings b join travel_copies c on c.travel_id = b.travel_id
+            where b.status = 'CONFIRMED' and c.deleted_at is null and b.created_at >= ? and b.created_at < ?
+            group by 1
+            """;
+
+    /**
+     * {@link #MONTHLY_INCOME} for one manager. Parameters: window start, window
+     * end, manager id.
+     */
+    private static final String MANAGER_MONTHLY_INCOME = """
+            select to_char(b.created_at at time zone 'UTC', 'YYYY-MM') year_month, sum(b.amount_paid) income
+            from bookings b join travel_copies c on c.travel_id = b.travel_id
+            where b.status = 'CONFIRMED' and c.deleted_at is null and b.created_at >= ? and b.created_at < ?
+              and c.manager_id = ?
+            group by 1
+            """;
+
     private final JdbcTemplate jdbc;
 
     DashboardStatsRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
-    /** Income per {@code YYYY-MM} (UTC); months without income are missing. */
+    /**
+     * Income per {@code YYYY-MM} (UTC), of every manager when {@code managerId} is
+     * null; months without income are missing.
+     */
     Map<String, BigDecimal> monthlyIncome(Window window, UUID managerId) {
-        String sql = """
-                select to_char(b.created_at at time zone 'UTC', 'YYYY-MM') year_month, sum(b.amount_paid) income
-                from bookings b join travel_copies c on c.travel_id = b.travel_id
-                where b.status = 'CONFIRMED' and c.deleted_at is null and b.created_at >= ? and b.created_at < ?
-                """ + (managerId == null ? "" : " and c.manager_id = ?") + " group by 1";
-        Object[] args = managerId == null
-                ? new Object[]{from(window), to(window)}
-                : new Object[]{from(window), to(window), managerId};
-        Map<String, BigDecimal> result = new HashMap<>();
-        jdbc.query(sql, rs -> {
-            result.put(rs.getString("year_month"), rs.getBigDecimal("income"));
-        }, args);
-        return result;
+        RowMapper<Map.Entry<String, BigDecimal>> month = (rs, row) -> Map.entry(rs.getString("year_month"), income(rs));
+        List<Map.Entry<String, BigDecimal>> rows = managerId == null
+                ? jdbc.query(MONTHLY_INCOME, month, from(window), to(window))
+                : jdbc.query(MANAGER_MONTHLY_INCOME, month, from(window), to(window), managerId);
+        return rows.stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     /** The manager's travels, latest start first. */
     List<ManagerTravel> managerTravels(Window window, UUID managerId) {
-        return jdbc.query(TRAVELS + " and c.manager_id = ? order by c.start_date desc, c.travel_id",
-                (rs, row) -> new ManagerTravel(id(rs), rs.getString("title"),
-                        rs.getObject("start_date", java.time.LocalDate.class),
-                        rs.getObject("end_date", java.time.LocalDate.class), rs.getBigDecimal("income"), average(rs),
-                        rs.getLong("ratings")),
-                from(window), to(window), managerId);
+        return jdbc.query(MANAGER_TRAVELS, (rs, row) -> new ManagerTravel(id(rs), title(rs), startDate(rs), endDate(rs),
+                income(rs), average(rs), ratings(rs)), from(window), to(window), managerId);
     }
 
     /** Distinct travelers with a CONFIRMED booking on the manager's travels. */
@@ -120,9 +144,8 @@ class DashboardStatsRepository {
                 left join completed using (manager_id)
                 left join reported using (manager_id)
                 """,
-                (rs, row) -> new ManagerFigures(rs.getObject("manager_id", UUID.class), rs.getLong("travels"),
-                        rs.getBigDecimal("income"), rs.getLong("trips"), average(rs), rs.getLong("ratings"),
-                        rs.getLong("reports")),
+                (rs, row) -> new ManagerFigures(managerId(rs), rs.getLong("travels"), income(rs), rs.getLong("trips"),
+                        average(rs), ratings(rs), rs.getLong("reports")),
                 from(window), to(window), window.firstDay(), window.today());
     }
 
@@ -131,11 +154,8 @@ class DashboardStatsRepository {
      * left out.
      */
     List<TopTravel> topTravels(Window window, int limit) {
-        return jdbc.query(
-                "select * from (" + TRAVELS + ") x where x.income > 0 "
-                        + "order by x.income desc, x.start_date desc, x.travel_id limit ?",
-                (rs, row) -> new TopTravel(id(rs), rs.getString("title"), rs.getObject("manager_id", UUID.class),
-                        rs.getBigDecimal("income"), average(rs), rs.getLong("ratings")),
+        return jdbc.query(TOP_TRAVELS,
+                (rs, row) -> new TopTravel(id(rs), title(rs), managerId(rs), income(rs), average(rs), ratings(rs)),
                 from(window), to(window), limit);
     }
 
@@ -144,15 +164,36 @@ class DashboardStatsRepository {
         return jdbc.query("""
                 select travel_id, title, manager_id, start_date, end_date from travel_copies
                 where deleted_at is null order by start_date desc, travel_id limit ?
-                """,
-                (rs, row) -> new RecentTravel(id(rs), rs.getString("title"), rs.getObject("manager_id", UUID.class),
-                        rs.getObject("start_date", java.time.LocalDate.class),
-                        rs.getObject("end_date", java.time.LocalDate.class)),
+                """, (rs, row) -> new RecentTravel(id(rs), title(rs), managerId(rs), startDate(rs), endDate(rs)),
                 limit);
     }
 
     private static UUID id(ResultSet rs) throws SQLException {
         return rs.getObject("travel_id", UUID.class);
+    }
+
+    private static String title(ResultSet rs) throws SQLException {
+        return rs.getString("title");
+    }
+
+    private static UUID managerId(ResultSet rs) throws SQLException {
+        return rs.getObject("manager_id", UUID.class);
+    }
+
+    private static LocalDate startDate(ResultSet rs) throws SQLException {
+        return rs.getObject("start_date", LocalDate.class);
+    }
+
+    private static LocalDate endDate(ResultSet rs) throws SQLException {
+        return rs.getObject("end_date", LocalDate.class);
+    }
+
+    private static BigDecimal income(ResultSet rs) throws SQLException {
+        return rs.getBigDecimal("income");
+    }
+
+    private static long ratings(ResultSet rs) throws SQLException {
+        return rs.getLong("ratings");
     }
 
     private static Double average(ResultSet rs) throws SQLException {

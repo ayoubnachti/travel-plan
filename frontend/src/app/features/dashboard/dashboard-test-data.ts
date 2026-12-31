@@ -9,21 +9,24 @@ export function months(incomes: Record<string, number> = {}): MonthIncome[] {
   });
 }
 
+const MANAGER_1 = 'manager-1-aaaa';
+const MANAGER_2 = 'manager-2-bbbb';
+
+/** The travel that is in the manager table, the top travels and the recent travels. */
+const ATLAS = {
+  travelId: 'travel-2',
+  title: 'Atlas spring',
+  startDate: '2027-03-10',
+  endDate: '2027-03-20',
+};
+
 export const MANAGER_DATA: ManagerDashboard = {
   totalIncome: 350,
   monthlyIncome: months({ '2026-12': 100, '2027-01': 50, '2027-02': 200 }),
   travelCount: 2,
   travelerCount: 2,
   travels: [
-    {
-      travelId: 'travel-2',
-      title: 'Atlas spring',
-      startDate: '2027-03-10',
-      endDate: '2027-03-20',
-      income: 200,
-      averageRating: null,
-      ratingCount: 0,
-    },
+    { ...ATLAS, income: 200, averageRating: null, ratingCount: 0 },
     {
       travelId: 'travel-1',
       title: 'Desert new year',
@@ -49,7 +52,7 @@ export const ADMIN_DATA: AdminDashboard = {
   travelCount: 5,
   managers: [
     {
-      managerId: 'manager-1-aaaa',
+      managerId: MANAGER_1,
       score: 85,
       income: 350,
       completedTrips: 1,
@@ -59,7 +62,7 @@ export const ADMIN_DATA: AdminDashboard = {
       travelCount: 2,
     },
     {
-      managerId: 'manager-2-bbbb',
+      managerId: MANAGER_2,
       score: 55.7,
       income: 300,
       completedTrips: 1,
@@ -73,29 +76,21 @@ export const ADMIN_DATA: AdminDashboard = {
     {
       travelId: 'travel-3',
       title: 'Coast week',
-      managerId: 'manager-2-bbbb',
+      managerId: MANAGER_2,
       income: 300,
       averageRating: 3,
       ratingCount: 1,
     },
     {
-      travelId: 'travel-2',
-      title: 'Atlas spring',
-      managerId: 'manager-1-aaaa',
+      travelId: ATLAS.travelId,
+      title: ATLAS.title,
+      managerId: MANAGER_1,
       income: 200,
       averageRating: null,
       ratingCount: 0,
     },
   ],
-  recentTravels: [
-    {
-      travelId: 'travel-2',
-      title: 'Atlas spring',
-      managerId: 'manager-1-aaaa',
-      startDate: '2027-03-10',
-      endDate: '2027-03-20',
-    },
-  ],
+  recentTravels: [{ ...ATLAS, managerId: MANAGER_1 }],
 };
 
 export const EMPTY_ADMIN_DATA: AdminDashboard = {

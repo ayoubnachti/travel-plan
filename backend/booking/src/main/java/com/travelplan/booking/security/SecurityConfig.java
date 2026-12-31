@@ -25,6 +25,7 @@ public class SecurityConfig {
 
     /** The lowest role: with the hierarchy, every signed-in user has it. */
     private static final String TRAVELER = "TRAVELER";
+    private static final String TRAVEL_MANAGER = "TRAVEL_MANAGER";
     private static final String ADMIN = "ADMIN";
 
     @Bean
@@ -49,18 +50,18 @@ public class SecurityConfig {
                                 "/api/bookings/{id}")
                         .hasRole(TRAVELER)
                         // The subscriber list: managers (their own travels) and ADMIN.
-                        .requestMatchers(HttpMethod.GET, "/api/bookings").hasRole("TRAVEL_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/bookings").hasRole(TRAVEL_MANAGER)
                         .requestMatchers(HttpMethod.POST, "/api/feedback", "/api/reports").hasRole(TRAVELER)
                         // Dashboards (TP-108). Before /api/stats/managers/{id}, which matches
                         // /me too and is open to every role.
-                        .requestMatchers(HttpMethod.GET, "/api/stats/managers/me").hasRole("TRAVEL_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/stats/managers/me").hasRole(TRAVEL_MANAGER)
                         .requestMatchers(HttpMethod.GET, "/api/stats/admin").hasRole(ADMIN)
                         .requestMatchers(HttpMethod.GET, "/api/feedback", "/api/stats/managers/{id}").hasRole(TRAVELER)
                         .requestMatchers(HttpMethod.GET, "/api/stats/travelers/{id}").hasRole(TRAVELER)
                         .requestMatchers(HttpMethod.GET, "/api/reports").hasRole(ADMIN)
                         // travel asks before a delete, with the token of the person deleting. Never
                         // routed by the gateway (docs/contracts.md section 1).
-                        .requestMatchers(HttpMethod.GET, "/internal/bookings/active").hasRole("TRAVEL_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/internal/bookings/active").hasRole(TRAVEL_MANAGER)
                         // Everything else, the ping routes included.
                         .anyRequest().hasRole(ADMIN))
                 .oauth2ResourceServer(
