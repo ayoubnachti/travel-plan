@@ -1,4 +1,3 @@
-import { CommonModule } from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -8,7 +7,7 @@ import {
   viewChild,
   viewChildren,
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Subject, catchError, of, switchMap, timer } from 'rxjs';
@@ -21,12 +20,13 @@ import {
   RecommendationsService,
   TravelRecommendation,
 } from '../../core/travels/recommendations.service';
+import { TravelCard } from '../../shared/travel-card';
 
 const PAGE_SIZE = 12;
 
 @Component({
   selector: 'app-travel-browse-page',
-  imports: [CommonModule, RouterLink],
+  imports: [TravelCard],
   styleUrl: './travel-browse-page.scss',
   templateUrl: './travel-browse-page.html',
 })
@@ -229,9 +229,5 @@ export class TravelBrowsePage {
       if (this.activeSearch()) this.runSearch(this.activeSearch(), this.page() + 1);
       else this.load(this.page() + 1);
     }
-  }
-
-  destinationNames(travel: Travel): string {
-    return travel.destinations.map((destination) => destination.name).join(', ');
   }
 }

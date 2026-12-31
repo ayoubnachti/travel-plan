@@ -1,7 +1,49 @@
 .travel-browse-page {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 1.5rem 0;
+  padding-block: 0.5rem 1.5rem;
+}
+
+.browse-hero {
+  margin-bottom: 2rem;
+}
+
+.browse-hero__title {
+  margin-bottom: 0.25rem;
+  font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.25rem);
+  font-weight: 800;
+}
+
+.browse-hero__lead {
+  margin-bottom: 1.25rem;
+  color: var(--bs-secondary-color);
+}
+
+.browse-search {
+  position: relative;
+  max-width: 44rem;
+}
+
+.browse-search__icon {
+  background: var(--bs-white);
+  color: var(--bs-secondary-color);
+
+  svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+}
+
+.browse-search .form-control {
+  border-left: 0;
+}
+
+.browse-suggestions {
+  position: absolute;
+  z-index: 5;
+  width: 100%;
+  margin-top: 0.25rem;
+  box-shadow: var(--bs-box-shadow);
 }
 
 // The suggestion that has the keyboard focus stands out, like a selected row.
@@ -12,8 +54,45 @@
   outline-offset: -2px;
 }
 
-@media (max-width: 576px) {
-  .travel-browse-page {
-    padding-top: 1rem;
-  }
+.browse-section {
+  margin-bottom: 2.5rem;
+}
+
+.browse-section__title {
+  margin-bottom: 1rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+// Columns follow the space the page really has (the back-office sidebar takes 15rem).
+.travel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+
+.recommendation-reasons {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.8125rem;
+  color: var(--bs-secondary-color);
+}
+
+.browse-status {
+  border-radius: var(--bs-border-radius-lg);
+}
+
+.browse-status--loading {
+  padding-block: 3rem;
+  text-align: center;
+}
+
+.browse-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  font-variant-numeric: tabular-nums;
 }

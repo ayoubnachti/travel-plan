@@ -19,7 +19,13 @@
 
 :root {
   --tp-accent: #f5b83d;
+  --tp-accent-rgb: 245, 184, 61;
   --tp-sidebar-width: 15rem;
+  /* Generated travel covers (no photo). White text on each has a contrast of at least 6.2. */
+  --tp-cover-0: #3a36c9;
+  --tp-cover-1: #1d6a6f;
+  --tp-cover-2: #9c3f2a;
+  --tp-cover-3: #17163b;
 }
 
 /* Navigation drawer (app-shell). NgbOffcanvas appends it to <body>, outside component styles. */

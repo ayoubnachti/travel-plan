@@ -1,5 +1,5 @@
-import { CommonModule } from '@angular/common';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { CurrencyPipe } from '@angular/common';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, filter, map, of, switchMap, tap } from 'rxjs';
@@ -11,13 +11,16 @@ import { TravelsService } from '../../core/travels/travels.service';
 import { UsersService } from '../../core/users/users.service';
 import { Feedback, FeedbackService } from '../../core/feedback/feedback.service';
 import { ReportFormComponent } from '../feedback/report-form';
+import { StarRating } from '../../shared/star-rating';
+import { TravelCover } from '../../shared/travel-cover';
+import { destinationLabel } from '../../shared/travel-photo';
 import { SubscribePanel } from './subscribe-panel';
 
 type TravelLoadResult = { travel: Travel } | { error: unknown };
 
 @Component({
   selector: 'app-travel-detail-page',
-  imports: [CommonModule, RouterLink, ReportFormComponent, SubscribePanel],
+  imports: [CurrencyPipe, RouterLink, ReportFormComponent, StarRating, SubscribePanel, TravelCover],
   styleUrl: './travel-detail-page.scss',
   templateUrl: './travel-detail-page.html',
 })
@@ -36,6 +39,16 @@ export class TravelDetailPage {
   readonly errorMessage = signal('');
   readonly feedback = signal<Feedback[]>([]);
   readonly feedbackError = signal('');
+
+  /** The cover follows the first destination; its alt text is that place's name. */
+  readonly firstDestination = computed(() => this.travel()?.destinations[0]?.name ?? null);
+  readonly coverAlt = computed(() => destinationLabel(this.firstDestination()));
+  readonly destinationNames = computed(
+    () =>
+      this.travel()
+        ?.destinations.map((destination) => destination.name)
+        .join(' · ') ?? '',
+  );
 
   constructor() {
     this.route.paramMap
