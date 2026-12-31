@@ -51,6 +51,10 @@ public class SecurityConfig {
                         // The subscriber list: managers (their own travels) and ADMIN.
                         .requestMatchers(HttpMethod.GET, "/api/bookings").hasRole("TRAVEL_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/feedback", "/api/reports").hasRole(TRAVELER)
+                        // Dashboards (TP-108). Before /api/stats/managers/{id}, which matches
+                        // /me too and is open to every role.
+                        .requestMatchers(HttpMethod.GET, "/api/stats/managers/me").hasRole("TRAVEL_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/stats/admin").hasRole(ADMIN)
                         .requestMatchers(HttpMethod.GET, "/api/feedback", "/api/stats/managers/{id}").hasRole(TRAVELER)
                         .requestMatchers(HttpMethod.GET, "/api/stats/travelers/{id}").hasRole(TRAVELER)
                         .requestMatchers(HttpMethod.GET, "/api/reports").hasRole(ADMIN)
