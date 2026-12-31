@@ -53,7 +53,7 @@ export class AuthService {
 
   refresh(): Observable<TokenResponse> {
     if (!this.refreshRequest$) {
-      this.refreshRequest$ = this.http
+      this.refreshRequest$ ??= this.http
         .post<TokenResponse>(
           `${this.authUrl}/refresh`,
           {},
