@@ -76,6 +76,7 @@ Boot way to do that job.
 | `@ng-bootstrap/ng-bootstrap` `21.0.0` | runtime | Modals, dropdowns, date pickers written for Angular | Not Bootstrap's own JavaScript, which works outside Angular | ADR-019 |
 | `bootstrap` `5.3.8` | runtime | Layout, grid, styles | Responsive grid; the version ng-bootstrap 21 supports | ADR-019, ADR-006 |
 | `rxjs` `7.8.2`, `tslib` `2.9.1` | runtime | Observables, TypeScript helpers | Required by Angular | |
+| `@fontsource-variable/figtree` `5.3.1` | runtime (font files) | The Figtree variable font, bundled into the build from `styles.scss` | Self-hosted, so no request to another site; OFL-1.1 licence. Added in TP-129 | ADR-019 amendment, ADR-006 amendment |
 | `@paypal/paypal-js` `12.0.0` | runtime, loaded on demand | Loads PayPal's browser SDK v6 (`web-sdk/v6/core`) and its types; imported as `@paypal/paypal-js/sdk-v6` with a dynamic `import()`, so it is not in the first bundle | PayPal's own loader; v6, because PayPal marks v5 as deprecated. Pulls in `promise-polyfill` `8.3.0` | ADR-022 amendment, [frontend/README.md](../frontend/README.md#payments) |
 | `@angular/cli`, `@angular/build`, `@angular/compiler-cli` | dev | Build, dev server, compiler | Angular's own tools | |
 | `typescript` `6.0.3` | dev | Compiler | Required by Angular | |

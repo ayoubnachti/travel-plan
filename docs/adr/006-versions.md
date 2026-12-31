@@ -151,3 +151,9 @@ server. A cold start with Elasticsearch took 51–70 s per service (step 2).
 |---|---|---|---|
 | `travel-plan-elasticsearch-1` | 402.6 MiB | 1G (heap 512m) | 39% |
 | `travel-plan-catalog-1`, `-catalog-2` | 226.1, 229.8 MiB | 384M each | 59%, 60% |
+
+## Amendment (TP-129, 2026-12-31): web font
+
+| Component | Pin | Source (checked 2026-12-31) | Notes |
+|---|---|---|---|
+| `@fontsource-variable/figtree` | `5.3.1` | npm registry: published 2026-12-06, licence OFL-1.1, repository `fontsource/font-files` | The app's font (ADR-019 amendment). The font files are bundled, nothing is loaded from another site. `6.0.1` was not taken: it was published on 2026-12-30, one day before this check. Pinned in `frontend/package.json` |

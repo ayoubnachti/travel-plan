@@ -56,6 +56,9 @@ through the root redirect. Backend authorization remains authoritative.
 - **Admin:** Dashboard, Travels, Subscribers, Feedback, Reports, Users, Payment methods, then the
   traveler's links.
 
+Travelers get a top bar. Travel managers and the admin get a fixed sidebar from the `lg` breakpoint,
+on every page. Below `lg`, every role gets the hamburger and a drawer (ADR-019, TP-129 amendment).
+
 The contract routes are protected independently of menu visibility.
 
 ## Available features
@@ -92,8 +95,7 @@ The contract routes are protected independently of menu visibility.
 - `/payment-methods` provides payment-method CRUD (providers Stripe, PayPal and Card) and HTTP 409
   handling for in-use provider records.
 
-Other pages not implemented in this phase show "Coming soon". The `/travelers/:id` manager page,
-profile, dashboard, feedback and reports are examples.
+Only `/privacy` still shows "Coming soon".
 
 Search on `/users` is performed in the browser against the currently loaded page because the users
 API exposes no search parameter.
