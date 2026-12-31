@@ -255,4 +255,132 @@ describe('AppShell', () => {
 
     expect(logoutCalls).toBe(1);
   });
+
+  it('should make "Skip to content" the first focusable element and move focus to the page', () => {
+    const skip = shell().querySelector<HTMLAnchorElement>('a, button')!;
+    const main = shell().querySelector<HTMLElement>('main')!;
+
+    expect(skip.textContent?.trim()).toBe('Skip to content');
+    expect(skip.getAttribute('href')).toBe('#main-content');
+    expect(main.id).toBe('main-content');
+
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    skip.dispatchEvent(click);
+
+    expect(click.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(main);
+  });
+
+  it.each([
+    ['TRAVEL_MANAGER', true],
+    ['ADMIN', true],
+    ['TRAVELER', false],
+  ] as const)('should give a %s the sidebar layout: %s', (role, sidebar) => {
+    const roleFixture = createForRole(role);
+    const root = roleFixture.nativeElement as HTMLElement;
+    const nav = root.querySelector('nav.navbar')!;
+
+    expect(root.classList.contains('app-shell--back-office')).toBe(sidebar);
+    expect(nav.classList.contains('app-nav--sidebar')).toBe(sidebar);
+    expect(nav.classList.contains('app-nav--topbar')).toBe(!sidebar);
+    expect(root.querySelectorAll('nav.navbar')).toHaveLength(1);
+    roleFixture.destroy();
+  });
+
+  it('should group the admin sidebar links under Manage and My travel', () => {
+    const headings = Array.from(shell().querySelectorAll('nav.navbar .app-nav-heading'));
+    const lists = Array.from(shell().querySelectorAll('nav.navbar ul.navbar-nav'));
+
+    expect(headings.map((heading) => heading.textContent?.trim())).toEqual(['Manage', 'My travel']);
+    expect(lists.map((list) => list.getAttribute('aria-labelledby'))).toEqual(
+      headings.map((heading) => heading.id),
+    );
+    expect(lists[1].querySelectorAll('.nav-link')).toHaveLength(3);
+  });
+
+  it('should draw an icon next to every link and the log out button', () => {
+    const links = Array.from(shell().querySelectorAll('.navbar-nav .nav-link'));
+
+    links.forEach((link) => expect(link.querySelector('app-nav-icon svg')).toBeTruthy());
+    expect(logoutButton().querySelector('app-nav-icon')).toBeTruthy();
+  });
+
+  it('should show no group headings to a traveler, in the top bar or the drawer', async () => {
+    fixture.destroy();
+    fixture = createForRole('TRAVELER');
+
+    expect(shell().querySelector('.app-nav-heading')).toBeNull();
+    expect(shell().querySelector('ul.navbar-nav')?.hasAttribute('aria-labelledby')).toBe(false);
+
+    const panel = await openDrawer();
+    expect(panel.querySelector('.app-nav-heading')).toBeNull();
+    expect(
+      Array.from(panel.querySelectorAll('a.nav-link')).map((link) => link.textContent?.trim()),
+    ).toEqual(['Browse', 'My trips', 'My profile']);
+  });
+
+  it('should show the same groups in the manager drawer, with ids of their own', async () => {
+    const panel = await openDrawer();
+    const headings = Array.from(panel.querySelectorAll('.app-nav-heading'));
+
+    expect(headings.map((heading) => heading.textContent?.trim())).toEqual(['Manage', 'My travel']);
+    const sidebarIds = Array.from(shell().querySelectorAll('.app-nav-heading')).map((h) => h.id);
+    headings.forEach((heading) => expect(sidebarIds).not.toContain(heading.id));
+    expect(panel.querySelectorAll('app-nav-icon').length).toBeGreaterThan(10);
+  });
+
+  it('should mark the current page link', async () => {
+    await TestBed.inject(Router).navigateByUrl('/travels');
+    await settle();
+
+    const active = shell().querySelector('.navbar-nav .nav-link.active');
+    expect(active?.getAttribute('href')).toBe('/travels');
+    expect(active?.getAttribute('aria-current')).toBe('page');
+  });
+
+  describe('when the window reaches the lg breakpoint', () => {
+    let listeners: ((event: MediaQueryListEvent) => void)[];
+    let removed: number;
+
+    beforeEach(() => {
+      listeners = [];
+      removed = 0;
+      window.matchMedia = ((query: string) => ({
+        media: query,
+        matches: false,
+        addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) =>
+          listeners.push(listener),
+        removeEventListener: () => removed++,
+      })) as unknown as typeof window.matchMedia;
+      fixture.destroy();
+      fixture = createForRole('ADMIN');
+    });
+
+    afterEach(() => {
+      delete (window as Partial<Window>).matchMedia;
+    });
+
+    function resize(matches: boolean): void {
+      listeners.forEach((listener) => listener({ matches } as MediaQueryListEvent));
+    }
+
+    it('should close the open drawer so only the sidebar is left', async () => {
+      await openDrawer();
+      resize(false);
+      await settle();
+      expect(drawer()).toBeTruthy();
+
+      resize(true);
+      await settle();
+
+      expect(drawer()).toBeNull();
+      expect(fixture.componentInstance.menuOpen()).toBe(false);
+    });
+
+    it('should stop listening when the shell is destroyed', () => {
+      fixture.destroy();
+
+      expect(removed).toBe(1);
+    });
+  });
 });

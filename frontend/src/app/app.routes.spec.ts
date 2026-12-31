@@ -22,6 +22,15 @@ import { TravelDetailPage } from './features/travels/travel-detail-page';
 import { PaymentMethodsPage } from './features/payment-methods/payment-methods-page';
 import { UsersPage } from './features/users/users-page';
 import { DashboardPage } from './features/dashboard/dashboard-page';
+import {
+  FeedbackListPage,
+  ManagerPage,
+  ReportsPage,
+  TravelerProfilePage,
+} from './features/feedback/feedback-pages';
+import { Login } from './features/auth/login/login';
+import { Register } from './features/auth/register/register';
+import { AppShell } from './layout/app-shell';
 
 @Component({
   standalone: true,
@@ -43,15 +52,34 @@ describe('app routes', () => {
 
   const children = (path: string) => shell.children?.filter((route) => route.path === path) ?? [];
 
+  // Lazy routes have no `component`: resolve `loadComponent` to see which page they serve.
+  async function lazyPage(route: Route | undefined): Promise<unknown> {
+    expect(route?.component).toBeUndefined();
+    expect(route?.loadComponent).toBeTypeOf('function');
+    return route?.loadComponent?.();
+  }
+
   it.each(['login', 'register'])('should keep /%s public and redirect signed-in users', (path) => {
     const page = routes.find((route) => route.path === path);
     expect(page?.canActivate).toEqual([guestGuard]);
   });
 
-  it('should keep /privacy public and outside the guarded shell', () => {
+  it('should load /login and /register eagerly', () => {
+    expect(routes.find((route) => route.path === 'login')?.component).toBe(Login);
+    expect(routes.find((route) => route.path === 'register')?.component).toBe(Register);
+  });
+
+  it('should load the shell lazily for the root path and the guarded pages', async () => {
+    const root = routes.find((route) => route.path === '' && route.pathMatch === 'full');
+
+    await expect(lazyPage(root)).resolves.toBe(AppShell);
+    await expect(lazyPage(shell)).resolves.toBe(AppShell);
+  });
+
+  it('should keep /privacy public and outside the guarded shell', async () => {
     const privacy = routes.find((route) => route.path === 'privacy');
 
-    expect(privacy?.component).toBe(ComingSoonPage);
+    await expect(lazyPage(privacy)).resolves.toBe(ComingSoonPage);
     expect(privacy?.canActivate).toBeUndefined();
     expect(shell.children?.some((route) => route.path === 'privacy')).toBe(false);
   });
@@ -69,17 +97,17 @@ describe('app routes', () => {
     expect(child(path)?.data?.['roles']).toEqual(ADMIN_DASHBOARD_ROLES);
   });
 
-  it('should allow managers and admins to manage travels using the functional page', () => {
+  it('should allow managers and admins to manage travels using the functional page', async () => {
     expect(child('travels')?.data?.['roles']).toEqual(TRAVEL_MANAGEMENT_ROLES);
-    expect(child('travels')?.component).toBe(TravelsPage);
+    await expect(lazyPage(child('travels'))).resolves.toBe(TravelsPage);
     expect(children('travels')).toHaveLength(1);
   });
 
-  it('should allow every role to browse and view travel details', () => {
+  it('should allow every role to browse and view travel details', async () => {
     expect(child('browse')?.data?.['roles']).toEqual(ALL_ROLES);
-    expect(child('browse')?.component).toBe(TravelBrowsePage);
+    await expect(lazyPage(child('browse'))).resolves.toBe(TravelBrowsePage);
     expect(child('browse/:id')?.data?.['roles']).toEqual(ALL_ROLES);
-    expect(child('browse/:id')?.component).toBe(TravelDetailPage);
+    await expect(lazyPage(child('browse/:id'))).resolves.toBe(TravelDetailPage);
   });
 
   it.each([
@@ -95,26 +123,34 @@ describe('app routes', () => {
   });
 
   it('should load /dashboard lazily with the dashboard page', async () => {
-    const dashboard = child('dashboard');
-
-    expect(dashboard?.component).toBeUndefined();
-    await expect(dashboard?.loadComponent?.()).resolves.toBe(DashboardPage);
+    await expect(lazyPage(child('dashboard'))).resolves.toBe(DashboardPage);
   });
 
-  it('should serve /my-trips with the My trips page', () => {
-    expect(child('my-trips')?.component).toBe(MyTripsPage);
+  it('should serve /my-trips with the My trips page', async () => {
+    await expect(lazyPage(child('my-trips'))).resolves.toBe(MyTripsPage);
   });
 
-  it('should serve /travelers with one subscribers page for managers and admins', () => {
+  it.each([
+    ['profile', TravelerProfilePage, ALL_ROLES],
+    ['travelers/:id', TravelerProfilePage, ['TRAVEL_MANAGER']],
+    ['managers/:id', ManagerPage, ALL_ROLES],
+    ['feedback', FeedbackListPage, ['TRAVEL_MANAGER']],
+    ['reports', ReportsPage, ['ADMIN']],
+  ] as const)('should serve /%s lazily with its feedback page', async (path, page, roles) => {
+    expect(child(path)?.data?.['roles']).toEqual(roles);
+    await expect(lazyPage(child(path))).resolves.toBe(page);
+  });
+
+  it('should serve /travelers with one subscribers page for managers and admins', async () => {
     expect(children('travelers')).toHaveLength(1);
-    expect(child('travelers')?.component).toBe(TravelersPage);
+    await expect(lazyPage(child('travelers'))).resolves.toBe(TravelersPage);
     expect(child('travelers')?.data?.['roles']).toEqual(TRAVEL_MANAGEMENT_ROLES);
     expect(child('travelers')?.canMatch).toBeUndefined();
   });
 
-  it('should use the functional admin pages for user and payment management', () => {
-    expect(child('users')?.component).toBe(UsersPage);
-    expect(child('payment-methods')?.component).toBe(PaymentMethodsPage);
+  it('should use the functional admin pages for user and payment management', async () => {
+    await expect(lazyPage(child('users'))).resolves.toBe(UsersPage);
+    await expect(lazyPage(child('payment-methods'))).resolves.toBe(PaymentMethodsPage);
   });
 
   it('should send unknown paths to the role-aware root route', () => {

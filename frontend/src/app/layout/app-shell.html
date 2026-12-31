@@ -1,8 +1,27 @@
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark" aria-label="Primary navigation">
-  <div class="container-fluid">
-    <a class="navbar-brand fw-semibold" [routerLink]="homePath()" aria-label="TravelPlan home"
-      >TravelPlan</a
-    >
+<a
+  class="app-skip-link visually-hidden-focusable"
+  href="#main-content"
+  (click)="skipToContent($event)"
+  >Skip to content</a
+>
+
+<!--
+  One navigation per breakpoint. From lg up: the top bar (travelers) or the fixed sidebar (managers
+  and the admin). Below lg those links are display:none and the hamburger opens the drawer instead.
+-->
+<nav
+  class="navbar navbar-expand-lg app-nav"
+  [class.app-nav--sidebar]="backOffice()"
+  [class.bg-dark]="backOffice()"
+  [class.app-nav--topbar]="!backOffice()"
+  [attr.data-bs-theme]="backOffice() ? 'dark' : null"
+  aria-label="Primary navigation"
+>
+  <div class="container-fluid app-nav__inner">
+    <a class="navbar-brand app-brand" [routerLink]="homePath()" aria-label="TravelPlan home">
+      <ng-container [ngTemplateOutlet]="brandMark" />
+      TravelPlan
+    </a>
     <button
       class="navbar-toggler"
       type="button"
@@ -13,28 +32,35 @@
     >
       <span class="navbar-toggler-icon"></span>
     </button>
-    <div class="collapse navbar-collapse">
-      <ng-container
-        [ngTemplateOutlet]="navigationLinks"
-        [ngTemplateOutletContext]="{
-          listClass: 'navbar-nav me-auto',
-          linkClass: 'nav-link',
-          activeClass: 'active',
-        }"
-      />
-      <span class="navbar-text text-white">{{ roleName() }}</span>
-      <button
-        class="btn btn-outline-light btn-sm ms-3"
-        type="button"
-        [disabled]="loggingOut()"
-        (click)="logout()"
-      >
-        @if (loggingOut()) {
-          Logging out...
-        } @else {
-          Log out
-        }
-      </button>
+    <div class="collapse navbar-collapse app-nav__collapse">
+      <div class="app-nav__groups">
+        <ng-container
+          [ngTemplateOutlet]="navigationLinks"
+          [ngTemplateOutletContext]="{
+            listClass: 'navbar-nav',
+            linkClass: 'nav-link',
+            idPrefix: 'nav-group',
+          }"
+        />
+      </div>
+      <div class="app-nav__account">
+        <span class="navbar-text app-nav__role">{{ roleName() }}</span>
+        <button
+          class="btn btn-sm app-nav__logout"
+          [class.btn-outline-light]="backOffice()"
+          [class.btn-outline-secondary]="!backOffice()"
+          type="button"
+          [disabled]="loggingOut()"
+          (click)="logout()"
+        >
+          <app-nav-icon name="logout" />
+          @if (loggingOut()) {
+            Logging out...
+          } @else {
+            Log out
+          }
+        </button>
+      </div>
     </div>
   </div>
 </nav>
@@ -42,7 +68,10 @@
 <!-- Below the lg breakpoint the hamburger opens this drawer from the left. -->
 <ng-template #menuDrawer let-drawer>
   <div class="offcanvas-header">
-    <h2 id="menu-drawer-title" class="offcanvas-title h5 fw-semibold">TravelPlan</h2>
+    <h2 id="menu-drawer-title" class="offcanvas-title h5 app-brand">
+      <ng-container [ngTemplateOutlet]="brandMark" />
+      TravelPlan
+    </h2>
     <button
       type="button"
       class="btn-close"
@@ -50,25 +79,26 @@
       (click)="drawer.dismiss()"
     ></button>
   </div>
-  <div class="offcanvas-body d-flex flex-column" id="app-navigation-menu">
+  <div class="offcanvas-body d-flex flex-column app-drawer" id="app-navigation-menu">
     <nav aria-label="Mobile navigation">
       <ng-container
         [ngTemplateOutlet]="navigationLinks"
         [ngTemplateOutletContext]="{
           listClass: 'nav flex-column',
-          linkClass: 'nav-link px-0 text-body',
-          activeClass: 'fw-semibold',
+          linkClass: 'nav-link',
+          idPrefix: 'drawer-group',
         }"
       />
     </nav>
     <hr />
     <p class="text-secondary small mb-2">{{ roleName() }}</p>
     <button
-      class="btn btn-outline-dark btn-sm align-self-start"
+      class="btn btn-outline-dark btn-sm align-self-start app-nav__logout"
       type="button"
       [disabled]="loggingOut()"
       (click)="drawer.close(); logout()"
     >
+      <app-nav-icon name="logout" />
       Log out
     </button>
   </div>
@@ -78,23 +108,53 @@
   #navigationLinks
   let-listClass="listClass"
   let-linkClass="linkClass"
-  let-activeClass="activeClass"
+  let-idPrefix="idPrefix"
 >
-  <ul [class]="listClass">
-    @for (link of links(); track link.path) {
-      <li class="nav-item">
-        <a
-          [class]="linkClass"
-          [routerLink]="link.path"
-          [routerLinkActive]="activeClass"
-          (click)="closeMenu()"
-          >{{ link.label }}</a
-        >
-      </li>
+  @for (group of groups(); track group.heading; let groupIndex = $index) {
+    @if (group.heading) {
+      <p class="app-nav-heading" [id]="idPrefix + '-' + groupIndex">{{ group.heading }}</p>
     }
-  </ul>
+    <ul
+      [class]="listClass"
+      [attr.aria-labelledby]="group.heading ? idPrefix + '-' + groupIndex : null"
+    >
+      @for (link of group.links; track link.path) {
+        <li class="nav-item">
+          <a
+            [class]="linkClass"
+            [routerLink]="link.path"
+            routerLinkActive="active"
+            ariaCurrentWhenActive="page"
+            (click)="closeMenu()"
+          >
+            <app-nav-icon [name]="link.icon" />
+            <span>{{ link.label }}</span>
+          </a>
+        </li>
+      }
+    </ul>
+  }
 </ng-template>
 
-<main class="container-fluid py-4">
+<ng-template #brandMark>
+  <svg
+    class="app-brand__mark"
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.75"
+    stroke-linejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <rect x="6" y="6" width="12" height="12" />
+    <path d="M12 3.5 20.5 12 12 20.5 3.5 12z" />
+  </svg>
+</ng-template>
+
+<main id="main-content" class="app-main container-fluid py-4" tabindex="-1" #mainContent>
   <router-outlet />
 </main>
