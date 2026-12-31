@@ -13,6 +13,7 @@ import { Travel } from '../../core/travels/travel.models';
 import { TravelsService } from '../../core/travels/travels.service';
 import { User } from '../../core/users/user.models';
 import { UsersService } from '../../core/users/users.service';
+import { PageHeader } from '../../shared/page-header';
 
 /** `GET /api/users/names` takes 1 to 50 ids (docs/contracts.md section 2). */
 const NAMES_BATCH_SIZE = 50;
@@ -31,7 +32,7 @@ export interface SubscriberRow {
  */
 @Component({
   selector: 'app-travelers-page',
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, PageHeader, RouterLink],
   styleUrl: './travelers-page.scss',
   templateUrl: './travelers-page.html',
 })

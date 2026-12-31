@@ -1,8 +1,5 @@
 <section class="dashboard-page">
-  <div class="mb-4">
-    <h1 class="h3 fw-bold mb-1">Dashboard</h1>
-    <p class="text-secondary mb-0">Income, managers and travels across Let's Travel.</p>
-  </div>
+  <app-page-header title="Dashboard" lead="Income, managers and travels across Let's Travel." />
 
   @if (error()) {
     <div class="alert alert-danger" role="alert">
@@ -23,25 +20,24 @@
       </output>
     }
 
-    <div class="row g-3 mb-4">
-      <div class="col-12 col-sm-4">
-        <div class="card card-body h-100">
-          <span class="text-secondary small">Organized travels</span>
-          <strong class="fs-4" data-testid="travel-count">{{ d.travelCount }}</strong>
-        </div>
-      </div>
+    <div class="stat-grid">
+      <app-stat-tile label="Organized travels">
+        <span data-testid="travel-count">{{ d.travelCount }}</span>
+      </app-stat-tile>
     </div>
 
-    <section class="card card-body mb-4" aria-labelledby="income-heading">
-      <h2 id="income-heading" class="h5 fw-bold">Income per month · last 12 months</h2>
+    <section class="bo-panel dashboard-section" aria-labelledby="income-heading">
+      <h2 id="income-heading" class="dashboard-section__title">
+        Income per month · last 12 months
+      </h2>
       @if (!hasIncome()) {
         <p class="text-secondary small">No income in the last 12 months yet.</p>
       }
       <app-income-bars [months]="d.monthlyIncome" />
     </section>
 
-    <section class="mb-4" aria-labelledby="managers-heading">
-      <h2 id="managers-heading" class="h5 fw-bold">Managers</h2>
+    <section class="dashboard-section" aria-labelledby="managers-heading">
+      <h2 id="managers-heading" class="dashboard-section__title">Managers</h2>
       <p class="text-secondary small" data-testid="score-help">
         Score out of 100: up to 50 for the rating, 30 for income and 20 for completed trips
         (compared with the best manager), minus 10 per report, at most 50.
@@ -49,17 +45,18 @@
       @if (!d.managers.length) {
         <div class="alert alert-secondary mb-0">No manager has a travel yet.</div>
       } @else {
-        <div class="table-responsive">
-          <table class="table align-middle">
+        <!-- Dashboard tables keep their columns and scroll inside their own box. -->
+        <div class="data-table-box">
+          <table class="table data-table align-middle">
             <thead>
               <tr>
                 <th scope="col">#</th>
                 <th scope="col">Manager</th>
-                <th scope="col" class="text-end">Score</th>
+                <th scope="col" class="cell-num">Score</th>
                 <th scope="col">Rating · all time</th>
-                <th scope="col" class="text-end">Income · last 12 months</th>
-                <th scope="col" class="text-end">Completed trips · last 12 months</th>
-                <th scope="col" class="text-end">Reports · all time</th>
+                <th scope="col" class="cell-num">Income · last 12 months</th>
+                <th scope="col" class="cell-num">Completed trips · last 12 months</th>
+                <th scope="col" class="cell-num">Reports · all time</th>
               </tr>
             </thead>
             <tbody>
@@ -71,19 +68,21 @@
                       managerName(manager.managerId)
                     }}</a>
                   </td>
-                  <td class="text-end fw-bold">{{ manager.score | number: '1.1-1' }}</td>
+                  <td class="cell-num fw-bold">{{ manager.score | number: '1.1-1' }}</td>
                   <td class="text-nowrap">
                     @if (manager.averageRating === null) {
                       <span class="text-secondary">No ratings yet</span>
                     } @else {
-                      {{ manager.averageRating | number: '1.1-2' }} / 5 ({{ manager.ratingCount }})
+                      <app-star-rating [rating]="manager.averageRating" /> ({{
+                        manager.ratingCount
+                      }})
                     }
                   </td>
-                  <td class="text-end text-nowrap">
+                  <td class="cell-num">
                     {{ manager.income | currency: 'EUR' : 'symbol' : '1.2-2' }}
                   </td>
-                  <td class="text-end">{{ manager.completedTrips }}</td>
-                  <td class="text-end">{{ manager.reportCount }}</td>
+                  <td class="cell-num">{{ manager.completedTrips }}</td>
+                  <td class="cell-num">{{ manager.reportCount }}</td>
                 </tr>
               }
             </tbody>
@@ -92,9 +91,11 @@
       }
     </section>
 
-    <div class="row g-4">
-      <section class="col-12 col-lg-6" aria-labelledby="top-heading">
-        <h2 id="top-heading" class="h5 fw-bold">Top travels · income, last 12 months</h2>
+    <div class="dashboard-columns">
+      <section class="dashboard-section" aria-labelledby="top-heading">
+        <h2 id="top-heading" class="dashboard-section__title">
+          Top travels · income, last 12 months
+        </h2>
         @if (!d.topTravels.length) {
           <div class="alert alert-secondary mb-0">No income yet</div>
         } @else {
@@ -111,11 +112,11 @@
                     @if (travel.averageRating === null) {
                       No ratings yet
                     } @else {
-                      {{ travel.averageRating | number: '1.1-2' }} / 5 ({{ travel.ratingCount }})
+                      <app-star-rating [rating]="travel.averageRating" /> ({{ travel.ratingCount }})
                     }
                   </div>
                 </div>
-                <strong class="text-nowrap">
+                <strong class="text-nowrap dashboard-amount">
                   {{ travel.income | currency: 'EUR' : 'symbol' : '1.2-2' }}
                 </strong>
               </li>
@@ -124,8 +125,8 @@
         }
       </section>
 
-      <section class="col-12 col-lg-6" aria-labelledby="recent-heading">
-        <h2 id="recent-heading" class="h5 fw-bold">Recent travels</h2>
+      <section class="dashboard-section" aria-labelledby="recent-heading">
+        <h2 id="recent-heading" class="dashboard-section__title">Recent travels</h2>
         @if (!d.recentTravels.length) {
           <div class="alert alert-secondary mb-0">No travels yet.</div>
         } @else {

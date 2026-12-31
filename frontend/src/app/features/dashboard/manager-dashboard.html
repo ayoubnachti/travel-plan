@@ -1,8 +1,5 @@
 <section class="dashboard-page">
-  <div class="mb-4">
-    <h1 class="h3 fw-bold mb-1">Dashboard</h1>
-    <p class="text-secondary mb-0">Your income, travels and ratings.</p>
-  </div>
+  <app-page-header title="Dashboard" lead="Your income, travels and ratings." />
 
   @if (error()) {
     <div class="alert alert-danger" role="alert">
@@ -17,51 +14,45 @@
       <span class="d-block text-secondary mt-2 mb-0">Loading your dashboard...</span>
     </output>
   } @else if (data(); as d) {
-    <div class="row g-3 mb-4">
-      <div class="col-12 col-sm-4">
-        <div class="card card-body h-100">
-          <span class="text-secondary small">Total income · last 12 months</span>
-          <strong class="fs-4" data-testid="total-income">
-            {{ d.totalIncome | currency: 'EUR' : 'symbol' : '1.2-2' }}
-          </strong>
-        </div>
-      </div>
-      <div class="col-6 col-sm-4">
-        <div class="card card-body h-100">
-          <span class="text-secondary small">Travels</span>
-          <strong class="fs-4" data-testid="travel-count">{{ d.travelCount }}</strong>
-        </div>
-      </div>
-      <div class="col-6 col-sm-4">
-        <div class="card card-body h-100">
-          <span class="text-secondary small">Travelers · all time</span>
-          <strong class="fs-4" data-testid="traveler-count">{{ d.travelerCount }}</strong>
-        </div>
-      </div>
+    <div class="stat-grid">
+      <app-stat-tile label="Total income · last 12 months">
+        <span data-testid="total-income">{{
+          d.totalIncome | currency: 'EUR' : 'symbol' : '1.2-2'
+        }}</span>
+      </app-stat-tile>
+      <app-stat-tile label="Travels">
+        <span data-testid="travel-count">{{ d.travelCount }}</span>
+      </app-stat-tile>
+      <app-stat-tile label="Travelers · all time">
+        <span data-testid="traveler-count">{{ d.travelerCount }}</span>
+      </app-stat-tile>
     </div>
 
-    <section class="card card-body mb-4" aria-labelledby="income-heading">
-      <h2 id="income-heading" class="h5 fw-bold">Income per month · last 12 months</h2>
+    <section class="bo-panel dashboard-section" aria-labelledby="income-heading">
+      <h2 id="income-heading" class="dashboard-section__title">
+        Income per month · last 12 months
+      </h2>
       @if (!hasIncome()) {
         <p class="text-secondary small">No income in the last 12 months yet.</p>
       }
       <app-income-bars [months]="d.monthlyIncome" />
     </section>
 
-    <section aria-labelledby="travels-heading">
-      <h2 id="travels-heading" class="h5 fw-bold">My travels</h2>
+    <section class="dashboard-section" aria-labelledby="travels-heading">
+      <h2 id="travels-heading" class="dashboard-section__title">My travels</h2>
       @if (!d.travels.length) {
         <div class="alert alert-secondary mb-0">
           You have no travels yet. <a routerLink="/travels">Create one</a>.
         </div>
       } @else {
-        <div class="table-responsive">
-          <table class="table align-middle">
+        <!-- Dashboard tables keep their columns and scroll inside their own box. -->
+        <div class="data-table-box">
+          <table class="table data-table align-middle">
             <thead>
               <tr>
                 <th scope="col">Travel</th>
                 <th scope="col">Dates</th>
-                <th scope="col" class="text-end">Income · last 12 months</th>
+                <th scope="col" class="cell-num">Income · last 12 months</th>
                 <th scope="col">Rating · all time</th>
               </tr>
             </thead>
@@ -75,14 +66,14 @@
                     {{ travel.startDate | date: 'mediumDate' }} to
                     {{ travel.endDate | date: 'mediumDate' }}
                   </td>
-                  <td class="text-end text-nowrap">
+                  <td class="cell-num">
                     {{ travel.income | currency: 'EUR' : 'symbol' : '1.2-2' }}
                   </td>
                   <td class="text-nowrap">
                     @if (travel.averageRating === null) {
                       <span class="text-secondary">No ratings yet</span>
                     } @else {
-                      {{ travel.averageRating | number: '1.1-2' }} / 5 ({{ travel.ratingCount }})
+                      <app-star-rating [rating]="travel.averageRating" /> ({{ travel.ratingCount }})
                     }
                   </td>
                 </tr>

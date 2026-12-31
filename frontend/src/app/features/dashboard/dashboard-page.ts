@@ -16,7 +16,7 @@ import { ManagerDashboard } from './manager-dashboard';
       display: block;
       max-width: 1100px;
       margin: 0 auto;
-      padding: 1.5rem 0;
+      padding-block: 0.5rem 1.5rem;
     }
   `,
   template: `

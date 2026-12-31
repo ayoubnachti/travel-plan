@@ -5,12 +5,24 @@ import { RouterLink } from '@angular/router';
 import { problemMessage } from '../../core/http/problem-message';
 import { AdminDashboard as AdminDashboardData } from '../../core/stats/stats.models';
 import { StatsService } from '../../core/stats/stats.service';
+import { PageHeader } from '../../shared/page-header';
+import { StarRating } from '../../shared/star-rating';
+import { StatTile } from '../../shared/stat-tile';
 import { IncomeBars } from './income-bars';
 
 /** The admin's dashboard (L10): GET /api/stats/admin, names from GET /api/users/names. */
 @Component({
   selector: 'app-admin-dashboard',
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, IncomeBars, RouterLink],
+  imports: [
+    CurrencyPipe,
+    DatePipe,
+    DecimalPipe,
+    IncomeBars,
+    PageHeader,
+    RouterLink,
+    StarRating,
+    StatTile,
+  ],
   templateUrl: './admin-dashboard.html',
 })
 export class AdminDashboard {

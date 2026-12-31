@@ -177,7 +177,7 @@ describe('TravelsPage', () => {
         Array.from(host().querySelectorAll('tbody tr td'))
           .slice(0, 3)
           .map((cell) => cell.textContent?.trim()),
-      ).toEqual(['Morocco Tour', '2027-01-10 – 2027-01-15', '20']);
+      ).toEqual(['Morocco Tour', 'Jan 10, 2027 – Jan 15, 2027', '20']);
 
       button('Morocco Tour').click();
       fixture.detectChanges();
@@ -224,6 +224,106 @@ describe('TravelsPage', () => {
       expect(travelsServiceMock.listAll).toHaveBeenCalledTimes(2);
       expect(alertTexts()).toEqual([]);
       expect(host().querySelector('tbody')?.textContent).toContain('Morocco Tour');
+    });
+  });
+
+  describe('table and layout (TP-129)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+      delete (window as Partial<Window>).matchMedia;
+    });
+
+    it('should give the table explicit roles and label each data cell for the phone cards', () => {
+      renderList();
+
+      const table = field('table');
+      expect(table.getAttribute('role')).toBe('table');
+      expect(
+        Array.from(table.querySelectorAll('thead, tbody')).map((group) =>
+          group.getAttribute('role'),
+        ),
+      ).toEqual(['rowgroup', 'rowgroup']);
+      expect(
+        Array.from(table.querySelectorAll('th')).every(
+          (header) => header.getAttribute('role') === 'columnheader',
+        ),
+      ).toBe(true);
+      const cells = Array.from(table.querySelectorAll('tbody tr td'));
+      expect(cells.map((cell) => cell.getAttribute('role'))).toEqual(Array(5).fill('cell'));
+      expect(cells.map((cell) => cell.getAttribute('data-label'))).toEqual([
+        null,
+        'Dates',
+        'Capacity',
+        'Price',
+        null,
+      ]);
+      expect(table.classList).toContain('data-table--stack');
+    });
+
+    it('should keep one full-width empty row when there are no travels', () => {
+      fixture.detectChanges();
+      travelsResponse$.next([]);
+      fixture.detectChanges();
+
+      const cell = field('tbody tr td');
+      expect(cell.textContent?.trim()).toBe('No travels found.');
+      expect(cell.getAttribute('colspan')).toBe('5');
+      expect(cell.classList).toContain('cell-empty');
+      expect(cell.getAttribute('role')).toBe('cell');
+    });
+
+    function stubLayout(stacked: boolean, reduceMotion: boolean) {
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      window.matchMedia = ((query: string) => ({
+        media: query,
+        matches: reduceMotion,
+      })) as unknown as typeof window.matchMedia;
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: Element,
+      ) {
+        const isDetails = this.classList.contains('travels-details');
+        // Stacked: the details start under the table. Side by side: both start at the top.
+        const top = isDetails && stacked ? 600 : 0;
+        return { top, bottom: isDetails ? top + 300 : 500 } as DOMRect;
+      });
+      return scrollIntoView;
+    }
+
+    async function selectTravel() {
+      button('Morocco Tour').click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+
+    it('should scroll to the details and focus their title when the layout is stacked', async () => {
+      renderList();
+      const scrollIntoView = stubLayout(true, false);
+
+      await selectTravel();
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+      expect(document.activeElement?.id).toBe('travel-details-title');
+    });
+
+    it('should scroll without animation when reduced motion is asked for', async () => {
+      renderList();
+      const scrollIntoView = stubLayout(true, true);
+
+      await selectTravel();
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
+    });
+
+    it('should not scroll when the table and the details are side by side', async () => {
+      renderList();
+      const scrollIntoView = stubLayout(false, false);
+
+      await selectTravel();
+
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(field('aside h2').textContent?.trim()).toBe('Morocco Tour');
     });
   });
 

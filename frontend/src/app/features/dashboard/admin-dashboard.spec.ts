@@ -93,7 +93,7 @@ describe('AdminDashboard', () => {
       'Atlas spring',
     ]);
     expect(texts(fixture, '[data-testid="top-travel"] .small')).toEqual([
-      'Brahim Manager · 3.0 / 5 (1)',
+      'Brahim Manager · 3 / 5 (1)', // app-star-rating writes a whole number without ".0" (TP-129)
       'Amina Manager · No ratings yet',
     ]);
     expect(texts(fixture, '[data-testid="top-travel"] > strong')).toEqual(['€300.00', '€200.00']);
