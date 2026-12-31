@@ -138,7 +138,7 @@ describe('TravelBrowsePage', () => {
 
     expect(travelsService.upcoming).toHaveBeenCalledWith(0, 12);
     expect(host().textContent).toContain('Morocco Tour');
-    expect(host().textContent).toContain('2027-01-10 – 2027-01-15');
+    expect(host().textContent?.replace(/\s+/g, ' ')).toContain('Jan 10, 2027 – Jan 15, 2027');
     expect(host().textContent).toContain('Marrakech');
     expect(host().textContent).toContain('€499.99');
     expect(host().querySelector('a[href="/browse/travel-1"]')?.textContent?.trim()).toBe(

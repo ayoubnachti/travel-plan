@@ -1,4 +1,4 @@
-import { CurrencyPipe } from '@angular/common';
+import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -20,7 +20,15 @@ type TravelLoadResult = { travel: Travel } | { error: unknown };
 
 @Component({
   selector: 'app-travel-detail-page',
-  imports: [CurrencyPipe, RouterLink, ReportFormComponent, StarRating, SubscribePanel, TravelCover],
+  imports: [
+    CurrencyPipe,
+    DatePipe,
+    RouterLink,
+    ReportFormComponent,
+    StarRating,
+    SubscribePanel,
+    TravelCover,
+  ],
   styleUrl: './travel-detail-page.scss',
   templateUrl: './travel-detail-page.html',
 })

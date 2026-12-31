@@ -22,6 +22,8 @@ import {
 import { FeedbackService } from '../../core/feedback/feedback.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { problemMessage } from '../../core/http/problem-message';
+import { StarRating } from '../../shared/star-rating';
+import { TripDateTile } from './trip-date-tile';
 
 /** The current time. Tests replace it to fix "today". */
 export const MY_TRIPS_NOW = new InjectionToken<() => Date>('MY_TRIPS_NOW', {
@@ -44,7 +46,7 @@ interface SortedTrips {
 
 @Component({
   selector: 'app-my-trips-page',
-  imports: [DatePipe, NgTemplateOutlet, RouterLink],
+  imports: [DatePipe, NgTemplateOutlet, RouterLink, StarRating, TripDateTile],
   styleUrl: './my-trips-page.scss',
   templateUrl: './my-trips-page.html',
 })

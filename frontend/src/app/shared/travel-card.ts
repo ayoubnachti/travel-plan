@@ -1,4 +1,4 @@
-import { CurrencyPipe } from '@angular/common';
+import { CurrencyPipe, DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
@@ -20,7 +20,7 @@ export interface TravelCardData {
  */
 @Component({
   selector: 'app-travel-card',
-  imports: [CurrencyPipe, RouterLink, TravelCover],
+  imports: [CurrencyPipe, DatePipe, RouterLink, TravelCover],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article class="travel-card">
@@ -31,8 +31,8 @@ export interface TravelCardData {
           <p class="travel-card__destinations">{{ destinationNames() }}</p>
         }
         <p class="travel-card__dates">
-          <span class="text-nowrap">{{ travel().startDate }}</span> –
-          <span class="text-nowrap">{{ travel().endDate }}</span>
+          <span class="text-nowrap">{{ travel().startDate | date: 'mediumDate' }}</span> –
+          <span class="text-nowrap">{{ travel().endDate | date: 'mediumDate' }}</span>
         </p>
         <ng-content />
         <div class="travel-card__footer">

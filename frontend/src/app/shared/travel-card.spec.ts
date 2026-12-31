@@ -35,7 +35,7 @@ describe('TravelCard', () => {
 
     expect(text).toContain('Sahara nights');
     expect(text).toContain('Merzouga, Morocco, Fes, Morocco');
-    expect(text).toContain('2027-01-10 – 2027-01-15');
+    expect(text).toContain('Jan 10, 2027 – Jan 15, 2027');
     expect(text).toContain('€1,290.00');
     expect(text).toContain('Because you liked it');
   });

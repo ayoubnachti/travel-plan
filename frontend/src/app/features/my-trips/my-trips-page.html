@@ -1,8 +1,8 @@
 <section class="my-trips-page">
-  <div class="mb-4">
-    <h1 class="h3 fw-bold mb-1">My trips</h1>
-    <p class="text-secondary mb-0">Your upcoming, past and cancelled trips.</p>
-  </div>
+  <header class="page-head">
+    <h1 class="page-head__title">My trips</h1>
+    <p class="page-head__lead">Your upcoming, past and cancelled trips.</p>
+  </header>
 
   @if (cancelError()) {
     <div class="alert alert-danger" role="alert">{{ cancelError() }}</div>
@@ -78,9 +78,10 @@
 </section>
 
 <ng-template #tripCard let-trip let-section="section">
-  <article class="card border-0 shadow-sm mb-3 trip" [attr.data-section]="section">
-    <div class="card-body">
-      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+  <article class="trip" [class.trip--muted]="section !== 'upcoming'" [attr.data-section]="section">
+    <div class="trip-body">
+      <div class="trip-row">
+        <app-trip-date-tile [startDate]="trip.travel?.startDate" [muted]="section !== 'upcoming'" />
         <div class="trip-main">
           <h3 class="h6 fw-bold mb-1 trip-title">
             @if (!trip.travel) {
@@ -117,7 +118,7 @@
             @case ('CANCELLED') {
               Cancelled
               @if (trip.cancelledAt) {
-                on {{ trip.cancelledAt | date: 'mediumDate' : 'UTC' }}
+                on {{ trip.cancelledAt | date: 'mediumDate' }}
               }
             }
           }
@@ -190,8 +191,8 @@
             />
           </div>
         } @else if (rated()[trip.travelId]) {
-          <p class="text-success small mt-3 mb-0">
-            Your rating: {{ ratings()[trip.travelId] }} / 5
+          <p class="text-success small mt-3 mb-0 trip-rated">
+            Your rating: <app-star-rating [rating]="ratings()[trip.travelId]" />
           </p>
           @if (comments()[trip.travelId]) {
             <p class="small">{{ comments()[trip.travelId] }}</p>

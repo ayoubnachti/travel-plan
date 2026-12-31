@@ -1,7 +1,41 @@
 .my-trips-page {
   max-width: 900px;
   margin: 0 auto;
-  padding: 1.5rem 0;
+  padding-block: 0.5rem 1.5rem;
+}
+
+.page-head {
+  margin-bottom: 1.75rem;
+}
+
+.page-head__title {
+  margin-bottom: 0.25rem;
+  font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.25rem);
+  font-weight: 800;
+}
+
+.page-head__lead {
+  margin: 0;
+  color: var(--bs-secondary-color);
+}
+
+.trip {
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--bs-border-radius-lg);
+  background: var(--bs-white);
+}
+
+.trip-body {
+  padding: 1rem;
+}
+
+// Date tile, then title, dates and amount, then the status on the right.
+.trip-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.75rem 1rem;
 }
 
 .trip-main {
@@ -9,8 +43,48 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 576px) {
-  .my-trips-page {
-    padding-top: 1rem;
+.trip-title {
+  margin-bottom: 0.25rem;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.trip--muted .trip-title,
+.trip--muted .trip-title a {
+  color: var(--bs-body-color);
+}
+
+.trip-dates {
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-amount {
+  margin-top: 0.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-status {
+  white-space: normal;
+  text-align: right;
+}
+
+.trip-rated {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+// Phone: the status goes under the text, beside the date tile.
+@media (max-width: 575.98px) {
+  .trip-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .trip-status {
+    grid-column: 2;
+    justify-self: start;
+    text-align: left;
   }
 }

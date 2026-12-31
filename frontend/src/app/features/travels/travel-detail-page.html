@@ -32,8 +32,11 @@
               <div class="travel-facts__item">
                 <dt>Dates</dt>
                 <dd>
-                  <span class="text-nowrap">{{ selectedTravel.startDate }}</span> –
-                  <span class="text-nowrap">{{ selectedTravel.endDate }}</span>
+                  <span class="text-nowrap">{{
+                    selectedTravel.startDate | date: 'mediumDate'
+                  }}</span>
+                  –
+                  <span class="text-nowrap">{{ selectedTravel.endDate | date: 'mediumDate' }}</span>
                 </dd>
               </div>
               @if (selectedTravel.durationDays !== null) {
