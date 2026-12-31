@@ -75,9 +75,6 @@ export class AuthService {
     return this.refreshRequest$;
   }
 
-    return this.refreshRequest$;
-  }
-
   logout(): Observable<void> {
     return this.http
       .post<void>(
