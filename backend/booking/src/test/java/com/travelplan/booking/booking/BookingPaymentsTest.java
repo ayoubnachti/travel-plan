@@ -90,7 +90,7 @@ class BookingPaymentsTest {
         captureDone("PAYPAL");
         Booking cancelled = withStatus(Booking.pending(TRAVEL, USER, PAYMENT, PRICE), BookingStatus.CANCELLED);
         given(bookings.findById(pending.getId())).willReturn(Optional.of(cancelled));
-        given(api.refund(PAYMENT, pending.getId())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE, "EUR")));
+        given(api.refund(PAYMENT, pending.getId())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE)));
 
         assertThatThrownBy(() -> payments.capture(pending, true)).isInstanceOf(BookingConflictException.class)
                 .hasMessage("This booking was cancelled.");
@@ -101,7 +101,7 @@ class BookingPaymentsTest {
     void doneButTheRowIsGoneRefundsAndGives409() {
         captureDone("PAYPAL");
         given(bookings.findById(pending.getId())).willReturn(Optional.empty());
-        given(api.refund(PAYMENT, pending.getId())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE, "EUR")));
+        given(api.refund(PAYMENT, pending.getId())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE)));
 
         assertThatThrownBy(() -> payments.capture(pending, false)).isInstanceOf(BookingConflictException.class)
                 .hasMessage("This booking was cancelled.");
@@ -188,7 +188,7 @@ class BookingPaymentsTest {
     @Test
     void refundDoneLetsTheCancelGoOn() {
         Booking confirmed = withStatus(Booking.pending(TRAVEL, USER, PAYMENT, PRICE), BookingStatus.CONFIRMED);
-        given(api.refund(PAYMENT, confirmed.getId())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE, "EUR")));
+        given(api.refund(PAYMENT, confirmed.getId())).willReturn(new Done<>(new Refunded("REFUNDED", PRICE)));
 
         payments.refundBeforeCancel(confirmed);
 
@@ -197,8 +197,7 @@ class BookingPaymentsTest {
 
     @Test
     void refundClosedLetsTheCancelGoOn() {
-        given(api.refund(PAYMENT, pending.getId()))
-                .willReturn(new Done<>(new Refunded("CLOSED", BigDecimal.ZERO, "EUR")));
+        given(api.refund(PAYMENT, pending.getId())).willReturn(new Done<>(new Refunded("CLOSED", BigDecimal.ZERO)));
 
         assertThatCode(() -> payments.refundBeforeCancel(pending)).doesNotThrowAnyException();
         verify(api).refund(PAYMENT, pending.getId());
@@ -243,7 +242,7 @@ class BookingPaymentsTest {
     }
 
     private void captureDone(String paidWith) {
-        given(api.capture(any(), any())).willReturn(new Done<>(new Captured("CAPTURED", PRICE, "EUR", paidWith)));
+        given(api.capture(any(), any())).willReturn(new Done<>(new Captured("CAPTURED", PRICE, paidWith)));
     }
 
     private static Booking withStatus(Booking booking, BookingStatus status) {

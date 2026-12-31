@@ -128,7 +128,7 @@ class SettlementServiceTest {
         payment.markCaptured(CAPTURE_ID, PayMethod.CARD, NOW);
 
         assertThat(service.capture(PAYMENT, CAPTURE))
-                .isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, "EUR", PayMethod.CARD));
+                .isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, PayMethod.CARD));
         verifyNoInteractions(paypal);
     }
 
@@ -164,7 +164,7 @@ class SettlementServiceTest {
         order.verify(payments).saveAndFlush(payment);
         order.verify(paypal).captureOrder(ORDER, PAYMENT + "-" + BOOKING);
         verify(paypal, never()).getOrder(any());
-        assertThat(response).isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, "EUR", PayMethod.CARD));
+        assertThat(response).isEqualTo(new CaptureResponse(PaymentStatus.CAPTURED, AMOUNT, PayMethod.CARD));
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CAPTURED);
         assertThat(payment.getPaypalCaptureId()).isEqualTo(CAPTURE_ID);
         assertThat(payment.getPaidWith()).isEqualTo(PayMethod.CARD);
@@ -434,8 +434,7 @@ class SettlementServiceTest {
         captured();
         payment.markRefunded(null, NOW);
 
-        assertThat(service.refund(PAYMENT, REFUND))
-                .isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT, "EUR"));
+        assertThat(service.refund(PAYMENT, REFUND)).isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT));
         verifyNoInteractions(paypal);
     }
 
@@ -443,7 +442,7 @@ class SettlementServiceTest {
     void closedOrRefusedAnswersClosedWithZeroAndKeepsTheStatus() {
         payment.markRefused(NOW);
         assertThat(service.refund(PAYMENT, REFUND))
-                .isEqualTo(new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO, "EUR"));
+                .isEqualTo(new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO));
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUSED);
 
         payment.markClosed(BOOKING, NOW);
@@ -458,8 +457,7 @@ class SettlementServiceTest {
         given(paypal.refundCapture(CAPTURE_ID, PAYMENT + "-refund"))
                 .willReturn(new PayPalAnswer.Ok<>(new PayPalRefund("REFUND-1", refundStatus)));
 
-        assertThat(service.refund(PAYMENT, REFUND))
-                .isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT, "EUR"));
+        assertThat(service.refund(PAYMENT, REFUND)).isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT));
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(payment.getPaypalCaptureId()).isEqualTo(CAPTURE_ID);
     }
@@ -539,8 +537,7 @@ class SettlementServiceTest {
     void createdWithARefundedCaptureIsRefunded() {
         given(paypal.getOrder(ORDER)).willReturn(order("REFUNDED"));
 
-        assertThat(service.refund(PAYMENT, REFUND))
-                .isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT, "EUR"));
+        assertThat(service.refund(PAYMENT, REFUND)).isEqualTo(new RefundResponse(PaymentStatus.REFUNDED, AMOUNT));
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
         verify(paypal, never()).refundCapture(any(), any());
     }
@@ -608,7 +605,7 @@ class SettlementServiceTest {
 
     private void assertClosed() {
         assertThat(service.refund(PAYMENT, REFUND))
-                .isEqualTo(new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO, "EUR"));
+                .isEqualTo(new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO));
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CLOSED);
         assertThat(payment.getBookingId()).isEqualTo(BOOKING);
         verify(paypal, never()).refundCapture(any(), any());

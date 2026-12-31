@@ -88,13 +88,13 @@ public class SettlementService {
     sealed interface Outcome {
     }
 
-    record Captured(BigDecimal amount, String currency, PayMethod paidWith) implements Outcome {
+    record Captured(BigDecimal amount, PayMethod paidWith) implements Outcome {
     }
 
-    record Refunded(BigDecimal amount, String currency) implements Outcome {
+    record Refunded(BigDecimal amount) implements Outcome {
     }
 
-    record Closed(String currency) implements Outcome {
+    record Closed() implements Outcome {
     }
 
     record Refused() implements Outcome {
@@ -109,8 +109,8 @@ public class SettlementService {
 
     public CaptureResponse capture(UUID paymentId, CaptureRequest request) {
         Outcome outcome = inTransaction(() -> captureLocked(paymentId, request));
-        if (outcome instanceof Captured(BigDecimal amount, String currency, PayMethod paidWith)) {
-            return new CaptureResponse(PaymentStatus.CAPTURED, amount, currency, paidWith);
+        if (outcome instanceof Captured(BigDecimal amount, PayMethod paidWith)) {
+            return new CaptureResponse(PaymentStatus.CAPTURED, amount, paidWith);
         }
         throw failure(outcome);
     }
@@ -118,9 +118,8 @@ public class SettlementService {
     public RefundResponse refund(UUID paymentId, RefundRequest request) {
         Outcome outcome = inTransaction(() -> refundLocked(paymentId, request));
         return switch (outcome) {
-            case Refunded(BigDecimal amount, String currency) ->
-                new RefundResponse(PaymentStatus.REFUNDED, amount, currency);
-            case Closed(String currency) -> new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO, currency);
+            case Refunded(BigDecimal amount) -> new RefundResponse(PaymentStatus.REFUNDED, amount);
+            case Closed() -> new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO);
             default -> throw failure(outcome);
         };
     }
@@ -290,7 +289,7 @@ public class SettlementService {
     }
 
     private static Captured captured(Payment payment) {
-        return new Captured(payment.getAmount(), payment.getCurrency(), payment.getPaidWith());
+        return new Captured(payment.getAmount(), payment.getPaidWith());
     }
 
     /** {@code payment_source} from PayPal, or the payment's method. */
@@ -306,8 +305,8 @@ public class SettlementService {
             throw new PaymentConflictException(OTHER_BOOKING);
         }
         return switch (payment.getStatus()) {
-            case REFUNDED -> new Refunded(payment.getAmount(), payment.getCurrency());
-            case CLOSED, REFUSED -> new Closed(payment.getCurrency());
+            case REFUNDED -> new Refunded(payment.getAmount());
+            case CLOSED, REFUSED -> new Closed();
             case CAPTURED -> refundCapture(payment);
             case CREATED -> refundCreated(payment, request.bookingId());
         };
@@ -343,7 +342,7 @@ public class SettlementService {
             }
             case "REFUNDED", "PARTIALLY_REFUNDED" -> {
                 payment.markRefunded(capture.id(), now());
-                return new Refunded(payment.getAmount(), payment.getCurrency());
+                return new Refunded(payment.getAmount());
             }
             case "DECLINED", "FAILED" -> {
                 return close(payment, bookingId);
@@ -358,7 +357,7 @@ public class SettlementService {
 
     private Outcome close(Payment payment, UUID bookingId) {
         payment.markClosed(bookingId, now());
-        return new Closed(payment.getCurrency());
+        return new Closed();
     }
 
     /** The refund table. */
@@ -370,12 +369,12 @@ public class SettlementService {
                     || "PENDING".equals(refund.status()) -> {
                 log.info("Payment {} refunded: refund {} {}", payment.getId(), refund.id(), refund.status());
                 payment.markRefunded(null, now());
-                return new Refunded(payment.getAmount(), payment.getCurrency());
+                return new Refunded(payment.getAmount());
             }
             case HttpError<PayPalRefund>(int status, String issue, _) when status == 422
                     && "CAPTURE_FULLY_REFUNDED".equals(issue) -> {
                 payment.markRefunded(null, now());
-                return new Refunded(payment.getAmount(), payment.getCurrency());
+                return new Refunded(payment.getAmount());
             }
             case Ok<PayPalRefund>(PayPalRefund refund) ->
                 log.warn("Payment {}: refund not done, PayPal refund status {}", payment.getId(), refund.status());

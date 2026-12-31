@@ -67,12 +67,12 @@ class InternalPaymentControllerTest {
 
     @Test
     void captureAnswersTheContractsBodyForEveryRole() throws Exception {
-        given(service.capture(eq(PAYMENT), any())).willReturn(
-                new CaptureResponse(PaymentStatus.CAPTURED, new BigDecimal("499.00"), "EUR", PayMethod.CARD));
+        given(service.capture(eq(PAYMENT), any()))
+                .willReturn(new CaptureResponse(PaymentStatus.CAPTURED, new BigDecimal("499.00"), PayMethod.CARD));
 
         for (String role : ROLES) {
             as(role, post(CAPTURE_URL).content(CAPTURE_BODY)).andExpect(status().isOk()).andExpect(content().json("""
-                    {"status":"CAPTURED","amount":499.00,"currency":"EUR","paidWith":"CARD"}"""));
+                    {"status":"CAPTURED","amount":499.00,"paidWith":"CARD"}"""));
         }
         verify(service, org.mockito.Mockito.times(3)).capture(PAYMENT,
                 new CaptureRequest(BOOKING, USER, TRAVEL, new BigDecimal("499.00")));
@@ -81,14 +81,14 @@ class InternalPaymentControllerTest {
     @Test
     void refundAnswersRefundedOrClosedForEveryRole() throws Exception {
         given(service.refund(PAYMENT, new RefundRequest(BOOKING)))
-                .willReturn(new RefundResponse(PaymentStatus.REFUNDED, new BigDecimal("499.00"), "EUR"))
-                .willReturn(new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO, "EUR"));
+                .willReturn(new RefundResponse(PaymentStatus.REFUNDED, new BigDecimal("499.00")))
+                .willReturn(new RefundResponse(PaymentStatus.CLOSED, BigDecimal.ZERO));
 
         as("TRAVELER", post(REFUND_URL).content(REFUND_BODY)).andExpect(status().isOk()).andExpect(content().json("""
-                {"status":"REFUNDED","amount":499.00,"currency":"EUR"}"""));
+                {"status":"REFUNDED","amount":499.00}"""));
         as("TRAVEL_MANAGER", post(REFUND_URL).content(REFUND_BODY)).andExpect(status().isOk())
                 .andExpect(content().json("""
-                        {"status":"CLOSED","amount":0,"currency":"EUR"}"""));
+                        {"status":"CLOSED","amount":0}"""));
         as("ADMIN", post(REFUND_URL).content(REFUND_BODY)).andExpect(status().isOk());
     }
 

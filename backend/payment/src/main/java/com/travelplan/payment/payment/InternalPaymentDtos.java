@@ -18,16 +18,13 @@ public final class InternalPaymentDtos {
     }
 
     /** Always {@code CAPTURED}. {@code paidWith} is what PayPal says was used. */
-    public record CaptureResponse(PaymentStatus status, BigDecimal amount, String currency, PayMethod paidWith) {
+    public record CaptureResponse(PaymentStatus status, BigDecimal amount, PayMethod paidWith) {
     }
 
     public record RefundRequest(@NotNull UUID bookingId) {
     }
 
-    /**
-     * {@code REFUNDED} with the amount, or {@code CLOSED} with 0; both include the
-     * payment currency.
-     */
-    public record RefundResponse(PaymentStatus status, BigDecimal amount, String currency) {
+    /** {@code REFUNDED} with the amount, or {@code CLOSED} with 0. */
+    public record RefundResponse(PaymentStatus status, BigDecimal amount) {
     }
 }
