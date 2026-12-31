@@ -365,6 +365,44 @@ describe('TP-106 feedback pages', () => {
     expect(fixture.nativeElement.textContent).toContain('Page 2 of 2');
   });
 
+  it('lists feedback with stars, a local date, the travel and the person (TP-129)', () => {
+    currentUser = { id: 'admin-1', role: 'ADMIN' };
+    api.feedback.mockReturnValue(
+      of(page([feedback, { ...feedback, id: 'feedback-2', comment: null, userName: null }])),
+    );
+    const fixture = create(FeedbackListPage);
+    const entries = Array.from(fixture.nativeElement.querySelectorAll('.entry')) as HTMLElement[];
+
+    expect(fixture.nativeElement.querySelector('app-page-header h1')?.textContent).toBe('Feedback');
+    expect(entries).toHaveLength(2);
+    expect(entries[0].querySelector('app-star-rating')?.textContent?.trim()).toBe('5 / 5');
+    expect(entries[0].querySelector('.entry__date')?.textContent?.trim()).toBe('Jan 18, 2027');
+    const second = entries[1].querySelector('.entry__text')!;
+    expect(second.textContent?.trim()).toBe('No comment');
+    expect(second.classList).toContain('entry__text--empty');
+    expect(entries[1].querySelector('.entry__meta')?.textContent?.trim()).toBe(
+      'Desert week · Deleted user',
+    );
+  });
+
+  it('shows "No feedback yet." in the list when there is none (TP-129)', () => {
+    api.feedback.mockReturnValue(of(page<Feedback>([])));
+    const fixture = create(FeedbackListPage);
+
+    expect(fixture.nativeElement.querySelector('.entry-empty')?.textContent?.trim()).toBe(
+      'No feedback yet.',
+    );
+  });
+
+  it('lists reports with a local "Reported" date (TP-129)', () => {
+    const fixture = create(ReportsPage);
+    const entry = fixture.nativeElement.querySelector('.entry') as HTMLElement;
+
+    expect(fixture.nativeElement.querySelector('app-page-header h1')?.textContent).toBe('Reports');
+    expect(entry.querySelector('.entry__date')?.textContent?.trim()).toBe('Reported Jan 18, 2027');
+    expect(entry.querySelector('.entry__text')?.textContent?.trim()).toBe('Concern');
+  });
+
   it('loads and displays admin reports', () => {
     const fixture = create(ReportsPage);
 

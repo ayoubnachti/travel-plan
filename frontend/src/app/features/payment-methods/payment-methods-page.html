@@ -1,17 +1,13 @@
 <section class="payment-methods-page">
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-    <div>
-      <h1 class="h3 fw-bold mb-1">Payment methods</h1>
-      <p class="text-secondary mb-0">Manage enabled payment provider records.</p>
-    </div>
+  <app-page-header title="Payment methods" lead="Manage enabled payment provider records.">
     <button class="btn btn-primary" type="button" (click)="openCreate()">
       Create payment method
     </button>
-  </div>
+  </app-page-header>
 
   @if (showCreateForm()) {
-    <section class="card border-0 shadow-sm mb-4" aria-labelledby="create-payment-method-title">
-      <div class="card-body p-4">
+    <section class="bo-panel mb-4" aria-labelledby="create-payment-method-title">
+      <div>
         <h2 id="create-payment-method-title" class="h5 fw-bold">Create payment method</h2>
         @if (createErrorMessage()) {
           <div class="alert alert-danger" role="alert">{{ createErrorMessage() }}</div>
@@ -26,7 +22,7 @@
                 <option value="CARD">Card</option>
               </select>
               @if (createForm.controls.provider.value === 'STRIPE') {
-                <div class="form-text text-warning">Stripe is unavailable in Morocco.</div>
+                <div class="form-text text-warning-emphasis">Stripe is unavailable in Morocco.</div>
               }
             </div>
             <div class="col-12 col-md-5">
@@ -80,8 +76,8 @@
   }
 
   @if (editingMethod(); as method) {
-    <section class="card border-0 shadow-sm mb-4" aria-labelledby="edit-payment-method-title">
-      <div class="card-body p-4">
+    <section class="bo-panel mb-4" aria-labelledby="edit-payment-method-title">
+      <div>
         <h2 id="edit-payment-method-title" class="h5 fw-bold">Edit {{ method.provider }}</h2>
         @if (updateErrorMessage()) {
           <div class="alert alert-danger" role="alert">{{ updateErrorMessage() }}</div>
@@ -137,13 +133,13 @@
   }
 
   @if (deletingMethod(); as method) {
-    <div class="alert alert-warning" role="alert">
-      <strong>Confirm deletion</strong>
+    <div class="alert alert-warning confirm-panel" role="alert">
+      <strong class="confirm-panel__title">Confirm deletion</strong>
       <p class="mb-2 mt-1">Delete {{ method.displayName }}?</p>
       @if (deleteErrorMessage()) {
         <div class="alert alert-danger mb-3" role="alert">{{ deleteErrorMessage() }}</div>
       }
-      <div class="d-flex justify-content-end gap-2">
+      <div class="confirm-panel__actions">
         <button
           class="btn btn-sm btn-outline-secondary"
           type="button"
@@ -168,82 +164,109 @@
     </div>
   }
 
-  <div class="card border-0 shadow-sm">
-    <div class="card-body">
-      @if (loading()) {
-        <output class="d-block text-center py-5">
-          <span class="spinner-border text-primary" aria-hidden="true"></span>
-          <span class="d-block text-secondary mt-2 mb-0">Loading payment methods...</span>
-        </output>
-      } @else if (errorMessage()) {
-        <div class="alert alert-danger" role="alert">
-          {{ errorMessage() }}
-          <button class="btn btn-sm btn-outline-danger ms-2" type="button" (click)="load()">
-            Retry
-          </button>
-        </div>
-      } @else {
-        <div class="table-responsive">
-          <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
-              <tr>
-                <th scope="col">Provider</th>
-                <th scope="col">Display name</th>
-                <th scope="col">Available</th>
-                <th scope="col">Enabled</th>
-                <th scope="col" class="text-end">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (method of methods(); track method.id) {
-                <tr>
-                  <td class="fw-semibold">{{ method.provider }}</td>
-                  <td>{{ method.displayName }}</td>
-                  <td>
-                    <span
-                      [class]="
-                        method.available ? 'badge text-bg-success' : 'badge text-bg-secondary'
-                      "
-                    >
-                      {{ method.available ? 'Yes' : 'No' }}
-                    </span>
-                  </td>
-                  <td>
-                    <span
-                      [class]="method.enabled ? 'badge text-bg-primary' : 'badge text-bg-secondary'"
-                    >
-                      {{ method.enabled ? 'Enabled' : 'Disabled' }}
-                    </span>
-                  </td>
-                  <td class="text-end">
-                    <button
-                      class="btn btn-sm btn-outline-secondary me-1"
-                      type="button"
-                      (click)="openEdit(method)"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      class="btn btn-sm btn-outline-danger"
-                      type="button"
-                      [disabled]="deleting()"
-                      (click)="openDelete(method)"
-                    >
-                      Delete
-                    </button>
-                  </td>
-                </tr>
-              } @empty {
-                <tr>
-                  <td colspan="5" class="text-center text-secondary py-5">
-                    No payment methods found.
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
+  @if (loading()) {
+    <output class="d-block text-center py-5 bo-panel">
+      <span class="spinner-border text-primary" aria-hidden="true"></span>
+      <span class="d-block text-secondary mt-2 mb-0">Loading payment methods...</span>
+    </output>
+  } @else if (errorMessage()) {
+    <div class="alert alert-danger" role="alert">
+      {{ errorMessage() }}
+      <button class="btn btn-sm btn-outline-danger ms-2" type="button" (click)="load()">
+        Retry
+      </button>
     </div>
-  </div>
+  } @else {
+    <div class="data-table-box">
+      <table class="table table-hover data-table data-table--stack align-middle" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">Provider</th>
+            <th scope="col" role="columnheader">Display name</th>
+            <th scope="col" role="columnheader">Available</th>
+            <th scope="col" role="columnheader">Enabled</th>
+            <th scope="col" role="columnheader" class="cell-actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          @for (method of methods(); track method.id) {
+            <tr role="row">
+              <td role="cell" class="cell-title fw-semibold">{{ method.provider }}</td>
+              <td role="cell" data-label="Display name">{{ method.displayName }}</td>
+              <!-- The words carry the state; the icon and colour only repeat it. -->
+              <td role="cell" data-label="Available">
+                <span
+                  class="badge state-badge"
+                  [class.text-bg-success]="method.available"
+                  [class.text-bg-secondary]="!method.available"
+                >
+                  <ng-container
+                    [ngTemplateOutlet]="stateIcon"
+                    [ngTemplateOutletContext]="{ on: method.available }"
+                  />{{ method.available ? 'Yes' : 'No' }}
+                </span>
+              </td>
+              <td role="cell" data-label="Enabled">
+                <span
+                  class="badge state-badge"
+                  [class.text-bg-primary]="method.enabled"
+                  [class.text-bg-secondary]="!method.enabled"
+                >
+                  <ng-container
+                    [ngTemplateOutlet]="stateIcon"
+                    [ngTemplateOutletContext]="{ on: method.enabled }"
+                  />{{ method.enabled ? 'Enabled' : 'Disabled' }}
+                </span>
+              </td>
+              <td role="cell" class="cell-actions">
+                <button
+                  class="btn btn-sm btn-outline-secondary"
+                  type="button"
+                  (click)="openEdit(method)"
+                >
+                  Edit
+                </button>
+                <button
+                  class="btn btn-sm btn-outline-danger"
+                  type="button"
+                  [disabled]="deleting()"
+                  (click)="openDelete(method)"
+                >
+                  Delete
+                </button>
+              </td>
+            </tr>
+          } @empty {
+            <tr role="row">
+              <td role="cell" colspan="5" class="cell-empty">No payment methods found.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
 </section>
+
+<!-- A check for on, a cross for off: decoration, the badge text says it. -->
+<ng-template #stateIcon let-on="on">
+  <svg
+    class="state-badge__icon"
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    @if (on) {
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    } @else {
+      <path d="M7 7l10 10M17 7L7 17" />
+    }
+  </svg>
+</ng-template>

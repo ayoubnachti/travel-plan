@@ -13,6 +13,7 @@ import {
 } from '../../core/feedback/feedback.service';
 import { problemMessage } from '../../core/http/problem-message';
 import { StarRating } from '../../shared/star-rating';
+import { PageHeader } from '../../shared/page-header';
 import { StatTile } from '../../shared/stat-tile';
 import { PageNavigation } from './page-navigation';
 import { ReportFormComponent } from './report-form';
@@ -310,27 +311,99 @@ abstract class PagedList<T> {
   }
 }
 
+/** Feedback and Reports lists (back office): one readable entry per item, pages under the list. */
+const LIST_STYLES = `
+  .list-page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding-block: 0.5rem 1.5rem;
+  }
+
+  .entry-list {
+    margin: 0 0 1rem;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius-lg);
+    background: var(--bs-white);
+  }
+
+  .entry {
+    padding: 1rem 1.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .entry + .entry {
+    border-top: 1px solid var(--bs-border-color);
+  }
+
+  .entry__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    margin-bottom: 0.375rem;
+  }
+
+  .entry__date {
+    font-size: 0.8125rem;
+    color: var(--bs-secondary-color);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .entry__text {
+    margin: 0 0 0.375rem;
+    white-space: pre-line;
+  }
+
+  .entry__text--empty {
+    font-style: italic;
+    color: var(--bs-secondary-color);
+  }
+
+  .entry__meta {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--bs-secondary-color);
+  }
+
+  .entry-empty {
+    padding: 2rem 1.25rem;
+    text-align: center;
+    color: var(--bs-secondary-color);
+  }
+`;
+
 // The shell already has the page's <main>: pages use <section>.
 @Component({
   selector: 'app-feedback-list',
-  imports: [PageNavigation],
-  template: `<section class="container py-4">
-    <h1 class="h3">Feedback</h1>
+  imports: [DatePipe, PageHeader, PageNavigation, StarRating],
+  styles: LIST_STYLES,
+  template: `<section class="list-page">
+    <app-page-header title="Feedback" lead="Ratings and comments travelers left on travels." />
     @if (error()) {
       <div class="alert alert-danger">{{ error() }}</div>
     }
-    @for (f of items(); track f.id) {
-      <article class="card card-body mb-2">
-        <strong
-          >{{ f.travelTitle || 'Travel' }} · {{ f.userName || 'Deleted user' }} · {{ f.rating }} /
-          5</strong
-        >
-        <p class="mb-0">{{ f.comment || 'No comment' }}</p>
-        <small>{{ f.createdAt }}</small>
-      </article>
-    } @empty {
-      <p>No feedback yet.</p>
-    }
+    <ul class="entry-list" aria-label="Feedback">
+      @for (f of items(); track f.id) {
+        <li class="entry">
+          <div class="entry__head">
+            <app-star-rating [rating]="f.rating" />
+            <span class="entry__date">{{ f.createdAt | date: 'mediumDate' }}</span>
+          </div>
+          <p class="entry__text" [class.entry__text--empty]="!f.comment">
+            {{ f.comment || 'No comment' }}
+          </p>
+          <p class="entry__meta">
+            {{ f.travelTitle || 'Travel' }} · {{ f.userName || 'Deleted user' }}
+          </p>
+        </li>
+      } @empty {
+        <li class="entry-empty">No feedback yet.</li>
+      }
+    </ul>
     <app-page-navigation [page]="page()" [totalPages]="totalPages()" (pageChange)="load($event)" />
   </section>`,
 })
@@ -349,24 +422,32 @@ export class FeedbackListPage extends PagedList<Feedback> {
 
 @Component({
   selector: 'app-reports-list',
-  imports: [PageNavigation],
-  template: `<section class="container py-4">
-    <h1 class="h3">Reports</h1>
+  imports: [DatePipe, PageHeader, PageNavigation],
+  styles: LIST_STYLES,
+  template: `<section class="list-page">
+    <app-page-header
+      title="Reports"
+      lead="What users reported about travels, managers and travelers."
+    />
     @if (error()) {
       <div class="alert alert-danger">{{ error() }}</div>
     }
-    @for (r of items(); track r.id) {
-      <article class="card card-body mb-2">
-        <strong
-          >{{ r.targetType }} · {{ r.targetName || r.travelTitle || 'Deleted target' }}</strong
-        >
-        <p class="small">By {{ r.reporterName || 'Deleted user' }}</p>
-        <p class="mb-1">{{ r.reason }}</p>
-        <small>Reported {{ r.createdAt }}</small>
-      </article>
-    } @empty {
-      <p>No reports yet.</p>
-    }
+    <ul class="entry-list" aria-label="Reports">
+      @for (r of items(); track r.id) {
+        <li class="entry">
+          <div class="entry__head">
+            <strong
+              >{{ r.targetType }} · {{ r.targetName || r.travelTitle || 'Deleted target' }}</strong
+            >
+            <span class="entry__date">Reported {{ r.createdAt | date: 'mediumDate' }}</span>
+          </div>
+          <p class="entry__text">{{ r.reason }}</p>
+          <p class="entry__meta">By {{ r.reporterName || 'Deleted user' }}</p>
+        </li>
+      } @empty {
+        <li class="entry-empty">No reports yet.</li>
+      }
+    </ul>
     <app-page-navigation [page]="page()" [totalPages]="totalPages()" (pageChange)="load($event)" />
   </section>`,
 })

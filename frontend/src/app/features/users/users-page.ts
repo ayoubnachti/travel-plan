@@ -7,11 +7,12 @@ import { problemMessage } from '../../core/http/problem-message';
 import { CreateUserRequest, UpdateUserRequest, User, UserRole } from '../../core/users/user.models';
 import { UsersService } from '../../core/users/users.service';
 import { TravelsService } from '../../core/travels/travels.service';
+import { PageHeader } from '../../shared/page-header';
 import { passwordValidators } from './password.validators';
 
 @Component({
   selector: 'app-users-page',
-  imports: [CommonModule, FormsModule, ReactiveFormsModule],
+  imports: [CommonModule, FormsModule, PageHeader, ReactiveFormsModule],
   styleUrl: './users-page.scss',
   templateUrl: './users-page.html',
 })
