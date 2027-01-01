@@ -3,11 +3,11 @@
 //
 // Reads only, apart from the logins: no booking, payment, feedback or republish.
 // setup() logs in once per role (a demo traveler, a demo manager, the admin). Then virtual users
-// ramp up to VUS, hold, and ramp down. Each one plays one role and waits about 1 s between actions:
-//   traveler (7 in 10): upcoming travels, one travel's details, search, autocomplete,
-//                       recommendations, My trips
-//   manager  (2 in 10): own travels, statistics
-//   admin    (1 in 10): users, statistics
+// ramp up to VUS, hold, and ramp down. One scenario per role; each user waits about 1 s between actions:
+//   travelers (7 in 10): upcoming travels, one travel's details, search, autocomplete,
+//                        recommendations, My trips
+//   managers  (2 in 10, at least 1): own travels, statistics
+//   admins    (1 in 10, at least 1): users, statistics
 // Next to it, one login per second (its own "login" action).
 //
 // Every request has an "action" tag and a fixed "name" tag (so a path with an id is one metric,
@@ -62,18 +62,31 @@ for (const action of Object.keys(ACTIONS)) {
 
 const total = RAMP + HOLD + RAMP_DOWN;
 
+// One scenario per role, so the mix doesn't depend on VU numbers (the login scenario takes some).
+// 1 in 10 admin, 2 in 10 managers, the rest travelers; at least 1 of each.
+const ADMIN_VUS = Math.max(1, Math.round(VUS * 0.1));
+const MANAGER_VUS = Math.max(1, Math.round(VUS * 0.2));
+const TRAVELER_VUS = Math.max(1, VUS - ADMIN_VUS - MANAGER_VUS);
+
+function ramp(exec, target) {
+  return {
+    executor: 'ramping-vus',
+    exec,
+    startVUs: 0,
+    stages: [
+      { duration: `${RAMP}s`, target },
+      { duration: `${HOLD}s`, target },
+      { duration: `${RAMP_DOWN}s`, target: 0 },
+    ],
+    gracefulRampDown: '10s',
+  };
+}
+
 export const options = {
   scenarios: {
-    browse: {
-      executor: 'ramping-vus',
-      startVUs: 0,
-      stages: [
-        { duration: `${RAMP}s`, target: VUS },
-        { duration: `${HOLD}s`, target: VUS },
-        { duration: `${RAMP_DOWN}s`, target: 0 },
-      ],
-      gracefulRampDown: '10s',
-    },
+    travelers: ramp('traveler', TRAVELER_VUS),
+    managers: ramp('manager', MANAGER_VUS),
+    admins: ramp('admin', ADMIN_VUS),
     logins: {
       executor: 'constant-arrival-rate',
       exec: 'login',
@@ -154,7 +167,7 @@ function pick(list) {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-function traveler(data) {
+export function traveler(data) {
   const t = data.tokens.traveler;
   get('upcoming', '/api/travels/upcoming?page=0&size=20', t);
   get('travel-details', `/api/travels/${data.travelId}`, t);
@@ -164,23 +177,16 @@ function traveler(data) {
   get('my-trips', '/api/bookings/me', t);
 }
 
-function manager(data) {
+export function manager(data) {
   const t = data.tokens.manager;
   get('manager-travels', `/api/travels?managerId=${data.managerId}`, t);
   get('manager-stats', '/api/stats/managers/me', t);
 }
 
-function admin(data) {
+export function admin(data) {
   const t = data.tokens.admin;
   get('admin-users', '/api/users', t);
   get('admin-stats', '/api/stats/admin', t);
-}
-
-export default function (data) {
-  const slot = __VU % 10;
-  if (slot === 0) admin(data);
-  else if (slot <= 2) manager(data);
-  else traveler(data);
 }
 
 export function login() {
