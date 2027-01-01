@@ -69,12 +69,12 @@ const ALIASES: Record<string, string> = {
 
 /** The place name as shown: the part before the first comma, spaces collapsed. */
 export function destinationLabel(name: string | null | undefined): string {
-  return (name ?? '').split(',')[0].replace(/\s+/g, ' ').trim();
+  return (name ?? '').split(',')[0].replaceAll(/\s+/g, ' ').trim();
 }
 
 /** Lower case, no accents, single spaces: "  Fès , Morocco" and "fes" give the same key. */
 export function destinationKey(name: string | null | undefined): string {
-  return destinationLabel(name).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return destinationLabel(name).normalize('NFD').replaceAll(/\p{M}/gu, '').toLowerCase();
 }
 
 export function photoForDestination(name: string | null | undefined): TravelPhoto | null {

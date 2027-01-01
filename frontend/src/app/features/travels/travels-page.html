@@ -377,7 +377,7 @@
         } @else {
           <div class="data-table-box" #travelsTable>
             <table class="table table-hover data-table data-table--stack align-middle" role="table">
-              <thead role="rowgroup">
+              <thead>
                 <tr role="row">
                   <th scope="col" role="columnheader">Travel</th>
                   <th scope="col" role="columnheader">Dates</th>
@@ -386,7 +386,7 @@
                   <th scope="col" role="columnheader" class="cell-actions">Actions</th>
                 </tr>
               </thead>
-              <tbody role="rowgroup">
+              <tbody>
                 @for (travel of travels(); track travel.id) {
                   <tr role="row" [class.table-active]="selectedTravel()?.id === travel.id">
                     <td role="cell" class="cell-title">

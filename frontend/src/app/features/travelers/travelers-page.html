@@ -190,7 +190,7 @@
                 class="table table-hover data-table data-table--stack align-middle"
                 role="table"
               >
-                <thead role="rowgroup">
+                <thead>
                   <tr role="row">
                     <th scope="col" role="columnheader">Traveler</th>
                     @if (isAdmin()) {
@@ -200,7 +200,7 @@
                     <th scope="col" role="columnheader" class="cell-actions">Actions</th>
                   </tr>
                 </thead>
-                <tbody role="rowgroup">
+                <tbody>
                   @for (item of subscribers(); track item.booking.id) {
                     <tr role="row">
                       <td role="cell" class="cell-title fw-semibold">

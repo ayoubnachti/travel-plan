@@ -240,11 +240,6 @@ describe('TravelsPage', () => {
       const table = field('table');
       expect(table.getAttribute('role')).toBe('table');
       expect(
-        Array.from(table.querySelectorAll('thead, tbody')).map((group) =>
-          group.getAttribute('role'),
-        ),
-      ).toEqual(['rowgroup', 'rowgroup']);
-      expect(
         Array.from(table.querySelectorAll('th')).every(
           (header) => header.getAttribute('role') === 'columnheader',
         ),

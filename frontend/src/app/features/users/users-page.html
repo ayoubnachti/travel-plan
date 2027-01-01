@@ -454,7 +454,7 @@
       } @else {
         <div class="data-table-box">
           <table class="table table-hover data-table data-table--stack align-middle" role="table">
-            <thead role="rowgroup">
+            <thead>
               <tr role="row">
                 <th scope="col" role="columnheader">User</th>
                 <th scope="col" role="columnheader">Email</th>
@@ -463,7 +463,7 @@
                 <th scope="col" role="columnheader" class="cell-actions">Actions</th>
               </tr>
             </thead>
-            <tbody role="rowgroup">
+            <tbody>
               @for (user of filteredUsers(); track user.id) {
                 <tr role="row">
                   <td role="cell" class="cell-title">
