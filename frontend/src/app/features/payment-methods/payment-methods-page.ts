@@ -11,10 +11,11 @@ import {
   UpdatePaymentMethodRequest,
 } from '../../core/payments/payment.models';
 import { PaymentMethodsService } from '../../core/payments/payment-methods.service';
+import { PageHeader } from '../../shared/page-header';
 
 @Component({
   selector: 'app-payment-methods-page',
-  imports: [CommonModule, ReactiveFormsModule],
+  imports: [CommonModule, PageHeader, ReactiveFormsModule],
   styleUrl: './payment-methods-page.scss',
   templateUrl: './payment-methods-page.html',
 })

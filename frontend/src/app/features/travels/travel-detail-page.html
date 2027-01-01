@@ -9,99 +9,155 @@
   } @else if (errorMessage()) {
     <div class="alert alert-danger" role="alert">{{ errorMessage() }}</div>
   } @else if (travel(); as selectedTravel) {
-    <article class="card border-0 shadow-sm">
-      <div class="card-body p-4 p-md-5">
-        <h1 class="h3 fw-bold">{{ selectedTravel.title }}</h1>
-        @if (selectedTravel.description) {
-          <p class="text-secondary">{{ selectedTravel.description }}</p>
-        }
+    <!-- No overflow on this article or any wrapper: the booking card is sticky. -->
+    <article class="travel-detail">
+      <app-travel-cover
+        class="travel-detail__cover"
+        [destination]="firstDestination()"
+        [alt]="coverAlt()"
+        [credit]="true"
+        [wide]="true"
+      />
 
-        <dl class="row">
-          <dt class="col-5 col-md-3">Dates</dt>
-          <dd class="col-7 col-md-9">
-            {{ selectedTravel.startDate }} – {{ selectedTravel.endDate }}
-          </dd>
-          @if (selectedTravel.durationDays !== null) {
-            <dt class="col-5 col-md-3">Duration</dt>
-            <dd class="col-7 col-md-9">{{ selectedTravel.durationDays }} days</dd>
-          }
-          <dt class="col-5 col-md-3">Capacity</dt>
-          <dd class="col-7 col-md-9">{{ selectedTravel.capacity }}</dd>
-          <dt class="col-5 col-md-3">Price</dt>
-          <dd class="col-7 col-md-9">
-            {{ selectedTravel.price | currency: 'EUR' : 'symbol' : '1.2-2' }}
-          </dd>
-          <dt class="col-5 col-md-3">Travel manager</dt>
-          <dd class="col-7 col-md-9">
-            @if (managerName()) {
-              <a [routerLink]="['/managers', selectedTravel.managerId]">{{ managerName() }}</a>
-            } @else if (managerNameResolved()) {
-              <span>Unknown manager</span>
-            } @else if (managerNameError()) {
-              <span>{{ managerNameError() }}</span>
-            } @else {
-              <output>Loading manager...</output>
+      <!-- The grid can't query its own width: this wrapper is the container. -->
+      <div class="travel-detail__container">
+        <div class="travel-detail__grid">
+          <header class="travel-detail__summary">
+            <h1 class="travel-detail__title">{{ selectedTravel.title }}</h1>
+            @if (destinationNames()) {
+              <p class="travel-detail__where">{{ destinationNames() }}</p>
             }
-          </dd>
-        </dl>
 
-        <h2 class="h5 mt-4">Destinations</h2>
-        <ul>
-          @for (destination of selectedTravel.destinations; track destination.id) {
-            <li>{{ destination.name }}</li>
-          }
-        </ul>
+            <dl class="travel-facts">
+              <div class="travel-facts__item">
+                <dt>Dates</dt>
+                <dd>
+                  <span class="text-nowrap">{{
+                    selectedTravel.startDate | date: 'mediumDate'
+                  }}</span>
+                  –
+                  <span class="text-nowrap">{{ selectedTravel.endDate | date: 'mediumDate' }}</span>
+                </dd>
+              </div>
+              @if (selectedTravel.durationDays !== null) {
+                <div class="travel-facts__item">
+                  <dt>Duration</dt>
+                  <dd>{{ selectedTravel.durationDays }} days</dd>
+                </div>
+              }
+              <div class="travel-facts__item">
+                <dt>Capacity</dt>
+                <dd>{{ selectedTravel.capacity }}</dd>
+              </div>
+              <div class="travel-facts__item">
+                <dt>Travel manager</dt>
+                <dd>
+                  @if (managerName()) {
+                    <a [routerLink]="['/managers', selectedTravel.managerId]">{{
+                      managerName()
+                    }}</a>
+                  } @else if (managerNameResolved()) {
+                    <span>Unknown manager</span>
+                  } @else if (managerNameError()) {
+                    <span>{{ managerNameError() }}</span>
+                  } @else {
+                    <output>Loading manager...</output>
+                  }
+                </dd>
+              </div>
+            </dl>
+          </header>
 
-        @if (selectedTravel.activities.length > 0) {
-          <h2 class="h5 mt-4">Activities</h2>
-          <ul>
-            @for (activity of selectedTravel.activities; track activity.id) {
-              <li>{{ activity.type }} — {{ activity.name }}</li>
+          <!-- Rendered once. CSS places it: beside the content when there is room, right after the
+               title and facts when there isn't. Two copies would start two payments. -->
+          <aside class="travel-booking" aria-label="Price and subscription">
+            <p class="travel-booking__price">
+              <span class="travel-booking__amount">{{
+                selectedTravel.price | currency: 'EUR' : 'symbol' : '1.2-2'
+              }}</span>
+              <span class="travel-booking__unit">per traveler</span>
+            </p>
+            <app-subscribe-panel [travel]="selectedTravel" />
+          </aside>
+
+          <div class="travel-detail__body">
+            @if (selectedTravel.description) {
+              <p class="travel-detail__description">{{ selectedTravel.description }}</p>
             }
-          </ul>
-        }
 
-        @if (selectedTravel.accommodations.length > 0) {
-          <h2 class="h5 mt-4">Accommodations</h2>
-          <ul>
-            @for (accommodation of selectedTravel.accommodations; track accommodation.id) {
-              <li>{{ accommodation.type }} — {{ accommodation.name }}</li>
+            <section class="travel-block" aria-labelledby="travel-destinations-heading">
+              <h2 id="travel-destinations-heading" class="travel-block__title">Destinations</h2>
+              <ul class="travel-tags">
+                @for (destination of selectedTravel.destinations; track destination.id) {
+                  <li>{{ destination.name }}</li>
+                }
+              </ul>
+            </section>
+
+            @if (selectedTravel.activities.length > 0) {
+              <section class="travel-block" aria-labelledby="travel-activities-heading">
+                <h2 id="travel-activities-heading" class="travel-block__title">Activities</h2>
+                <ul class="travel-list">
+                  @for (activity of selectedTravel.activities; track activity.id) {
+                    <li>{{ activity.type }} — {{ activity.name }}</li>
+                  }
+                </ul>
+              </section>
             }
-          </ul>
-        }
 
-        @if (selectedTravel.transports.length > 0) {
-          <h2 class="h5 mt-4">Transports</h2>
-          <ul>
-            @for (transport of selectedTravel.transports; track transport.id) {
-              <li>{{ transport.type }} — {{ transport.name }}</li>
+            @if (selectedTravel.accommodations.length > 0) {
+              <section class="travel-block" aria-labelledby="travel-accommodations-heading">
+                <h2 id="travel-accommodations-heading" class="travel-block__title">
+                  Accommodations
+                </h2>
+                <ul class="travel-list">
+                  @for (accommodation of selectedTravel.accommodations; track accommodation.id) {
+                    <li>{{ accommodation.type }} — {{ accommodation.name }}</li>
+                  }
+                </ul>
+              </section>
             }
-          </ul>
-        }
 
-        <section class="mt-4" aria-labelledby="travel-feedback-heading">
-          <h2 id="travel-feedback-heading" class="h5">Ratings and comments</h2>
-          @if (feedbackError()) {
-            <p class="text-danger">{{ feedbackError() }}</p>
-          }
-          @for (rating of feedback(); track rating.id) {
-            <article class="border rounded p-3 mb-2">
-              <strong>{{ rating.rating }} / 5 · {{ rating.userName || 'Deleted user' }}</strong>
-              <p class="mb-0">{{ rating.comment || 'No comment' }}</p>
-            </article>
-          } @empty {
-            <p>No ratings yet.</p>
-          }
-          <app-report-form
-            targetType="TRAVEL"
-            [targetId]="selectedTravel.id"
-            label="Report this travel"
-            buttonLabel="Report"
-            reasonId="travel-report-reason"
-          />
-        </section>
+            @if (selectedTravel.transports.length > 0) {
+              <section class="travel-block" aria-labelledby="travel-transports-heading">
+                <h2 id="travel-transports-heading" class="travel-block__title">Transports</h2>
+                <ul class="travel-list">
+                  @for (transport of selectedTravel.transports; track transport.id) {
+                    <li>{{ transport.type }} — {{ transport.name }}</li>
+                  }
+                </ul>
+              </section>
+            }
 
-        <app-subscribe-panel [travel]="selectedTravel" />
+            <section class="travel-block" aria-labelledby="travel-feedback-heading">
+              <h2 id="travel-feedback-heading" class="travel-block__title">Ratings and comments</h2>
+              @if (feedbackError()) {
+                <p class="text-danger">{{ feedbackError() }}</p>
+              }
+              @for (rating of feedback(); track rating.id) {
+                <article class="travel-rating">
+                  <strong class="travel-rating__head"
+                    ><app-star-rating [rating]="rating.rating" /> ·
+                    {{ rating.userName || 'Deleted user' }}</strong
+                  >
+                  <p class="mb-0">{{ rating.comment || 'No comment' }}</p>
+                </article>
+              } @empty {
+                <p class="text-secondary">No ratings yet.</p>
+              }
+            </section>
+
+            <div class="travel-detail__report">
+              <app-report-form
+                targetType="TRAVEL"
+                [targetId]="selectedTravel.id"
+                label="Report this travel"
+                buttonLabel="Report"
+                reasonId="travel-report-reason"
+              />
+            </div>
+          </div>
+        </div>
       </div>
     </article>
   }

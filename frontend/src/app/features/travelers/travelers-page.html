@@ -1,11 +1,8 @@
 <section class="travelers-page">
-  <div class="mb-4">
-    <h1 class="h3 fw-bold mb-1">Subscribers</h1>
-    <p class="text-secondary mb-0">See who subscribed to a travel and remove someone.</p>
-  </div>
+  <app-page-header title="Subscribers" lead="See who subscribed to a travel and remove someone." />
 
-  <div class="card border-0 shadow-sm">
-    <div class="card-body p-4">
+  <div class="bo-panel">
+    <div>
       @if (loadingUser()) {
         <output class="d-block text-center py-4">
           <span class="spinner-border text-primary" aria-hidden="true"></span>
@@ -46,7 +43,8 @@
             <option value="">Select a travel</option>
             @for (travel of travels(); track travel.id) {
               <option [value]="travel.id">
-                {{ travel.title }} ({{ travel.startDate }} – {{ travel.endDate }})
+                {{ travel.title }} ({{ travel.startDate | date: 'mediumDate' }} –
+                {{ travel.endDate | date: 'mediumDate' }})
               </option>
             }
           </select>
@@ -55,14 +53,17 @@
         @if (!travels().length) {
           <div class="alert alert-secondary mb-0">No travels are available.</div>
         } @else if (selectedTravel(); as travel) {
-          <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-            <div>
-              <h2 class="h5 fw-bold mb-1">{{ travel.title }}</h2>
+          <div class="subscribers-head">
+            <div class="subscribers-head__text">
+              <h2 class="subscribers-head__title">{{ travel.title }}</h2>
               @if (travel.description) {
                 <p class="text-secondary mb-0">{{ travel.description }}</p>
               }
             </div>
-            <span class="badge text-bg-primary fs-6"
+            <span
+              class="badge subscribers-occupancy"
+              [class.text-bg-primary]="bookings().length < travel.capacity"
+              [class.text-bg-warning]="bookings().length >= travel.capacity"
               >{{ bookings().length }} / {{ travel.capacity }} occupied</span
             >
           </div>
@@ -127,10 +128,10 @@
           }
 
           @if (deletingBooking(); as booking) {
-            <div class="alert alert-warning" role="alert">
-              <strong>Confirm removal</strong>
+            <div class="alert alert-warning confirm-panel" role="alert">
+              <strong class="confirm-panel__title">Confirm removal</strong>
               <p class="mb-3 mt-1">Remove this traveler from {{ travel.title }}?</p>
-              <div class="d-flex justify-content-end gap-2">
+              <div class="confirm-panel__actions">
                 <button
                   class="btn btn-sm btn-outline-secondary"
                   type="button"
@@ -184,22 +185,25 @@
                 </button>
               </div>
             }
-            <div class="table-responsive">
-              <table class="table table-hover align-middle mb-0">
-                <thead class="table-light">
-                  <tr>
-                    <th scope="col">Traveler</th>
+            <div class="data-table-box">
+              <table
+                class="table table-hover data-table data-table--stack align-middle"
+                role="table"
+              >
+                <thead>
+                  <tr role="row">
+                    <th scope="col" role="columnheader">Traveler</th>
                     @if (isAdmin()) {
-                      <th scope="col">Username</th>
-                      <th scope="col">Email</th>
+                      <th scope="col" role="columnheader">Username</th>
+                      <th scope="col" role="columnheader">Email</th>
                     }
-                    <th scope="col" class="text-end">Actions</th>
+                    <th scope="col" role="columnheader" class="cell-actions">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   @for (item of subscribers(); track item.booking.id) {
-                    <tr>
-                      <td class="fw-semibold">
+                    <tr role="row">
+                      <td role="cell" class="cell-title fw-semibold">
                         @if (item.name === null) {
                           <span class="text-secondary fw-normal">Loading name...</span>
                         } @else {
@@ -213,10 +217,12 @@
                         }
                       </td>
                       @if (isAdmin()) {
-                        <td>{{ item.traveler?.username ?? '—' }}</td>
-                        <td>{{ item.traveler?.email ?? '—' }}</td>
+                        <td role="cell" data-label="Username">
+                          {{ item.traveler?.username ?? '—' }}
+                        </td>
+                        <td role="cell" data-label="Email">{{ item.traveler?.email ?? '—' }}</td>
                       }
-                      <td class="text-end">
+                      <td role="cell" class="cell-actions">
                         <button
                           class="btn btn-sm btn-outline-danger"
                           type="button"
@@ -228,11 +234,8 @@
                       </td>
                     </tr>
                   } @empty {
-                    <tr>
-                      <td
-                        [attr.colspan]="isAdmin() ? 4 : 2"
-                        class="text-center text-secondary py-5"
-                      >
+                    <tr role="row">
+                      <td role="cell" [attr.colspan]="isAdmin() ? 4 : 2" class="cell-empty">
                         No travelers are booked on this travel.
                       </td>
                     </tr>

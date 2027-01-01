@@ -408,6 +408,68 @@ describe('MyTripsPage', () => {
     expect(titles('upcoming')).toEqual(['Soon']);
   });
 
+  describe('rating select (shows the value that will be sent)', () => {
+    function select(travelId: string): HTMLSelectElement {
+      return element().querySelector<HTMLSelectElement>(`#rating-${travelId}`)!;
+    }
+
+    function shown(travelId: string): string | undefined {
+      const box = select(travelId);
+      return box.options[box.selectedIndex]?.textContent?.trim();
+    }
+
+    function choose(travelId: string, value: string): void {
+      const box = select(travelId);
+      box.value = value;
+      box.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    }
+
+    it('should show "5 — Excellent" before any change and send 5', () => {
+      render([trip('past', travel('Past trip', '2026-12-01', '2026-12-07'))]);
+
+      expect(shown('travel-past')).toBe('5 — Excellent');
+      expect(select('travel-past').value).toBe('5');
+      expect(
+        Array.from(select('travel-past').options)
+          .filter((option) => option.selected)
+          .map((option) => option.value),
+      ).toEqual(['5']);
+
+      button(card('Past trip'), 'Submit rating')!.click();
+      expect(ratingRequests.map(({ rating }) => rating)).toEqual([5]);
+    });
+
+    it('should show and send 3 after choosing 3', () => {
+      render([trip('past', travel('Past trip', '2026-12-01', '2026-12-07'))]);
+
+      choose('travel-past', '3');
+
+      expect(shown('travel-past')).toBe('3 — Average');
+      button(card('Past trip'), 'Submit rating')!.click();
+      expect(ratingRequests.map(({ rating }) => rating)).toEqual([3]);
+    });
+
+    it('should keep a separate rating for each trip', () => {
+      render([
+        trip('one', travel('Trip one', '2026-11-01', '2026-11-05')),
+        trip('two', travel('Trip two', '2026-12-01', '2026-12-07')),
+      ]);
+
+      choose('travel-one', '2');
+
+      expect(shown('travel-one')).toBe('2 — Poor');
+      expect(shown('travel-two')).toBe('5 — Excellent');
+
+      button(card('Trip two'), 'Submit rating')!.click();
+      button(card('Trip one'), 'Submit rating')!.click();
+      expect(ratingRequests.map(({ travelId, rating }) => [travelId, rating])).toEqual([
+        ['travel-two', 5],
+        ['travel-one', 2],
+      ]);
+    });
+  });
+
   it('should submit a rating and optional comment for a past trip', () => {
     render([trip('past', travel('Past trip', '2026-12-01', '2026-12-07'))]);
     const rating = element().querySelector<HTMLSelectElement>('#rating-travel-past')!;

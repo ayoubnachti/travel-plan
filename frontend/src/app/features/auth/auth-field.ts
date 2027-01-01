@@ -4,6 +4,9 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 @Component({
   selector: 'app-auth-field',
   imports: [ReactiveFormsModule],
+  // `id` is an input for the <input> inside. Without this, the host keeps id="..." too: two
+  // elements with one id, and <label for> then points at the host instead of the input.
+  host: { '[attr.id]': 'null' },
   template: `
     <div [class.mb-3]="!last" [class.mb-4]="last">
       <label [for]="id" class="form-label">{{ label }}</label>

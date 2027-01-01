@@ -114,6 +114,19 @@ describe('TP-106 feedback pages', () => {
     return fixture;
   }
 
+  /** The tile with exactly this label (TP-129): its value and hint, so a "1" elsewhere can't pass. */
+  function tile(fixture: ComponentFixture<unknown>, label: string) {
+    const tiles = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('app-stat-tile'),
+    ).filter((candidate) => candidate.querySelector('.stat-tile__label')?.textContent === label);
+    expect(tiles).toHaveLength(1);
+    const squash = (text: string | null | undefined) => text?.replace(/\s+/g, ' ').trim();
+    return {
+      value: squash(tiles[0].querySelector('.stat-tile__value')?.textContent),
+      hint: squash(tiles[0].querySelector('.stat-tile__hint')?.textContent) ?? null,
+    };
+  }
+
   it('loads and displays my traveler profile without report controls', () => {
     const fixture = create(TravelerProfilePage);
     const text = fixture.nativeElement.textContent as string;
@@ -121,8 +134,8 @@ describe('TP-106 feedback pages', () => {
     expect(api.traveler).toHaveBeenCalledWith('traveler-1');
     expect(text).toContain('My profile');
     expect(text).toContain('Desert week');
-    expect(text).toContain('Cancellations: 1');
-    expect(text).toContain('Preferred payment: CARD');
+    expect(tile(fixture, 'Cancellations').value).toBe('1');
+    expect(tile(fixture, 'Preferred payment').value).toBe('Card');
     expect(text).toContain('5 / 5 · Great trip');
     expect(text).toContain('Manager One · Concern');
     expect(fixture.nativeElement.querySelector('button')).toBeNull();
@@ -190,9 +203,10 @@ describe('TP-106 feedback pages', () => {
 
     expect(api.manager).toHaveBeenCalledWith(MANAGER_ID);
     expect(api.feedback).toHaveBeenCalledWith({ managerId: MANAGER_ID });
-    expect(text).toContain('Travels: 2 · Travelers: 10');
-    expect(text).toContain('Average rating: 4.5 / 5 (4 ratings)');
-    expect(text).toContain('Reports: 1');
+    expect(tile(fixture, 'Travels').value).toBe('2');
+    expect(tile(fixture, 'Travelers').value).toBe('10');
+    expect(tile(fixture, 'Average rating')).toEqual({ value: '4.5 / 5', hint: '4 ratings' });
+    expect(tile(fixture, 'Reports').value).toBe('1');
     expect(text).toContain('5 / 5 · Great trip');
   });
 
@@ -264,7 +278,48 @@ describe('TP-106 feedback pages', () => {
       expect(api.manager).not.toHaveBeenCalled();
       expect(api.feedback).not.toHaveBeenCalled();
       expect(fixture.nativeElement.querySelector('textarea')).toBeNull();
-      expect(text).not.toContain('Travels:');
+      expect(fixture.nativeElement.querySelector('app-stat-tile')).toBeNull();
+    },
+  );
+
+  it('shows the profile tiles, local dates and no nested <main> (TP-129)', () => {
+    const fixture = create(TravelerProfilePage);
+
+    expect(tile(fixture, 'Past trips').value).toBe('1');
+    expect(tile(fixture, 'Feedback given').value).toBe('1');
+    expect(fixture.nativeElement.textContent.replace(/\s+/g, ' ')).toContain(
+      'Jan 10, 2027 – Jan 16, 2027',
+    );
+    expect(fixture.nativeElement.querySelector('main')).toBeNull();
+  });
+
+  it.each([
+    ['PAYPAL', 'PayPal'],
+    ['CARD', 'Card'],
+    [null, 'None yet'],
+    ['BANK_TRANSFER', 'BANK_TRANSFER'],
+  ])('shows the preferred payment %s as "%s"', (method, label) => {
+    api.traveler.mockReturnValue(of({ ...travelerStats, preferredPaymentMethod: method }));
+    const fixture = create(TravelerProfilePage);
+
+    expect(tile(fixture, 'Preferred payment').value).toBe(label);
+  });
+
+  it('shows "No ratings yet" in the manager tile when there are no ratings', () => {
+    routeParams = { id: MANAGER_ID };
+    api.manager.mockReturnValue(of({ ...managerStats, averageRating: 0, ratingCount: 0 }));
+    api.feedback.mockReturnValue(of(page<Feedback>([])));
+    const fixture = create(ManagerPage);
+
+    expect(tile(fixture, 'Average rating')).toEqual({ value: 'No ratings yet', hint: '0 ratings' });
+    expect(fixture.nativeElement.textContent).toContain('No ratings yet.');
+  });
+
+  it.each([FeedbackListPage, ReportsPage, ManagerPage])(
+    'renders %o without a nested <main>',
+    (component) => {
+      routeParams = { id: MANAGER_ID };
+      expect(create<unknown>(component).nativeElement.querySelector('main')).toBeNull();
     },
   );
 
@@ -308,6 +363,44 @@ describe('TP-106 feedback pages', () => {
 
     expect(api.feedback).toHaveBeenLastCalledWith({ page: 1 });
     expect(fixture.nativeElement.textContent).toContain('Page 2 of 2');
+  });
+
+  it('lists feedback with stars, a local date, the travel and the person (TP-129)', () => {
+    currentUser = { id: 'admin-1', role: 'ADMIN' };
+    api.feedback.mockReturnValue(
+      of(page([feedback, { ...feedback, id: 'feedback-2', comment: null, userName: null }])),
+    );
+    const fixture = create(FeedbackListPage);
+    const entries = Array.from(fixture.nativeElement.querySelectorAll('.entry')) as HTMLElement[];
+
+    expect(fixture.nativeElement.querySelector('app-page-header h1')?.textContent).toBe('Feedback');
+    expect(entries).toHaveLength(2);
+    expect(entries[0].querySelector('app-star-rating')?.textContent?.trim()).toBe('5 / 5');
+    expect(entries[0].querySelector('.entry__date')?.textContent?.trim()).toBe('Jan 18, 2027');
+    const second = entries[1].querySelector('.entry__text')!;
+    expect(second.textContent?.trim()).toBe('No comment');
+    expect(second.classList).toContain('entry__text--empty');
+    expect(entries[1].querySelector('.entry__meta')?.textContent?.trim()).toBe(
+      'Desert week · Deleted user',
+    );
+  });
+
+  it('shows "No feedback yet." in the list when there is none (TP-129)', () => {
+    api.feedback.mockReturnValue(of(page<Feedback>([])));
+    const fixture = create(FeedbackListPage);
+
+    expect(fixture.nativeElement.querySelector('.entry-empty')?.textContent?.trim()).toBe(
+      'No feedback yet.',
+    );
+  });
+
+  it('lists reports with a local "Reported" date (TP-129)', () => {
+    const fixture = create(ReportsPage);
+    const entry = fixture.nativeElement.querySelector('.entry') as HTMLElement;
+
+    expect(fixture.nativeElement.querySelector('app-page-header h1')?.textContent).toBe('Reports');
+    expect(entry.querySelector('.entry__date')?.textContent?.trim()).toBe('Reported Jan 18, 2027');
+    expect(entry.querySelector('.entry__text')?.textContent?.trim()).toBe('Concern');
   });
 
   it('loads and displays admin reports', () => {

@@ -494,6 +494,71 @@ describe('TravelersPage', () => {
     });
   });
 
+  describe('layout (TP-129)', () => {
+    it('should show the travel dates in local mediumDate in the travel picker', () => {
+      renderTravel();
+
+      const option = element().querySelector<HTMLOptionElement>(
+        '#travel-select option[value="travel-1"]',
+      );
+      expect(option?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+        'Morocco Tour (Jan 10, 2027 – Jan 15, 2027)',
+      );
+    });
+
+    it('should give the table explicit roles and label each data cell for the phone cards', () => {
+      renderTravel([booking('booking-1', 'traveler-1')]);
+
+      const table = element().querySelector('table')!;
+      expect(table.getAttribute('role')).toBe('table');
+      expect(table.classList).toContain('data-table--stack');
+      const cells = Array.from(table.querySelectorAll('tbody tr td'));
+      expect(cells.map((cell) => cell.getAttribute('role'))).toEqual(Array(4).fill('cell'));
+      expect(cells.map((cell) => cell.getAttribute('data-label'))).toEqual([
+        null,
+        'Username',
+        'Email',
+        null,
+      ]);
+    });
+
+    it('should keep one full-width empty row when nobody is booked', () => {
+      renderTravel();
+
+      const cell = element().querySelector('tbody tr td')!;
+      expect(cell.getAttribute('colspan')).toBe('4');
+      expect(cell.classList).toContain('cell-empty');
+    });
+
+    it('should use a primary badge while places are free', () => {
+      const open = renderTravel([booking('booking-1', 'traveler-1')]);
+      expect(open.querySelector('.subscribers-occupancy')?.classList).toContain('text-bg-primary');
+    });
+
+    it('should use a warning badge when the travel is full', () => {
+      // capacity is 2
+      const full = renderTravel([booking('booking-1', 'traveler-1'), booking('booking-2', null)]);
+      const badge = full.querySelector('.subscribers-occupancy')!;
+      expect(badge.textContent?.trim()).toBe('2 / 2 occupied');
+      expect(badge.classList).toContain('text-bg-warning');
+    });
+
+    it('should show the removal confirmation with Cancel first and a filled danger button', () => {
+      renderTravel([booking('booking-1', 'traveler-1')]);
+      button('Remove')!.click();
+      fixture.detectChanges();
+
+      const panel = element().querySelector('.alert-warning.confirm-panel')!;
+      const actions = Array.from(panel.querySelectorAll('.confirm-panel__actions button'));
+      expect(actions.map((action) => action.textContent?.trim())).toEqual([
+        'Cancel',
+        'Remove traveler',
+      ]);
+      expect(actions[0].classList).toContain('btn-outline-secondary');
+      expect(actions[1].classList).toContain('btn-danger');
+    });
+  });
+
   describe('admin', () => {
     const travel2: Travel = { ...travel, id: 'travel-2', title: 'Atlas Tour', capacity: 5 };
     const travelServiceDown = new HttpErrorResponse({

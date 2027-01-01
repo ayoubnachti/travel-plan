@@ -1,5 +1,14 @@
-import { CommonModule } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { CommonModule, DOCUMENT } from '@angular/common';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { notBlank } from '../../core/forms/validators';
@@ -11,6 +20,7 @@ import { CreateTravelRequest, Travel, UpdateTravelRequest } from '../../core/tra
 import { TravelsService } from '../../core/travels/travels.service';
 import { User } from '../../core/users/user.models';
 import { UsersService } from '../../core/users/users.service';
+import { PageHeader } from '../../shared/page-header';
 
 type TravelFormKind = 'create' | 'edit';
 type TravelNamedList = 'activities' | 'accommodations' | 'transports';
@@ -22,7 +32,7 @@ interface TravelNamedSection {
 
 @Component({
   selector: 'app-travels-page',
-  imports: [CommonModule, ReactiveFormsModule],
+  imports: [CommonModule, PageHeader, ReactiveFormsModule],
   styleUrl: './travels-page.scss',
   templateUrl: './travels-page.html',
 })
@@ -31,6 +41,10 @@ export class TravelsPage {
   private readonly travelsService = inject(TravelsService);
   private readonly usersService = inject(UsersService);
   private readonly formBuilder = inject(FormBuilder);
+  private readonly injector = inject(Injector);
+  private readonly document = inject(DOCUMENT);
+  private readonly tableBox = viewChild<ElementRef<HTMLElement>>('travelsTable');
+  private readonly detailsBox = viewChild<ElementRef<HTMLElement>>('travelDetails');
 
   readonly travels = signal<Travel[]>([]);
   readonly currentUser = signal<CurrentUser | null>(null);
@@ -134,6 +148,27 @@ export class TravelsPage {
 
   select(travel: Travel): void {
     this.selectedTravel.set(travel);
+    afterNextRender(() => this.revealDetails(), { injector: this.injector });
+  }
+
+  /**
+   * When the details panel is under the table (narrow content area), bring it into view and move
+   * the focus to its title. Side by side, nothing moves. No animation with prefers-reduced-motion.
+   */
+  private revealDetails(): void {
+    const details = this.detailsBox()?.nativeElement;
+    const table = this.tableBox()?.nativeElement;
+    if (!details || !table) {
+      return;
+    }
+    const stacked = details.getBoundingClientRect().top >= table.getBoundingClientRect().bottom - 1;
+    if (!stacked) {
+      return;
+    }
+    const reduceMotion =
+      this.document.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    details.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    details.querySelector<HTMLElement>('#travel-details-title')?.focus({ preventScroll: true });
   }
 
   openCreate(): void {

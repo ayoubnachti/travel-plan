@@ -101,13 +101,38 @@ describe('TravelDetailPage', () => {
     );
   });
 
-  it('places the subscribe panel under the travel details', () => {
+  it('renders the subscribe panel once, right after the title and facts (TP-129)', () => {
     travelResponse$.next(travel);
     fixture.detectChanges();
 
-    const panel = host().querySelector('article app-subscribe-panel');
-    expect(panel).not.toBeNull();
-    expect(panel?.previousElementSibling?.tagName).toBe('SECTION');
+    // Once: two panels would start two payments. CSS moves it to the right column when wide.
+    const panels = host().querySelectorAll('app-subscribe-panel');
+    expect(panels).toHaveLength(1);
+    expect(host().querySelector('article app-subscribe-panel')).toBe(panels[0]);
+
+    const booking = panels[0].closest('.travel-booking')!;
+    expect(booking.previousElementSibling?.classList).toContain('travel-detail__summary');
+    expect(booking.previousElementSibling?.textContent).toContain('Morocco Tour');
+    expect(booking.nextElementSibling?.querySelector('#travel-feedback-heading')).not.toBeNull();
+  });
+
+  it('shows the destination photo with its name as alt text and its credit', () => {
+    travelResponse$.next({ ...travel, destinations: [{ id: 'd-1', name: 'Fès, Morocco' }] });
+    fixture.detectChanges();
+
+    const cover = host().querySelector('app-travel-cover')!;
+    expect(cover.querySelector('img')?.getAttribute('alt')).toBe('Fès');
+    expect(cover.querySelector('.cover-credit')?.textContent).toContain('Petar Milošević');
+  });
+
+  it('shows a generated cover and no credit for a destination without a photo', () => {
+    travelResponse$.next(travel);
+    fixture.detectChanges();
+
+    const cover = host().querySelector('app-travel-cover')!;
+    expect(cover.querySelector('img')).toBeNull();
+    expect(cover.querySelector('.cover-name')?.textContent).toBe('Marrakech');
+    expect(cover.querySelector('.cover-credit')).toBeNull();
   });
 
   it('shows feedback ratings and comments with the author name', () => {

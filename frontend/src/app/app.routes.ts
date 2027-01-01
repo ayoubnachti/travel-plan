@@ -3,32 +3,23 @@ import { Route, Routes } from '@angular/router';
 import { guestGuard, homeGuard, roleGuard } from './core/auth/guards/auth.guard';
 import { ADMIN_DASHBOARD_ROLES, ALL_ROLES, TRAVEL_MANAGEMENT_ROLES } from './core/auth/roles';
 
+// Login and register stay eager: they are the first page most visitors see. Every other page is
+// lazy, so the initial bundle only carries the theme, the shell's dependencies and the sign-in
+// pages (TP-129).
 import { Login } from './features/auth/login/login';
 import { Register } from './features/auth/register/register';
-import { ComingSoonPage } from './features/coming-soon/coming-soon-page';
-import { MyTripsPage } from './features/my-trips/my-trips-page';
-import { UsersPage } from './features/users/users-page';
-import { TravelersPage } from './features/travelers/travelers-page';
-import { TravelsPage } from './features/travels/travels-page';
-import { TravelBrowsePage } from './features/travels/travel-browse-page';
-import { TravelDetailPage } from './features/travels/travel-detail-page';
-import { PaymentMethodsPage } from './features/payment-methods/payment-methods-page';
-import { AppShell } from './layout/app-shell';
-import {
-  FeedbackListPage,
-  ManagerPage,
-  ReportsPage,
-  TravelerProfilePage,
-} from './features/feedback/feedback-pages';
+
+const appShell = () => import('./layout/app-shell').then((shell) => shell.AppShell);
+const feedbackPages = () => import('./features/feedback/feedback-pages');
 
 function roleRoute(
   path: string,
-  component: NonNullable<Route['component']>,
+  loadComponent: NonNullable<Route['loadComponent']>,
   roles: readonly string[],
 ): Route {
   return {
     path,
-    component,
+    loadComponent,
     data: { roles },
   };
 }
@@ -38,7 +29,7 @@ export const routes: Routes = [
     path: '',
     pathMatch: 'full',
     canActivate: [homeGuard],
-    component: AppShell,
+    loadComponent: appShell,
   },
   {
     path: 'login',
@@ -52,40 +43,82 @@ export const routes: Routes = [
   },
   {
     path: 'privacy',
-    component: ComingSoonPage,
+    loadComponent: () =>
+      import('./features/coming-soon/coming-soon-page').then((page) => page.ComingSoonPage),
     data: { title: 'Privacy notice' },
   },
   {
     path: '',
-    component: AppShell,
+    loadComponent: appShell,
     canActivateChild: [roleGuard],
     children: [
-      roleRoute('users', UsersPage, ADMIN_DASHBOARD_ROLES),
+      roleRoute(
+        'users',
+        () => import('./features/users/users-page').then((page) => page.UsersPage),
+        ADMIN_DASHBOARD_ROLES,
+      ),
 
-      roleRoute('travelers', TravelersPage, TRAVEL_MANAGEMENT_ROLES),
-      roleRoute('travelers/:id', TravelerProfilePage, ['TRAVEL_MANAGER']),
+      roleRoute(
+        'travelers',
+        () => import('./features/travelers/travelers-page').then((page) => page.TravelersPage),
+        TRAVEL_MANAGEMENT_ROLES,
+      ),
+      roleRoute('travelers/:id', () => feedbackPages().then((pages) => pages.TravelerProfilePage), [
+        'TRAVEL_MANAGER',
+      ]),
 
-      roleRoute('travels', TravelsPage, TRAVEL_MANAGEMENT_ROLES),
+      roleRoute(
+        'travels',
+        () => import('./features/travels/travels-page').then((page) => page.TravelsPage),
+        TRAVEL_MANAGEMENT_ROLES,
+      ),
 
-      roleRoute('browse', TravelBrowsePage, ALL_ROLES),
-      roleRoute('browse/:id', TravelDetailPage, ALL_ROLES),
+      roleRoute(
+        'browse',
+        () => import('./features/travels/travel-browse-page').then((page) => page.TravelBrowsePage),
+        ALL_ROLES,
+      ),
+      roleRoute(
+        'browse/:id',
+        () => import('./features/travels/travel-detail-page').then((page) => page.TravelDetailPage),
+        ALL_ROLES,
+      ),
 
-      roleRoute('my-trips', MyTripsPage, ['TRAVELER']),
-      roleRoute('profile', TravelerProfilePage, ALL_ROLES),
+      roleRoute(
+        'my-trips',
+        () => import('./features/my-trips/my-trips-page').then((page) => page.MyTripsPage),
+        ['TRAVELER'],
+      ),
+      roleRoute(
+        'profile',
+        () => feedbackPages().then((pages) => pages.TravelerProfilePage),
+        ALL_ROLES,
+      ),
       // Before managers/:id: "me" is not a manager id. Managers and the admin get their dashboard,
       // a traveler is then sent home by the guard (TP-108).
       { path: 'managers/me', pathMatch: 'full', redirectTo: '/dashboard' },
-      roleRoute('managers/:id', ManagerPage, ALL_ROLES),
-      {
-        // Lazy: the initial bundle is already over its budget (TP-108).
-        path: 'dashboard',
-        loadComponent: () =>
-          import('./features/dashboard/dashboard-page').then((page) => page.DashboardPage),
-        data: { roles: ['TRAVEL_MANAGER'] },
-      },
-      roleRoute('feedback', FeedbackListPage, ['TRAVEL_MANAGER']),
-      roleRoute('payment-methods', PaymentMethodsPage, ADMIN_DASHBOARD_ROLES),
-      roleRoute('reports', ReportsPage, ['ADMIN']),
+      roleRoute(
+        'managers/:id',
+        () => feedbackPages().then((pages) => pages.ManagerPage),
+        ALL_ROLES,
+      ),
+      roleRoute(
+        'dashboard',
+        () => import('./features/dashboard/dashboard-page').then((page) => page.DashboardPage),
+        ['TRAVEL_MANAGER'],
+      ),
+      roleRoute('feedback', () => feedbackPages().then((pages) => pages.FeedbackListPage), [
+        'TRAVEL_MANAGER',
+      ]),
+      roleRoute(
+        'payment-methods',
+        () =>
+          import('./features/payment-methods/payment-methods-page').then(
+            (page) => page.PaymentMethodsPage,
+          ),
+        ADMIN_DASHBOARD_ROLES,
+      ),
+      roleRoute('reports', () => feedbackPages().then((pages) => pages.ReportsPage), ['ADMIN']),
     ],
   },
   {

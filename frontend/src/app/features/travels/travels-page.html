@@ -1,11 +1,7 @@
 <section class="travels-page">
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-    <div>
-      <h1 class="h3 fw-bold mb-1">Travels</h1>
-      <p class="text-secondary mb-0">Manage travel plans and their details.</p>
-    </div>
+  <app-page-header title="Travels" lead="Manage travel plans and their details.">
     <button class="btn btn-primary" type="button" (click)="openCreate()">Create travel</button>
-  </div>
+  </app-page-header>
 
   @if (showCreateForm()) {
     <ng-container
@@ -21,9 +17,9 @@
   }
 
   <ng-template #travelForm let-kind="kind" let-form="form" let-travel="travel">
-    <section class="card border-0 shadow-sm mb-4">
-      <div class="card-body p-4">
-        <h2 class="h5 fw-bold">
+    <section class="card bo-panel travel-form mb-4">
+      <div>
+        <h2 class="travel-form__title">
           {{ kind === 'create' ? 'Create travel' : 'Edit travel: ' + travel.title }}
         </h2>
 
@@ -36,224 +32,172 @@
           (ngSubmit)="kind === 'create' ? create() : update()"
           novalidate
         >
-          <div class="row g-3">
-            <div class="col-12 col-md-6">
-              <label [for]="kind + '-title'" class="form-label">Title</label>
-              <input
-                [id]="kind + '-title'"
-                class="form-control"
-                formControlName="title"
-                [class.is-invalid]="showError(form.controls.title)"
-              />
-              @if (showError(form.controls.title)) {
-                <div class="invalid-feedback">Title is required (maximum 255 characters).</div>
-              }
-            </div>
-            @if (isAdmin()) {
+          <fieldset class="form-section">
+            <legend>Basics</legend>
+            <div class="row g-3">
               <div class="col-12 col-md-6">
-                <label [for]="kind + '-manager'" class="form-label">Travel manager</label>
-                <select
-                  [id]="kind + '-manager'"
-                  class="form-select"
-                  formControlName="managerId"
-                  [class.is-invalid]="showError(form.controls.managerId)"
-                >
-                  <option value="">Select a travel manager</option>
-                  @if (missingManagerId(form.controls.managerId.value); as missingId) {
-                    <option [value]="missingId">Current manager ({{ missingId }})</option>
-                  }
-                  @for (manager of managers(); track manager.id) {
-                    <option [value]="manager.id">
-                      {{ manager.fullName }} ({{ manager.username }})
-                    </option>
-                  }
-                </select>
-                @if (showError(form.controls.managerId)) {
-                  <div class="invalid-feedback">Select a travel manager.</div>
+                <label [for]="kind + '-title'" class="form-label">Title</label>
+                <input
+                  [id]="kind + '-title'"
+                  class="form-control"
+                  formControlName="title"
+                  [class.is-invalid]="showError(form.controls.title)"
+                />
+                @if (showError(form.controls.title)) {
+                  <div class="invalid-feedback">Title is required (maximum 255 characters).</div>
                 }
-                @if (managersLoading()) {
-                  <output class="d-block form-text">Loading travel managers...</output>
-                } @else if (managersErrorMessage()) {
-                  <div
-                    class="alert alert-danger d-flex flex-wrap align-items-center gap-2 mt-2 mb-0"
-                    role="alert"
+              </div>
+              @if (isAdmin()) {
+                <div class="col-12 col-md-6">
+                  <label [for]="kind + '-manager'" class="form-label">Travel manager</label>
+                  <select
+                    [id]="kind + '-manager'"
+                    class="form-select"
+                    formControlName="managerId"
+                    [class.is-invalid]="showError(form.controls.managerId)"
                   >
-                    {{ managersErrorMessage() }}
-                    <button
-                      class="btn btn-sm btn-outline-danger"
-                      type="button"
-                      (click)="loadManagers()"
+                    <option value="">Select a travel manager</option>
+                    @if (missingManagerId(form.controls.managerId.value); as missingId) {
+                      <option [value]="missingId">Current manager ({{ missingId }})</option>
+                    }
+                    @for (manager of managers(); track manager.id) {
+                      <option [value]="manager.id">
+                        {{ manager.fullName }} ({{ manager.username }})
+                      </option>
+                    }
+                  </select>
+                  @if (showError(form.controls.managerId)) {
+                    <div class="invalid-feedback">Select a travel manager.</div>
+                  }
+                  @if (managersLoading()) {
+                    <output class="d-block form-text">Loading travel managers...</output>
+                  } @else if (managersErrorMessage()) {
+                    <div
+                      class="alert alert-danger d-flex flex-wrap align-items-center gap-2 mt-2 mb-0"
+                      role="alert"
                     >
-                      Retry
-                    </button>
+                      {{ managersErrorMessage() }}
+                      <button
+                        class="btn btn-sm btn-outline-danger"
+                        type="button"
+                        (click)="loadManagers()"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  }
+                </div>
+              }
+              <div class="col-12">
+                <label [for]="kind + '-description'" class="form-label">Description</label>
+                <textarea
+                  [id]="kind + '-description'"
+                  class="form-control"
+                  rows="3"
+                  formControlName="description"
+                  [class.is-invalid]="showError(form.controls.description)"
+                ></textarea>
+                @if (showError(form.controls.description)) {
+                  <div class="invalid-feedback">Description must be at most 5000 characters.</div>
+                }
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="form-section">
+            <legend>Dates and price</legend>
+            <div class="row g-3">
+              <div class="col-12 col-md-4">
+                <label [for]="kind + '-start-date'" class="form-label">Start date</label>
+                <input
+                  [id]="kind + '-start-date'"
+                  class="form-control"
+                  type="date"
+                  formControlName="startDate"
+                  [class.is-invalid]="showError(form.controls.startDate)"
+                />
+                @if (showError(form.controls.startDate)) {
+                  <div class="invalid-feedback">Start date is required.</div>
+                }
+              </div>
+              <div class="col-12 col-md-4">
+                <label [for]="kind + '-end-date'" class="form-label">End date</label>
+                <input
+                  [id]="kind + '-end-date'"
+                  class="form-control"
+                  type="date"
+                  formControlName="endDate"
+                  [class.is-invalid]="showError(form.controls.endDate)"
+                />
+                @if (showError(form.controls.endDate)) {
+                  <div class="invalid-feedback">End date is required.</div>
+                }
+              </div>
+              <div class="col-12 col-md-4">
+                <label [for]="kind + '-capacity'" class="form-label">Capacity</label>
+                <input
+                  [id]="kind + '-capacity'"
+                  class="form-control"
+                  type="number"
+                  min="1"
+                  formControlName="capacity"
+                  [class.is-invalid]="showError(form.controls.capacity)"
+                />
+                @if (showError(form.controls.capacity)) {
+                  <div class="invalid-feedback">Capacity must be at least 1.</div>
+                }
+              </div>
+              <div class="col-12 col-md-4">
+                <label [for]="kind + '-price'" class="form-label">Price (EUR)</label>
+                <input
+                  [id]="kind + '-price'"
+                  class="form-control"
+                  type="number"
+                  min="0"
+                  max="100000"
+                  step="0.01"
+                  formControlName="price"
+                  [class.is-invalid]="showError(form.controls.price)"
+                />
+                @if (showError(form.controls.price)) {
+                  <div class="invalid-feedback">
+                    Price must be from 0 to 100000 EUR with at most 2 decimals.
                   </div>
                 }
               </div>
-            }
-            <div class="col-12">
-              <label [for]="kind + '-description'" class="form-label">Description</label>
-              <textarea
-                [id]="kind + '-description'"
-                class="form-control"
-                rows="3"
-                formControlName="description"
-                [class.is-invalid]="showError(form.controls.description)"
-              ></textarea>
-              @if (showError(form.controls.description)) {
-                <div class="invalid-feedback">Description must be at most 5000 characters.</div>
-              }
             </div>
-            <div class="col-12 col-md-4">
-              <label [for]="kind + '-start-date'" class="form-label">Start date</label>
-              <input
-                [id]="kind + '-start-date'"
-                class="form-control"
-                type="date"
-                formControlName="startDate"
-                [class.is-invalid]="showError(form.controls.startDate)"
-              />
-              @if (showError(form.controls.startDate)) {
-                <div class="invalid-feedback">Start date is required.</div>
-              }
-            </div>
-            <div class="col-12 col-md-4">
-              <label [for]="kind + '-end-date'" class="form-label">End date</label>
-              <input
-                [id]="kind + '-end-date'"
-                class="form-control"
-                type="date"
-                formControlName="endDate"
-                [class.is-invalid]="showError(form.controls.endDate)"
-              />
-              @if (showError(form.controls.endDate)) {
-                <div class="invalid-feedback">End date is required.</div>
-              }
-            </div>
-            <div class="col-12 col-md-4">
-              <label [for]="kind + '-capacity'" class="form-label">Capacity</label>
-              <input
-                [id]="kind + '-capacity'"
-                class="form-control"
-                type="number"
-                min="1"
-                formControlName="capacity"
-                [class.is-invalid]="showError(form.controls.capacity)"
-              />
-              @if (showError(form.controls.capacity)) {
-                <div class="invalid-feedback">Capacity must be at least 1.</div>
-              }
-            </div>
-            <div class="col-12 col-md-4">
-              <label [for]="kind + '-price'" class="form-label">Price (EUR)</label>
-              <input
-                [id]="kind + '-price'"
-                class="form-control"
-                type="number"
-                min="0"
-                max="100000"
-                step="0.01"
-                formControlName="price"
-                [class.is-invalid]="showError(form.controls.price)"
-              />
-              @if (showError(form.controls.price)) {
-                <div class="invalid-feedback">
-                  Price must be from 0 to 100000 EUR with at most 2 decimals.
-                </div>
-              }
-            </div>
-          </div>
+          </fieldset>
 
-          <div class="mt-4">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-              <h3 class="h6 mb-0">Destinations</h3>
-              <button
-                class="btn btn-sm btn-outline-primary"
-                type="button"
-                (click)="addDestination(kind)"
-              >
-                Add destination
-              </button>
-            </div>
-            <div [formArrayName]="'destinations'">
-              @for (
-                destination of (kind === 'create' ? createForm : editForm).controls.destinations
-                  .controls;
-                track destination
-              ) {
-                <div class="row g-2 mb-2" [formGroupName]="$index">
-                  <div class="col-10">
-                    <input
-                      class="form-control"
-                      formControlName="name"
-                      placeholder="Destination name"
-                      [class.is-invalid]="showError(destination.controls.name)"
-                    />
-                    @if (showError(destination.controls.name)) {
-                      <div class="invalid-feedback">
-                        Destination name is required (maximum 255 characters).
-                      </div>
-                    }
-                  </div>
-                  <div class="col-2 d-grid">
-                    <button
-                      class="btn btn-outline-danger"
-                      type="button"
-                      [disabled]="
-                        (kind === 'create' ? createForm : editForm).controls.destinations.length ===
-                        1
-                      "
-                      (click)="removeDestination(kind, $index)"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </div>
-              }
-            </div>
-          </div>
-
-          @for (section of namedSections; track section.key) {
-            <div class="mt-4">
+          <fieldset class="form-section">
+            <legend>Itinerary</legend>
+            <div>
               <div class="d-flex justify-content-between align-items-center mb-2">
-                <h3 class="h6 mb-0">{{ section.label }}</h3>
+                <h3 class="h6 mb-0">Destinations</h3>
                 <button
                   class="btn btn-sm btn-outline-primary"
                   type="button"
-                  (click)="addNamed(kind, section.key)"
+                  (click)="addDestination(kind)"
                 >
-                  Add {{ section.label | lowercase }}
+                  Add destination
                 </button>
               </div>
-              <div [formArrayName]="section.key">
+              <div [formArrayName]="'destinations'">
                 @for (
-                  item of (kind === 'create' ? createForm : editForm).controls[section.key]
+                  destination of (kind === 'create' ? createForm : editForm).controls.destinations
                     .controls;
-                  track item
+                  track destination
                 ) {
                   <div class="row g-2 mb-2" [formGroupName]="$index">
-                    <div class="col-5">
-                      <input
-                        class="form-control"
-                        formControlName="type"
-                        placeholder="Type"
-                        [class.is-invalid]="showError(item.controls.type)"
-                      />
-                      @if (showError(item.controls.type)) {
-                        <div class="invalid-feedback">
-                          Type is required (maximum 100 characters).
-                        </div>
-                      }
-                    </div>
-                    <div class="col-5">
+                    <div class="col-10">
                       <input
                         class="form-control"
                         formControlName="name"
-                        placeholder="Name"
-                        [class.is-invalid]="showError(item.controls.name)"
+                        placeholder="Destination name"
+                        [class.is-invalid]="showError(destination.controls.name)"
                       />
-                      @if (showError(item.controls.name)) {
+                      @if (showError(destination.controls.name)) {
                         <div class="invalid-feedback">
-                          Name is required (maximum 255 characters).
+                          Destination name is required (maximum 255 characters).
                         </div>
                       }
                     </div>
@@ -261,18 +205,84 @@
                       <button
                         class="btn btn-outline-danger"
                         type="button"
-                        (click)="removeNamed(kind, section.key, $index)"
+                        [disabled]="
+                          (kind === 'create' ? createForm : editForm).controls.destinations
+                            .length === 1
+                        "
+                        (click)="removeDestination(kind, $index)"
                       >
                         Remove
                       </button>
                     </div>
                   </div>
-                } @empty {
-                  <p class="text-secondary small mb-0">No {{ section.label | lowercase }} added.</p>
                 }
               </div>
             </div>
-          }
+
+            @for (section of namedSections; track section.key) {
+              <div class="mt-4">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <h3 class="h6 mb-0">{{ section.label }}</h3>
+                  <button
+                    class="btn btn-sm btn-outline-primary"
+                    type="button"
+                    (click)="addNamed(kind, section.key)"
+                  >
+                    Add {{ section.label | lowercase }}
+                  </button>
+                </div>
+                <div [formArrayName]="section.key">
+                  @for (
+                    item of (kind === 'create' ? createForm : editForm).controls[section.key]
+                      .controls;
+                    track item
+                  ) {
+                    <div class="row g-2 mb-2" [formGroupName]="$index">
+                      <div class="col-5">
+                        <input
+                          class="form-control"
+                          formControlName="type"
+                          placeholder="Type"
+                          [class.is-invalid]="showError(item.controls.type)"
+                        />
+                        @if (showError(item.controls.type)) {
+                          <div class="invalid-feedback">
+                            Type is required (maximum 100 characters).
+                          </div>
+                        }
+                      </div>
+                      <div class="col-5">
+                        <input
+                          class="form-control"
+                          formControlName="name"
+                          placeholder="Name"
+                          [class.is-invalid]="showError(item.controls.name)"
+                        />
+                        @if (showError(item.controls.name)) {
+                          <div class="invalid-feedback">
+                            Name is required (maximum 255 characters).
+                          </div>
+                        }
+                      </div>
+                      <div class="col-2 d-grid">
+                        <button
+                          class="btn btn-outline-danger"
+                          type="button"
+                          (click)="removeNamed(kind, section.key, $index)"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  } @empty {
+                    <p class="text-secondary small mb-0">
+                      No {{ section.label | lowercase }} added.
+                    </p>
+                  }
+                </div>
+              </div>
+            }
+          </fieldset>
 
           <div class="d-flex justify-content-end gap-2 mt-4">
             <button
@@ -309,8 +319,8 @@
   </ng-template>
 
   @if (deletingTravel(); as travel) {
-    <div class="alert alert-warning" role="alert">
-      <strong>Confirm deletion</strong>
+    <div class="alert alert-warning confirm-panel" role="alert">
+      <strong class="confirm-panel__title">Confirm deletion</strong>
       <p class="mb-2 mt-1">
         Delete <strong>{{ travel.title }}</strong>? Its destinations, activities, accommodations and
         transports are deleted with it, and its bookings are removed shortly after. This cannot be
@@ -319,7 +329,7 @@
       @if (deleteErrorMessage()) {
         <div class="alert alert-danger mb-3" role="alert">{{ deleteErrorMessage() }}</div>
       }
-      <div class="d-flex justify-content-end gap-2">
+      <div class="confirm-panel__actions">
         <button
           class="btn btn-sm btn-outline-secondary"
           type="button"
@@ -348,104 +358,112 @@
     <div class="alert alert-warning" role="alert">{{ noticeMessage() }}</div>
   }
 
-  <div class="row g-4">
-    <div class="col-12 col-lg-7">
-      <div class="card border-0 shadow-sm">
-        <div class="card-body">
-          @if (loading()) {
-            <output class="d-block text-center py-5">
-              <span class="spinner-border text-primary" aria-hidden="true"></span>
-              <span class="d-block text-secondary mt-2 mb-0">Loading travels...</span>
-            </output>
-          } @else if (errorMessage()) {
-            <div class="alert alert-danger" role="alert">
-              {{ errorMessage() }}
-              <button class="btn btn-sm btn-outline-danger ms-2" type="button" (click)="load()">
-                Retry
-              </button>
-            </div>
-          } @else {
-            <div class="table-responsive">
-              <table class="table table-hover align-middle mb-0">
-                <thead class="table-light">
-                  <tr>
-                    <th scope="col">Travel</th>
-                    <th scope="col">Dates</th>
-                    <th scope="col">Capacity</th>
-                    <th scope="col">Price</th>
-                    <th scope="col" class="text-end">Actions</th>
+  <!-- Side by side only when the content area fits all 5 columns and the panel; else stacked. -->
+  <div class="travels-layout-box">
+    <div class="travels-layout">
+      <div class="travels-list">
+        @if (loading()) {
+          <output class="d-block text-center py-5 bo-panel">
+            <span class="spinner-border text-primary" aria-hidden="true"></span>
+            <span class="d-block text-secondary mt-2 mb-0">Loading travels...</span>
+          </output>
+        } @else if (errorMessage()) {
+          <div class="alert alert-danger" role="alert">
+            {{ errorMessage() }}
+            <button class="btn btn-sm btn-outline-danger ms-2" type="button" (click)="load()">
+              Retry
+            </button>
+          </div>
+        } @else {
+          <div class="data-table-box" #travelsTable>
+            <table class="table table-hover data-table data-table--stack align-middle" role="table">
+              <thead>
+                <tr role="row">
+                  <th scope="col" role="columnheader">Travel</th>
+                  <th scope="col" role="columnheader">Dates</th>
+                  <th scope="col" role="columnheader" class="cell-num">Capacity</th>
+                  <th scope="col" role="columnheader" class="cell-num">Price</th>
+                  <th scope="col" role="columnheader" class="cell-actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (travel of travels(); track travel.id) {
+                  <tr role="row" [class.table-active]="selectedTravel()?.id === travel.id">
+                    <td role="cell" class="cell-title">
+                      <button
+                        class="btn btn-link p-0 text-start fw-semibold"
+                        type="button"
+                        (click)="select(travel)"
+                      >
+                        {{ travel.title }}
+                      </button>
+                    </td>
+                    <td role="cell" data-label="Dates">
+                      <span class="text-nowrap">{{ travel.startDate | date: 'mediumDate' }}</span> –
+                      <span class="text-nowrap">{{ travel.endDate | date: 'mediumDate' }}</span>
+                    </td>
+                    <td role="cell" data-label="Capacity" class="cell-num">
+                      {{ travel.capacity }}
+                    </td>
+                    <td role="cell" data-label="Price" class="cell-num">
+                      {{ travel.price | currency: 'EUR' : 'symbol' : '1.2-2' }}
+                    </td>
+                    <td role="cell" class="cell-actions">
+                      <button
+                        class="btn btn-sm btn-outline-secondary"
+                        type="button"
+                        (click)="openEdit(travel)"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        class="btn btn-sm btn-outline-danger"
+                        type="button"
+                        [disabled]="deleting()"
+                        (click)="openDelete(travel)"
+                      >
+                        Delete
+                      </button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  @for (travel of travels(); track travel.id) {
-                    <tr>
-                      <td>
-                        <button
-                          class="btn btn-link p-0 text-start fw-semibold"
-                          type="button"
-                          (click)="select(travel)"
-                        >
-                          {{ travel.title }}
-                        </button>
-                      </td>
-                      <td>{{ travel.startDate }} – {{ travel.endDate }}</td>
-                      <td>{{ travel.capacity }}</td>
-                      <td>{{ travel.price | currency: 'EUR' : 'symbol' : '1.2-2' }}</td>
-                      <td class="text-end">
-                        <button
-                          class="btn btn-sm btn-outline-secondary me-1"
-                          type="button"
-                          (click)="openEdit(travel)"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          class="btn btn-sm btn-outline-danger"
-                          type="button"
-                          [disabled]="deleting()"
-                          (click)="openDelete(travel)"
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  } @empty {
-                    <tr>
-                      <td colspan="5" class="text-center text-secondary py-5">No travels found.</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          }
-        </div>
+                } @empty {
+                  <tr role="row">
+                    <td role="cell" colspan="5" class="cell-empty">No travels found.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
       </div>
-    </div>
 
-    <div class="col-12 col-lg-5">
-      @if (selectedTravel(); as travel) {
-        <aside class="card border-0 shadow-sm">
-          <div class="card-body">
-            <h2 class="h5 fw-bold">{{ travel.title }}</h2>
+      <div class="travels-details" #travelDetails>
+        @if (selectedTravel(); as travel) {
+          <aside class="bo-panel travel-details" aria-labelledby="travel-details-title">
+            <h2 id="travel-details-title" class="travel-details__title" tabindex="-1">
+              {{ travel.title }}
+            </h2>
             @if (travel.description) {
               <p class="text-secondary">{{ travel.description }}</p>
             }
-            <dl class="row small mb-0">
-              <dt class="col-5">Dates</dt>
-              <dd class="col-7">{{ travel.startDate }} – {{ travel.endDate }}</dd>
+            <dl class="travel-details__facts">
+              <dt>Dates</dt>
+              <dd>
+                <span class="text-nowrap">{{ travel.startDate | date: 'mediumDate' }}</span> –
+                <span class="text-nowrap">{{ travel.endDate | date: 'mediumDate' }}</span>
+              </dd>
               @if (travel.durationDays !== null) {
-                <dt class="col-5">Duration</dt>
-                <dd class="col-7">{{ travel.durationDays }} days</dd>
+                <dt>Duration</dt>
+                <dd>{{ travel.durationDays }} days</dd>
               }
-              <dt class="col-5">Capacity</dt>
-              <dd class="col-7">{{ travel.capacity }}</dd>
-              <dt class="col-5">Price</dt>
-              <dd class="col-7">{{ travel.price | currency: 'EUR' : 'symbol' : '1.2-2' }}</dd>
-              <dt class="col-5">Manager</dt>
-              <dd class="col-7">{{ managerLabel(travel.managerId) }}</dd>
+              <dt>Capacity</dt>
+              <dd>{{ travel.capacity }}</dd>
+              <dt>Price</dt>
+              <dd>{{ travel.price | currency: 'EUR' : 'symbol' : '1.2-2' }}</dd>
+              <dt>Manager</dt>
+              <dd>{{ managerLabel(travel.managerId) }}</dd>
             </dl>
-            <hr />
-            <h3 class="h6">Destinations</h3>
+            <h3 class="travel-details__heading">Destinations</h3>
             <ul class="small">
               @for (item of travel.destinations; track item.id) {
                 <li>{{ item.name }}</li>
@@ -453,7 +471,7 @@
                 <li class="text-secondary">None</li>
               }
             </ul>
-            <h3 class="h6">Activities</h3>
+            <h3 class="travel-details__heading">Activities</h3>
             <ul class="small">
               @for (item of travel.activities; track item.id) {
                 <li>{{ item.type }} — {{ item.name }}</li>
@@ -461,7 +479,7 @@
                 <li class="text-secondary">None</li>
               }
             </ul>
-            <h3 class="h6">Accommodations</h3>
+            <h3 class="travel-details__heading">Accommodations</h3>
             <ul class="small">
               @for (item of travel.accommodations; track item.id) {
                 <li>{{ item.type }} — {{ item.name }}</li>
@@ -469,21 +487,19 @@
                 <li class="text-secondary">None</li>
               }
             </ul>
-            <h3 class="h6">Transports</h3>
-            <ul class="small">
+            <h3 class="travel-details__heading">Transports</h3>
+            <ul class="small mb-0">
               @for (item of travel.transports; track item.id) {
                 <li>{{ item.type }} — {{ item.name }}</li>
               } @empty {
                 <li class="text-secondary">None</li>
               }
             </ul>
-          </div>
-        </aside>
-      } @else {
-        <div class="card border-0 shadow-sm">
-          <div class="card-body text-secondary">Select a travel to view details.</div>
-        </div>
-      }
+          </aside>
+        } @else {
+          <div class="bo-panel text-secondary">Select a travel to view details.</div>
+        }
+      </div>
     </div>
   </div>
 </section>

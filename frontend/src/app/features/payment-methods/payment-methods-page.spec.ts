@@ -141,6 +141,52 @@ describe('PaymentMethodsPage', () => {
       ]);
     });
 
+    it('should make the state readable without colour: a word and a check or cross (TP-129)', () => {
+      renderList([method, stripe]);
+
+      const badges = Array.from(host().querySelectorAll<HTMLElement>('tbody .state-badge'));
+      expect(badges.map((badge) => badge.textContent?.trim())).toEqual([
+        'Yes',
+        'Enabled',
+        'No',
+        'Disabled',
+      ]);
+      const icons = badges.map((badge) => badge.querySelector('svg')!);
+      icons.forEach((icon) => expect(icon.getAttribute('aria-hidden')).toBe('true'));
+      // A check (one stroke) for on, a cross (two strokes) for off.
+      expect(icons.map((icon) => icon.querySelector('path')?.getAttribute('d'))).toEqual([
+        'M5 12.5l4.5 4.5L19 7.5',
+        'M5 12.5l4.5 4.5L19 7.5',
+        'M7 7l10 10M17 7L7 17',
+        'M7 7l10 10M17 7L7 17',
+      ]);
+    });
+
+    it('should give the table explicit roles and label each data cell (TP-129)', () => {
+      renderList([method]);
+
+      const table = find('table');
+      expect(table.getAttribute('role')).toBe('table');
+      expect(table.classList).toContain('data-table--stack');
+      const cells = Array.from(table.querySelectorAll('tbody tr td'));
+      expect(cells.map((cell) => cell.getAttribute('role'))).toEqual(Array(5).fill('cell'));
+      expect(cells.map((cell) => cell.getAttribute('data-label'))).toEqual([
+        null,
+        'Display name',
+        'Available',
+        'Enabled',
+        null,
+      ]);
+    });
+
+    it('should keep one full-width empty row (TP-129)', () => {
+      renderList([]);
+
+      const cell = find('tbody tr td');
+      expect(cell.getAttribute('colspan')).toBe('5');
+      expect(cell.classList).toContain('cell-empty');
+    });
+
     it('should render an empty state', () => {
       renderList([]);
 

@@ -943,6 +943,60 @@ describe('UsersPage', () => {
       expect(button('Confirm deletion')?.disabled).toBe(false);
     });
 
+    it('should give the users table explicit roles and label each data cell (TP-129)', () => {
+      render();
+
+      const table = element().querySelector('table')!;
+      expect(table.getAttribute('role')).toBe('table');
+      expect(table.classList).toContain('data-table--stack');
+      const firstRow = element().querySelector('tbody tr')!;
+      const cells = Array.from(firstRow.querySelectorAll('td'));
+      expect(cells.map((cell) => cell.getAttribute('role'))).toEqual(Array(5).fill('cell'));
+      expect(cells.map((cell) => cell.getAttribute('data-label'))).toEqual([
+        null,
+        'Email',
+        'Role',
+        'Created',
+        null,
+      ]);
+    });
+
+    it('should keep one full-width empty row when no user matches (TP-129)', () => {
+      render({ ...userPage, content: [], totalElements: 0 });
+
+      const cell = element().querySelector('tbody tr td')!;
+      expect(cell.textContent?.trim()).toBe('No users found.');
+      expect(cell.getAttribute('colspan')).toBe('5');
+      expect(cell.classList).toContain('cell-empty');
+    });
+
+    it('should make "Reassign and delete" a filled danger button and show the chosen manager (TP-129)', async () => {
+      deleteManagerWithTravels();
+      managerTravelResponse$.next([{} as Travel]);
+      managerListResponse$.next([users[0], replacementManager]);
+      managerListResponse$.complete();
+      fixture.detectChanges();
+      // ngModel writes the select's value in a microtask after change detection.
+      await fixture.whenStable();
+
+      const reassign = button('Reassign and delete')!;
+      expect(reassign.classList).toContain('btn-danger');
+      expect(button('Cancel', confirmation()!)?.classList).toContain('btn-outline-secondary');
+      expect(confirmation()?.classList).toContain('confirm-panel');
+
+      const picker = element().querySelector<HTMLSelectElement>('#replacement-manager')!;
+      expect(picker.options[picker.selectedIndex]?.textContent?.trim()).toBe(
+        'Select a travel manager',
+      );
+      type('#replacement-manager', 'user-3');
+      await fixture.whenStable();
+      expect(picker.value).toBe('user-3');
+      expect(picker.options[picker.selectedIndex]?.textContent?.trim()).toBe('Jane Manager (jane)');
+
+      click(reassign);
+      expect(reassignCalls).toEqual([{ fromManagerId: 'user-1', toManagerId: 'user-3' }]);
+    });
+
     it('should show a reassign error and let the admin try again', () => {
       deleteManagerWithTravels();
       managerTravelResponse$.next([{} as Travel]);
