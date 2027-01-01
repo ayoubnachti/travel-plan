@@ -78,6 +78,13 @@ dates are moved back to today + 2 days. It needs `USER_ADMIN_PASSWORD` (from `.e
 ```bash
 USER_ADMIN_PASSWORD=... DEMO_USER_PASSWORD=... ./scripts/demo-data.sh
 ```
+More travels (optional): `scripts/demo-travels.sh` adds 45 upcoming travels. Run `demo-data.sh`
+first. It needs `USER_ADMIN_PASSWORD` and is safe to re-run:
+```bash
+USER_ADMIN_PASSWORD=... ./scripts/demo-travels.sh
+```
+Both scripts take `API_BASE` to target another server (default: the dev gateway,
+`http://127.0.0.1:8080`). There, the past bookings are not marked paid.
 
 ### Start
 ```bash
