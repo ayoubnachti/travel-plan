@@ -57,8 +57,10 @@ Spring Cloud Gateway 5.1.0, Spring Cloud Commons 5.1.0 (load balancer), Compose 
 ## How to run the test
 
 `scripts/failover-test.sh` runs `loadtest/failover.js` in the k6 container (`grafana/k6:2.4.0`):
-6 virtual users loop over `GET /api/users`, `/api/travels/ping`, `/api/bookings/ping` and
-`/api/payment-methods/ping` as the admin. After 15 s it runs the kill command you give it. The
+6 virtual users loop over 5 `GET`s, one per service, as the admin: `/api/users`, `/api/travels/ping`,
+`/api/bookings/ping`, `/api/payment-methods/ping` and, for `catalog`, a search
+(`/api/search/travels?q=sahara&size=5`; `catalog` has no ping route). Search was added in TP-109: the runs
+under "Proof" dated before 2027-01 used the first 4 only. After 15 s it runs the kill command you give it. The
 summary goes to `loadtest/results/<name>.txt` (not committed; the numbers are copied below): every answer counted by service, status and
 replica, the list of non-200 answers with their time, and the k6 summary. The test fails if
 any request failed (`http_req_failed` threshold `rate==0`).
@@ -76,7 +78,7 @@ ssh ubuntu@oci-demo docker start travel-plan-gateway-1
 # Server, deploy outage: recreate every Spring container at once under load (sudo: Compose reads
 # the root-only Vault login files)
 DURATION=3m KILL_AFTER=30 BASE_URL=https://travel.ayoubnachti.dev \
-  scripts/failover-test.sh server-recreate "ssh ubuntu@oci-demo 'cd /opt/travel-plan/app && sudo docker compose up -d --force-recreate --wait discovery discovery-2 gateway user travel booking payment'"
+  scripts/failover-test.sh server-recreate "ssh ubuntu@oci-demo 'cd /opt/travel-plan/app && sudo docker compose up -d --force-recreate --wait discovery discovery-2 gateway user travel booking payment catalog'"
 ```
 
 The server password is `secret/user/admin` in Vault (`docs/ops/vault-server.md`, "Admin commands

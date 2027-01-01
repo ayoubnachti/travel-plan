@@ -30,7 +30,8 @@ app_app_subnet_regex: '10\.250\.25\.\d+'
 # Replicas. The gateway count is shared with the caddy role (one variable in group_vars).
 app_gateway_replicas: "{{ gateway_replicas }}"
 app_service_replicas: 2
-app_spring_memory: 384M
+# 512M with a 60% heap (backend/Dockerfile): about 307M heap, 205M for the rest (TP-109, ADR-021).
+app_spring_memory: 512M
 # The admin dashboard container (static files only).
 app_web_memory: 64M
 # Services with their own Vault AppRole (a login file, an image, 2 replicas).

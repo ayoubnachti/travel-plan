@@ -31,6 +31,8 @@ if [[ -z "${ADMIN_PASSWORD:-}" ]]; then
   ADMIN_PASSWORD="$(grep '^USER_ADMIN_PASSWORD=' .env | cut -d= -f2- || true)"
 fi
 : "${ADMIN_PASSWORD:?set ADMIN_PASSWORD (dev: USER_ADMIN_PASSWORD in .env)}"
+# Passed to Docker by name (-e ADMIN_PASSWORD), so the value is never on a command line.
+export ADMIN_PASSWORD
 DURATION="${DURATION:-60s}"
 KILL_AFTER="${KILL_AFTER:-15}"
 VUS="${VUS:-6}"
@@ -46,7 +48,7 @@ echo "k6 ${K6_IMAGE}: ${VUS} users for ${DURATION} on ${BASE_URL}"
 MSYS_NO_PATHCONV=1 docker run --rm -i --user "$(id -u):$(id -g)" \
   --add-host host.docker.internal:host-gateway \
   -v "${work}:/work" \
-  -e BASE_URL="${BASE_URL}" -e ADMIN_PASSWORD="${ADMIN_PASSWORD}" \
+  -e BASE_URL="${BASE_URL}" -e ADMIN_PASSWORD \
   -e DURATION="${DURATION}" -e VUS="${VUS}" \
   "${K6_IMAGE}" run --out "json=/work/results/${name}.json" /work/failover.js \
   >"${k6_log}" 2>&1 &
@@ -82,7 +84,7 @@ breakdown() {
   echo "Date (UTC):   $(date -u '+%Y-%m-%d %H:%M:%S')"
   echo "Commit:       $(git rev-parse --short HEAD)$(git diff --quiet || echo ' (with local changes)')"
   echo "Target:       ${BASE_URL}"
-  echo "Load:         ${VUS} virtual users for ${DURATION}, each looping over 4 GETs"
+  echo "Load:         ${VUS} virtual users for ${DURATION}, each looping over 5 GETs (one per service)"
   echo "Kill:         ${kill_cmd:-none} (at ${kill_at} UTC, ${KILL_AFTER} s after the start)"
   echo
   echo "## Answers by service, status, replica"
