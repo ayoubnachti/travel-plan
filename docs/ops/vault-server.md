@@ -156,7 +156,8 @@ The role ends with a least-privilege check: each service logs in with a one-use 
 own `secret/<service>/db`, and gets "permission denied" on the next service's path. Since TP-101 the
 ring has 5 services; `catalog` has no database, so its path is `secret/catalog/elasticsearch`
 (`vault_proof_paths`, same as `proof_path` in the dev seed): `payment` must be denied on it, and
-`catalog` must be denied on `secret/user/db`. Not yet run on the server.
+`catalog` must be denied on `secret/user/db`. Passed on the server on 2027-01-01 (the role stops
+the run if it fails).
 
 ## Exceptions to ADR-017
 

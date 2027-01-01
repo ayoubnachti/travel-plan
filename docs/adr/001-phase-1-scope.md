@@ -1,6 +1,6 @@
 # ADR-001: Phase 1 scope
 
-- **Status:** Accepted (amended 2026-12-18 in TP-38: Dec 11 scope cut; amended 2026-12-20 in TP-99: one repository for both phases, see the end)
+- **Status:** Accepted (amended 2026-12-18 in TP-38: Dec 11 scope cut; amended 2026-12-20 in TP-99: one repository for both phases; amended 2027-01-01 in TP-109: audits done, auto-deploy on again, see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -76,7 +76,7 @@ The Context says that phase 2 lives in its own repository. This changes: **phase
 **How we keep phase 1 safe.**
 
 - Phase 1 is the tag `travel-plan-v1.0`. Its code can always be read and deployed from there.
-- The server stays on that tag until the phase 1 audits end. The automatic deploy is paused ([deploy.md](../ops/deploy.md#deploy-pause-tp-99)).
+- The server stays on that tag until the phase 1 audits end. The automatic deploy is paused ([deploy.md](../ops/deploy.md#jenkins)).
 - A phase 1 fix starts from the tag, not from `main`.
 
 **Not adopted: a second repository.** It separates the two phases clearly, but it costs days we do not have.
@@ -84,3 +84,7 @@ The Context says that phase 2 lives in its own repository. This changes: **phase
 **What it costs.** `main` no longer shows phase 1 alone. For the phase 1 audit, use the tag.
 
 The rest of this ADR does not change. The phase 2 endpoints, events and pages are in [contracts.md](../contracts.md).
+
+## Amendment (TP-109, 2027-01-01): audits done
+
+The phase 1 audits are done. The server runs phase 2 since 2027-01-01, and the automatic deploy is on again.

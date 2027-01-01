@@ -12,7 +12,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 3. Passwords live in Vault. Each service gets only its own Vault login (AppRole) and reads only its own secrets.
 4. The databases are provisioned from Vault: one database and one user per service, and a user can't open another service's database.
 5. A second run changes nothing (`changed=0`). The last task calls the public URL, so a run only passes if the app really answers.
-6. Jenkins deploys every green build of `main` with the same playbook (**paused since 2026-12-20**, see [Deploy pause](#deploy-pause-tp-99)). It holds only the deploy SSH key, no Vault token: creating a Vault login is the same as using it, so only the root token does that.
+6. Jenkins deploys every green build of `main` with the same playbook (paused from 2026-12-20 to 2027-01-01, during the phase 1 audits, see [Jenkins](#jenkins)). It holds only the deploy SSH key, no Vault token: creating a Vault login is the same as using it, so only the root token does that.
 
 ## What runs
 
@@ -23,7 +23,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 | Images | `travel-plan/<service>:<commit, 12 chars>` (7 Spring services with `catalog` + `web`), built with `docker compose build`, only when missing |
 | Compose file | `/opt/travel-plan/app/compose.yaml`, from `roles/app/templates/compose.yaml.j2`. Project `travel-plan` |
 | Containers | `travel-plan-discovery-1`, `travel-plan-discovery-2` (two Eureka peers, TP-28), `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment,catalog}-1/2`, `travel-plan-{postgres,neo4j,elasticsearch,rabbitmq}-1`, `travel-plan-web-1`, `travel-plan-{tempo,grafana}-1` (TP-32, on `obs` only, no published port) |
-| Memory limits | Spring services 384M each (`app_spring_memory`), data stores: [data-stores.md](data-stores.md#memory-measured-in-dev-2026-12-06-idle). Tempo 512M (`app_tempo_memory`). Grafana 768M (`app_grafana_memory`): raised from 512M on 2026-12-19, because it used 477 MiB of 512 MiB (93%) at idle, 22 min after start (no restart, not OOM-killed). Elasticsearch 1G (heap 512m, same as dev), `catalog` 384M like the others: not measured on the server yet (TP-101 step 6). Measurements: [server-baseline.md](server-baseline.md) |
+| Memory limits | Spring services 384M each (`app_spring_memory`), data stores: [data-stores.md](data-stores.md#memory-measured-in-dev-2026-12-06-idle). Tempo 512M (`app_tempo_memory`). Grafana 768M (`app_grafana_memory`): raised from 512M on 2026-12-19, because it used 477 MiB of 512 MiB (93%) at idle, 22 min after start (no restart, not OOM-killed). Elasticsearch 1G (heap 512m, same as dev), `catalog` 384M like the others: measured on the server on 2027-01-01, Elasticsearch at 88%, `catalog` at 83% ([server-baseline.md](server-baseline.md#measured-2027-01-01-phase-2)). Measurements: [server-baseline.md](server-baseline.md) |
 | Networks | `travel-plan-edge` (Caddy + gateways + web, made by the caddy role), `travel-plan_app` (fixed subnet `10.250.25.0/24`), `travel-plan-data` (internal, made by the vault role), `travel-plan_obs` |
 | Vault logins | `/opt/travel-plan/app/vault/<service>.env` (root only, `0600`): role_id + secret_id of that service only |
 | Data store passwords | `/opt/travel-plan/app/secrets/{postgres_password,neo4j_auth,grafana_admin_password,elastic_password}` (`0400`, owned by the container user; Grafana uid 472, Elasticsearch uid 1000), from Vault `secret/infra/*` |
@@ -118,55 +118,55 @@ Trace check on the server, same day: both traces checked, proof A (gateway → `
 (a travel delete through RabbitMQ to booking), see
 [observability.md](../observability.md#server-proof-2026-12-19).
 
-## Deploy pause (TP-99)
-
-Since 2026-12-20 Jenkins does not deploy `main`. Phase 2 is merged there, and the server must keep
-showing phase 1 until its audits end. Builds, tests and SonarQube still run on `main`. Only the
-`Deploy` stage is skipped.
-
-**While it is paused, every run by hand needs the phase 1 tag.** `app_version` is `main` by default,
-so a run without it would put phase 2 on the server. This also applies to the commands in the other
-sections of this page:
-
-```bash
-scripts/ansible.sh ansible-playbook deploy.yml --check --diff -e app_version=travel-plan-v1.0
-scripts/ansible.sh ansible-playbook deploy.yml --diff -e app_version=travel-plan-v1.0
-```
-
-**Since TP-101 the roles deploy phase 2** (`catalog`, Elasticsearch, the PayPal check). Run against
-`-e app_version=travel-plan-v1.0`, they would try to build `catalog` from a checkout that has no
-`backend/catalog`. A real run by hand for phase 1 must therefore use the playbook of the tag too
-(`git worktree add ../tp-v1 travel-plan-v1.0`, run `scripts/ansible.sh` from there). A dry run
-(`--check`) of the current roles with the tag is fine: it builds nothing.
-
-**To turn it back on**, after the audits: set `AUTO_DEPLOY = 'true'` at the top of the `Jenkinsfile`
-in a PR, and remove this section. Before merging, do the root-token run that phase 2 needs (new
-service, new secrets): Jenkins can't do it (Known limits). See
-[First deploy of phase 2](#first-deploy-of-phase-2-tp-101-not-done-yet).
-
-## First deploy of phase 2 (TP-101, not done yet)
+## First deploy of phase 2 (TP-101, done 2027-01-01)
 
 New on the server: Elasticsearch, `catalog` × 2, its AppRole and secrets (`secret/catalog/rabbitmq`,
 and copies of the Elasticsearch and Neo4j logins), `secret/infra/elasticsearch`,
 `secrets/elastic_password`, the RabbitMQ user `catalog_svc`, and the Spring health check
-`start_period` of 120 s. All of it needs one root-token run of `site.yml --tags vault,app`.
+`start_period` of 120 s. All of it needs one root-token run of `site.yml --tags vault,app`. Jenkins
+can't do it (Known limits).
 
-1. Dry run (no change on the server; allowed while the phase 1 audits are open):
-   ```bash
-   ssh ubuntu@oci-demo true
-   read -rsp 'Vault root token: ' VAULT_TOKEN && export VAULT_TOKEN && echo
-   scripts/ansible.sh ansible-playbook site.yml --tags vault,app --check --diff -e app_version=travel-plan-v1.0
-   unset VAULT_TOKEN
-   ```
-   It stops in the vault role at *"secret/payment/paypal is missing"* until step 2 is done: the
-   app role is then not checked. To see the app role's diff anyway, run the same command with
-   `--tags app`.
-2. After the audits, write the PayPal sandbox app by hand ([vault-server.md](vault-server.md#paypal-tp-101)).
-3. Real run, with the phase 2 commit (not the tag), then a second run that must give `changed=0`:
-   ```bash
-   scripts/ansible.sh ansible-playbook site.yml --tags vault,app --diff -e app_version=<phase 2 commit>
-   scripts/ansible.sh ansible-playbook site.yml --tags vault,app --diff -e app_version=<phase 2 commit> 2>&1 | tail -n 45
-   ```
+Done on 2027-01-01 from the laptop, with the root token and commit `338d1fd`. The PayPal sandbox app
+must be in Vault first, written by hand ([vault-server.md](vault-server.md#paypal-tp-101)). Then a
+dry run, a real run and a second run, all with the phase 2 commit (not the tag):
+
+```bash
+ssh ubuntu@oci-demo true
+read -rsp 'Vault root token: ' VAULT_TOKEN && export VAULT_TOKEN && echo
+scripts/ansible.sh ansible-playbook site.yml --tags vault,app --check --diff -e app_version=<phase 2 commit>   # dry run
+scripts/ansible.sh ansible-playbook site.yml --tags vault,app --diff -e app_version=<phase 2 commit>           # real run
+scripts/ansible.sh ansible-playbook site.yml --tags vault,app --diff -e app_version=<phase 2 commit> 2>&1 | tail -n 45   # second run: changed=0
+unset VAULT_TOKEN
+```
+
+The 4 phase 1 databases (4 users, 2 travels, 2 bookings) were dropped first, on purpose and without
+a backup. So all migrations ran on empty databases.
+
+Proof:
+
+```
+dry run:    oci-demo : ok=43   changed=2    unreachable=0    failed=0    skipped=36   rescued=0    ignored=0
+real run:   oci-demo : ok=63   changed=14   unreachable=0    failed=0    skipped=16   rescued=0    ignored=0
+second run: oci-demo : ok=54   changed=0    unreachable=0    failed=0    skipped=25   rescued=0    ignored=0
+```
+
+```
+user: user_db ok | travel_db denied
+travel: travel_db ok | booking_db denied
+booking: booking_db ok | payment_db denied
+payment: payment_db ok | user_db denied
+RabbitMQ: vhost travel-plan, admin + 4 service users, no guest
+Neo4j: 8 uniqueness constraints
+```
+
+- 22 containers up, no restart, no OOM kill. Flyway: user V3, travel V5, booking V5, payment V2.
+- 11 queues with 2 consumers each, 11 dead-letter queues, all empty.
+- TLS: Let's Encrypt, valid until 2027-03-09. HTTP answers 308 to HTTPS. HSTS, `nosniff` and `DENY`
+  present, no `Server` header.
+- `demo-data.sh` against the server: both republish calls passed. Traveler one is offered Last
+  Minute, traveler four Sahara Adventure, each with its reasons.
+- By hand in the browser (Ayoub): search, one sandbox card payment, its refund.
+- Memory: [server-baseline.md](server-baseline.md#measured-2027-01-01-phase-2).
 
 ## Deploy another commit by hand
 
@@ -183,7 +183,8 @@ cache is kept) and recreates the Spring containers.
 ## Jenkins
 
 The `Deploy` stage in the `Jenkinsfile` runs only on `main`, after every other stage is green, and only
-when `AUTO_DEPLOY` is `'true'` ([paused](#deploy-pause-tp-99) since 2026-12-20).
+when `AUTO_DEPLOY` is `'true'`. It was paused from 2026-12-20 to 2027-01-01, during the phase 1
+audits. To pause it again, set `AUTO_DEPLOY = 'false'` in a PR.
 It calls `scripts/ci-deploy.sh`, which runs `deploy.yml` in the same pinned Ansible image as `scripts/ansible.sh`:
 
 | | Laptop (`scripts/ansible.sh`) | Jenkins (`scripts/ci-deploy.sh`) |
@@ -386,6 +387,7 @@ No `Server` header, also not from the `web` container's own Caddy (removed by th
 | `Check Vault is unsealed` fails | Vault sealed (reboot or restart) | `scripts/vault-unseal.sh`, then re-run |
 | `Check the admin dashboard answers through Caddy` fails | `web` not healthy, or the Caddy site file still sends `/` to the gateways | `docker ps` (web healthy?), then `site.yml --tags caddy` (the site file is only written by `site.yml`, not `deploy.yml`) |
 | `Check the app answers through Caddy` fails after 12 tries | A service did not register in Eureka, or Caddy can't reach the gateways | `docker ps` (all healthy?), `docker logs travel-plan-gateway-1`, `docker network inspect travel-plan-edge` (Caddy listed?) |
+| `Read the secrets engines` fails, output hidden | `VAULT_TOKEN` is wrong or was pasted badly | Set it again. Git Bash: paste with right-click or Shift+Insert, not Ctrl+V. Check: `echo "${#VAULT_TOKEN}"` prints 28 |
 | `Stop if the Vault token is not valid` fails | `VAULT_TOKEN` is wrong, expired or from another Vault (TP-43). No Vault login, password file or data store was changed | `echo "${#VAULT_TOKEN}"` (0 or an unexpected length = wrong variable), set the right token, re-run |
 | Provisioning `FAIL Vault read <path> <field> failed` or `FAIL Vault value <path> <field> is empty` | The token can't read that secret, or the secret is missing or empty in Vault. All values are read before anything is written, so PostgreSQL and RabbitMQ were not changed (TP-43, after the Dec 16 incident) | Check the token as above; `vault kv get <path>` with the root token; re-seed the secret (vault role), then re-run |
 | Provisioning `FAIL ...` lines | The proof found a problem | Re-run with `-e app_no_log=false` to see the error. That prints passwords: never keep that output |

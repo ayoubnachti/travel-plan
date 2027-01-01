@@ -106,4 +106,4 @@ name in large text. A photo that fails to load gets the same cover.
   drawer, search suggestions, a form and a delete panel. `prefers-reduced-motion` removes the
   transitions and the smooth scroll.
 - Outside requests on login, browse and travel details: only `www.sandbox.paypal.com` (PayPal SDK).
-- Firefox: not checked yet.
+- Firefox: checked by hand by Ayoub, 2027-01-01.

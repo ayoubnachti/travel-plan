@@ -1,7 +1,8 @@
 # Server baseline (OCI instance)
 
 Measured 2026-12-02 (TP-3), before Travel-Plan was deployed. Raw output: `free -h`, `df -h /`, `nproc`, `docker stats --no-stream`.
-Measured again on 2026-12-19, with Travel-Plan running: see the last section.
+Measured again on 2026-12-19, with Travel-Plan running: see [Measured 2026-12-19](#measured-2026-12-19-travel-plan-running-after-tp-32).
+Measured again on 2027-01-01, with phase 2 running: see the last section, [Measured 2027-01-01 (phase 2)](#measured-2027-01-01-phase-2).
 
 ## Explain it in the audit
 
@@ -15,7 +16,10 @@ Measured again on 2026-12-19, with Travel-Plan running: see the last section.
 6. **Measured again on 2026-12-19,** with everything running: about 11.9 GiB used by containers
    (Travel-Plan 5.4 GiB, CI 3.9 GiB, buy-01 2.6 GiB). Grafana was at 93% of its 512M at idle, so its
    limit is now 768M. The Spring services sit at 68–95% of their 384M at idle (`user` is the
-   highest): a JVM sizing fact, not changed in TP-38.
+   highest): a JVM sizing fact, not changed in TP-38. **Measured again on 2027-01-01, with phase 2**
+   ([last section](#measured-2027-01-01-phase-2)): Travel-Plan uses 7.2 GiB of its 9.8 GiB limits
+   (22 containers). `user`, `travel`, `booking` and `payment` sit at 93–96% of their 384M, `catalog`
+   at 83%, Elasticsearch at 88% of 1G. The host had 8.2 GiB available and 1.7 of 4 GiB swap used.
 
 ## Host
 
@@ -60,7 +64,7 @@ About 2.5 GiB freed for Travel-Plan.
 
 ## Notes for capacity planning
 
-- Travel-Plan runs everything ×2 (ADR-003). buy-01's Spring services use 450–620 MiB each, so 12+ JVMs plus PostgreSQL, Neo4j, RabbitMQ, Vault and the observability stack need several GiB; this is an estimate, measured for real when the stack first runs (TP-5/TP-25) and when deciding on-demand agents (CI8, Dec 4). Measured: Travel-Plan uses 5.4 GiB (2026-12-19, last section).
+- Travel-Plan runs everything ×2 (ADR-003). buy-01's Spring services use 450–620 MiB each, so 12+ JVMs plus PostgreSQL, Neo4j, RabbitMQ, Vault and the observability stack need several GiB; this is an estimate, measured for real when the stack first runs (TP-5/TP-25) and when deciding on-demand agents (CI8, Dec 4). Measured: Travel-Plan uses 5.4 GiB ([2026-12-19](#measured-2026-12-19-travel-plan-running-after-tp-32)) and 7.2 GiB with phase 2 ([2027-01-01](#measured-2027-01-01-phase-2)).
 - 4 vCPU is the tighter limit during builds: hence at most 2 parallel module builds in CI (TP-7).
 - If memory runs short, the next lever is stopping the buy-01 application (decision for later, not taken here).
 
@@ -88,9 +92,9 @@ change. Used / limit as Docker reports them.
 | `travel-plan-web-1` | 14.4 MiB | 64M | 22% |
 | **Total (19 containers)** | **5.4 GiB** | **7.8 GiB** | |
 
-Added by phase 2 (TP-101, in the app role, not deployed yet). **Dev numbers, not server numbers:**
+Added by phase 2 (TP-101). **Dev numbers, not server numbers:**
 Docker Desktop, 4 CPU / 5.8 GiB, 2026-12-21, `docker stats --no-stream` with the dev stack idle.
-Server numbers come with the first real phase 2 deploy (L11).
+Server numbers: [Measured 2027-01-01 (phase 2)](#measured-2027-01-01-phase-2).
 
 | Container (dev) | Used | Limit | % of limit |
 |---|---|---|---|
@@ -117,3 +121,32 @@ Notes:
   (`app_grafana_memory`, [deploy.md](deploy.md), "Memory limits").
 - **The Spring services sit at 68–95% of their 384M at idle**; `user` is the highest at 95%. This is
   a JVM sizing fact to record, not changed in TP-38.
+
+## Measured 2027-01-01 (phase 2)
+
+First phase 2 deploy, commit `338d1fd`. `docker stats --no-stream`, 39 minutes after the start,
+before the demo data. Used / limit as Docker reports them.
+
+| Container | Used | Limit | % of limit |
+|---|---|---|---|
+| `travel-plan-user-1`, `-user-2` | 366.3, 366.7 MiB | 384M each | 95%, 96% |
+| `travel-plan-travel-1`, `-travel-2` | 365.6, 366.0 MiB | 384M each | 95%, 95% |
+| `travel-plan-booking-1`, `-booking-2` | 366.2, 367.5 MiB | 384M each | 95%, 96% |
+| `travel-plan-payment-1`, `-payment-2` | 356.6, 355.4 MiB | 384M each | 93%, 93% |
+| `travel-plan-catalog-1`, `-catalog-2` | 318.1, 317.3 MiB | 384M each | 83%, 83% |
+| `travel-plan-discovery-1`, `-discovery-2` | 273.2, 299.3 MiB | 384M each | 71%, 78% |
+| `travel-plan-gateway-1`, `-gateway-2` | 286.7, 276.7 MiB | 384M each | 75%, 72% |
+| `travel-plan-elasticsearch-1` | 905.2 MiB | 1G (heap 512m) | 88% |
+| `travel-plan-neo4j-1` | 680.8 MiB | 1G | 66% |
+| `travel-plan-grafana-1` | 409.4 MiB | 768M | 53% |
+| `travel-plan-tempo-1` | 326.4 MiB | 512M | 64% |
+| `travel-plan-postgres-1` | 186.3 MiB | 512M | 36% |
+| `travel-plan-rabbitmq-1` | 156.3 MiB | 512M | 31% |
+| `travel-plan-vault` | 60.1 MiB | 256M | 23% |
+| `travel-plan-web-1` | 17.9 MiB | 64M | 28% |
+| **Total (22 containers)** | **7.2 GiB** | **9.8 GiB** | |
+
+Host: 15 of 23 GiB used, 8.2 GiB available, 1.7 of 4 GiB swap used.
+
+Elasticsearch and `catalog` are now measured on the server, not only in dev. `app_spring_memory`
+is not changed here.
