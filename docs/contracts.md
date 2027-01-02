@@ -557,7 +557,7 @@ message, and no suggestions. `travel` does not depend on `catalog`.
 - **Queues:** `<reader>.<event>`, with a dash for the dot: `booking.travel-saved`,
   `catalog.travel-saved`. Failed messages go to `<queue>.dlq` through `<reader>.dlx`.
 - **Sending:** through the outbox, in the same transaction as the change. Properties as in phase 1
-  ([travel-events.md](travel-events.md#the-contract)).
+  ([travel-events.md](travel-events.md#traveldeleted-contract)).
 - **Reading:** a message can come twice, late, or in the wrong order. Handle each `eventId` once.
 
 ### travel.saved (from `travel`, L4)
@@ -689,10 +689,79 @@ Paths and access are set, because the gateway routes are made in L3. Fields can 
   profiles only when the traveler has a pending or confirmed booking on one of their travels. Past trips
   are confirmed bookings whose copied end date is before today;
   the preferred method is the most used non-null payment method, or null when there is none.
-- `GET /api/stats/managers/me` (L10): the manager's dashboard. Manager. Income, trips, travelers,
-  ratings per travel.
-- `GET /api/stats/admin` (L10): the admin's dashboard. `ADMIN`. Income per month, top managers, top
-  travels, number of organized travels.
+- `GET /api/stats/managers/me` (L10): the caller's own dashboard. `TRAVEL_MANAGER` or `ADMIN` (an
+  admin gets their own numbers, usually zeros); `TRAVELER` **403**. Fields (TP-108,
+  `DashboardModels.ManagerDashboard`):
+  - `totalIncome`: the sum of the 12 `monthlyIncome` values.
+  - `monthlyIncome`: always 12 `{ "month": "YYYY-MM", "income" }`, oldest first, the current UTC month
+    last, `0.00` for a month without income.
+  - `travelCount`: the caller's travels that are not deleted (the length of `travels`).
+  - `travelerCount`: distinct users with a `CONFIRMED` booking on those travels (deleted users left out).
+  - `travels`: `[{ "travelId", "title", "startDate", "endDate", "income", "averageRating",
+    "ratingCount" }]`, latest start first. `income` covers the same 12 months; `averageRating` has 2
+    decimals, or is `null` without ratings.
+
+  ```json
+  {
+    "totalIncome": 350.00,
+    "monthlyIncome": [
+      { "month": "2026-02", "income": 0.00 },
+      { "month": "2026-12", "income": 100.00 },
+      { "month": "2027-01", "income": 250.00 }
+    ],
+    "travelCount": 2,
+    "travelerCount": 2,
+    "travels": [
+      { "travelId": "3f0d1c7e-1a52-4f7b-8a0e-5d2c9b7e6f10", "title": "Desert week",
+        "startDate": "2027-03-10", "endDate": "2027-03-16", "income": 200.00,
+        "averageRating": null, "ratingCount": 0 },
+      { "travelId": "8a4e2b90-7c1d-4e3f-9a5b-6c7d8e9f0a1b", "title": "Atlas Mountains",
+        "startDate": "2026-12-20", "endDate": "2027-01-05", "income": 150.00,
+        "averageRating": 4.5, "ratingCount": 2 }
+    ]
+  }
+  ```
+
+  (`monthlyIncome` is shortened here: the answer always has 12 entries.)
+- `GET /api/stats/admin` (L10): the admin's dashboard. `ADMIN`; others **403**. Fields
+  (`DashboardModels.AdminDashboard`):
+  - `monthlyIncome`: 12 months of every manager's income, as above.
+  - `travelCount`: all travels that are not deleted.
+  - `managers`: `[{ "managerId", "score", "income", "completedTrips", "averageRating", "ratingCount",
+    "reportCount", "travelCount" }]`, one per manager with at least one travel that is not deleted,
+    best `score` first (same score: higher `income`, then `managerId`). The score rule:
+    [booking-api.md](booking-api.md#manager-score).
+  - `topTravels`: at most 5 `[{ "travelId", "title", "managerId", "income", "averageRating",
+    "ratingCount" }]`, highest 12-month income first; travels without income are left out.
+  - `recentTravels`: at most 10 `[{ "travelId", "title", "managerId", "startDate", "endDate" }]`,
+    latest start first.
+
+  ```json
+  {
+    "monthlyIncome": [
+      { "month": "2026-02", "income": 0.00 },
+      { "month": "2027-01", "income": 650.00 }
+    ],
+    "travelCount": 5,
+    "managers": [
+      { "managerId": "c1a5d7f0-2b3c-4d5e-8f90-a1b2c3d4e5f6", "score": 85.0, "income": 350.00,
+        "completedTrips": 1, "averageRating": 4.5, "ratingCount": 2, "reportCount": 1, "travelCount": 2 }
+    ],
+    "topTravels": [
+      { "travelId": "3f0d1c7e-1a52-4f7b-8a0e-5d2c9b7e6f10", "title": "Desert week",
+        "managerId": "c1a5d7f0-2b3c-4d5e-8f90-a1b2c3d4e5f6", "income": 200.00,
+        "averageRating": null, "ratingCount": 0 }
+    ],
+    "recentTravels": [
+      { "travelId": "3f0d1c7e-1a52-4f7b-8a0e-5d2c9b7e6f10", "title": "Desert week",
+        "managerId": "c1a5d7f0-2b3c-4d5e-8f90-a1b2c3d4e5f6", "startDate": "2027-03-10",
+        "endDate": "2027-03-16" }
+    ]
+  }
+  ```
+
+  Income in both: `amount_paid` of `CONFIRMED` bookings created in the 12 months, on travels that are
+  not deleted. A cancelled booking does not count ([booking-api.md](booking-api.md#statistics-tp-108)).
 
 ### Recommendations (`catalog`, L9)
 

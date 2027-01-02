@@ -5,7 +5,7 @@ subscribes to a travel, pays for it if it is not free, sees their trips and canc
 an `ADMIN` can still add a traveler as in phase 1 (ADR-002). Lives in
 the `booking` service, behind the gateway at `https://travel.ayoubnachti.dev/api/bookings` (dev:
 `http://127.0.0.1:8080/api/bookings`). Contract: [contracts.md](contracts.md) sections 4 and 9.
-Login and tokens: [auth.md](auth.md). Tables: [schema.md](schema.md#booking_db-tp-18-tp-103). Error
+Login and tokens: [auth.md](auth.md). Tables: [schema.md](schema.md#booking_db-tp-18-tp-103-tp-107). Error
 format: ADR-020. Cross-service consistency: ADR-005.
 
 ## Explain it in the audit
@@ -496,91 +496,67 @@ read right after the delete can still show the old state.
 
 ## Statistics (TP-108)
 
-Both endpoints require an access token. Statistics are calculated using plain SQL
-against `booking_db`; no HTTP calls to `travel`, `user` or `payment` are made.
+The L10 dashboards: `DashboardStatsController`, `DashboardStatsService`, `DashboardStatsRepository`.
+Exact fields and examples: [contracts.md](contracts.md#statistics-booking) section 8. Plain SQL on
+`booking_db` (`bookings`, `travel_copies`, `feedback`, `reports`), one query per figure whatever the
+number of managers or travels; no call to `travel`, `user` or `payment`. 401 without a token.
 
-### Income definition
+| Endpoint | Who | What |
+|---|---|---|
+| `GET /api/stats/managers/me` | `TRAVEL_MANAGER`, `ADMIN` (role hierarchy); `TRAVELER` 403 | the caller's own travels |
+| `GET /api/stats/admin` | `ADMIN`; others 403 | every manager |
 
-Income is the sum of `bookings.amount_paid` for bookings with status `CONFIRMED`.
+### Income
 
-- `CANCELLED` and `PENDING` bookings are excluded.
-- Monthly income is grouped by the UTC calendar month of `bookings.created_at`.
-  Bookings are currently created directly as `CONFIRMED`; there is no `confirmed_at` column.
-- Monthly series contain the current UTC month and previous 11 months, oldest first.
-  Months without income have a value of zero.
-- Unless explicitly described as lifetime data, income statistics cover the last 12 months.
-- Upcoming bookings cancelled after user deletion are cancelled without a refund.
-  They are excluded because their status becomes `CANCELLED`.
+- **Income = `amount_paid` of `CONFIRMED` bookings.** A `CANCELLED` booking does not count, even
+  though its `amount_paid` stays after the refund; a `PENDING` one does not count either.
+- **The window:** the last 12 UTC calendar months, the current one included, from the service's
+  `Clock`. A booking counts in the month of its `created_at` (UTC): the month it was made, which is
+  also when it was paid (a `PENDING` booking is confirmed seconds later). There is no `confirmed_at`.
+- `monthlyIncome` always has 12 entries, oldest first, `0.00` for a month without income.
+  `totalIncome` (manager) is their sum. Every income in both answers uses the same 12 months.
+- Amounts have 2 decimals, averages 2 decimals, the score 1 decimal.
+
+### Deleted travels and users
+
+- **A deleted travel (`travel_copies.deleted_at` set) is left out everywhere**: income, counts,
+  `travels`, `topTravels`, `recentTravels`, and a manager whose travels are all deleted is not in
+  `managers`. Its bookings were cancelled by the `travel.deleted` consumer anyway.
+- Income, ratings and completed trips follow the copy's **current** `manager_id`: a reassigned
+  travel's history moves to the new manager. No ownership history is kept.
+- `travelerCount` leaves out deleted users (`user_id` null). Their upcoming bookings were cancelled
+  by `user.deleted` without a refund, so they no longer count as income.
 
 ### Manager dashboard
 
-`GET /api/stats/managers/me`
-
-Requires `TRAVEL_MANAGER`. The manager is identified from the authenticated principal.
-Other roles receive `403`.
-
-Response fields:
-
-- `totalIncome`: confirmed booking income for the manager's travels during the last 12 months.
-- `monthlyIncome`: 12 monthly income values, oldest first.
-- `travelCount`: lifetime number of organized travels, including deleted travels.
-- `travelerCount`: lifetime number of distinct travelers with confirmed bookings
-  on the manager's travels. Cancelled bookings and anonymized users are excluded.
-- `travels`: one entry per organized travel, including deleted travels. Each entry has
-  `travelId`, `title`, `startDate`, `endDate`, `income`, `averageRating` and `ratingCount`.
-  Travel income covers the last 12 months. Ratings include all feedback; `averageRating`
-  is `null` and `ratingCount` is `0` when no ratings exist.
+`travelCount` and `travels` are the caller's travels that are not deleted, latest start first, each
+with its 12-month income and all its ratings (`averageRating` `null`, `ratingCount` 0 without any).
+`travelerCount`: distinct users with a `CONFIRMED` booking on them, whenever it was made.
 
 ### Admin dashboard
 
-`GET /api/stats/admin`
-
-Requires `ADMIN`. Other roles receive `403`.
-
-Response fields:
-
-- `monthlyIncome`: 12 monthly income values, oldest first.
-- `managers`: all managers ranked by score, descending. Each entry has `managerId`,
-  `score`, `income`, `averageRating`, `ratingCount`, `reportCount` and `travelCount`.
-- `topTravels`: up to five travels with the highest confirmed booking income during
-  the last 12 months. Each entry has `travelId`, `title`, `managerId`, `income`,
-  `averageRating` and `ratingCount`.
-- `travelCount`: lifetime number of travels organized by all managers, including deleted ones.
-- `recentTravels`: up to ten travels ordered by `startDate` descending, including deleted
-  travels. Each entry has `travelId`, `title`, `managerId`, `startDate`, `endDate` and `deleted`.
+`monthlyIncome` of all managers, `travelCount` of all travels that are not deleted, `managers` ranked
+by score, the 5 `topTravels` by 12-month income (travels without income left out) and the 10
+`recentTravels` by start date.
 
 ### Manager score
 
-The approved manager score formula is:
+`DashboardStatsService.score`, 0 to 100, one decimal:
 
-    score = max(0,
-        (averageRating / 5) * 50
-        + (managerIncome / bestManagerIncome) * 50
-        - reportCount * 10
-    )
+    score = clamp(50 x R + 30 x I + 20 x T - 10 x min(C, 5), 0, 100)
 
-Rules:
+| Part | Value | 0 when |
+|---|---|---|
+| R | average rating / 5, all feedback on the manager's travels | no ratings |
+| I | the manager's 12-month income / the best manager's | nobody earned |
+| T | completed trips / the most completed trips of any manager | nobody completed one |
+| C | reports with `target_type = 'MANAGER'` on this manager, at most 5 count | no reports |
 
-- The rating contribution is zero when the manager has no ratings.
-- The income contribution is zero when the manager has no income or no manager has income.
-- `bestManagerIncome` is the highest last-12-month income among all managers in the ranking.
-- `reportCount` includes every report targeting the manager
-  (`target_type = 'MANAGER'`) and every report targeting one of the manager's travels
-  (`target_type = 'TRAVEL'`). No report status or validity filter is applied.
-- The score cannot be negative and has a maximum of 100.
-- Ratings include all feedback for the manager's travels.
-
-### Historical attribution and deleted travels
-
-Travel history is retained in `travel_copies`, including deleted travels.
-Deleted travels remain included in lifetime travel counts and historical statistics.
-
-`travel_copies.manager_id` represents the current manager assigned to a travel.
-There is no historical ownership snapshot. Income, ratings and travel-targeted reports
-are therefore attributed using the current `manager_id`. Reassigning a travel changes
-which manager receives its historical statistics.
-
-### Data sources
-
-Statistics queries use the `bookings`, `travel_copies`, `feedback` and `reports`
-tables in `booking_db`.
+- A **completed trip** is a travel of the manager that ended inside the 12 months, before today, and
+  has at least one `CONFIRMED` booking.
+- Reports on a travel (`TRAVEL`) do not lower the score; no report status is checked.
+- Same score: higher income first, then `managerId` as text.
+- Example (`DashboardStatsDatabaseTest`): average 4.5, the best income, the most completed trips, 1
+  report: 50 x 0.9 + 30 + 20 - 10 = **85.0**.
+- Unit tests: `DashboardScoreTest` (the formula and its limits), `DashboardSecurityTest` (roles),
+  `DashboardStatsDatabaseTest` (known data on a real PostgreSQL, the JSON routes).

@@ -90,6 +90,8 @@ Both scripts take `API_BASE` to target another server (default: the dev gateway,
 ```bash
 ./scripts/dev-up.sh
 ```
+Where `docker compose` is podman-compose (1.6.0 tested on 2026-12-19), run `./scripts/podman-up.sh` instead: it runs `dev-up.sh`, then works around podman-compose's one `--env-file`, one `--scale` and ignored `deploy.replicas`.
+
 The script checks the prerequisites, creates `.env` from `.env.example` if it is missing,
 writes the Grafana admin password to `.secrets/` (git-ignored), starts and seeds the dev Vault, starts PostgreSQL, Neo4j and RabbitMQ and provisions them
 (one database and one user per service, Neo4j constraints, RabbitMQ vhost and users),
@@ -200,6 +202,29 @@ active. A new sandbox account and a new app fixed it for us.
 
 More: the pay screen in [frontend/README.md](frontend/README.md#payments), the API in
 [docs/payment-api.md](docs/payment-api.md).
+
+### End-to-end journey (sign up, pay, cancel)
+
+```bash
+USER_ADMIN_PASSWORD=... ./scripts/e2e-journey.sh
+```
+One traveler's whole paid journey through the gateway of the **local** dev stack (any other
+`API_BASE` is refused): sign up and log in, pick an upcoming paid travel more than 3 days away with
+places left, `POST /api/payments` with `CARD`, approve the PayPal order, subscribe (201 `CONFIRMED`,
+the travel's price paid, one place less), send the same request again (same booking, no second
+booking, one capture at PayPal), cancel (`CANCELLED`, the place is free, PayPal shows the capture
+`REFUNDED`), and last the admin deletes the test traveler, also after a failure. Each step prints OK
+or FAIL; the exit code is 0 only if all pass.
+
+- **Sandbox only.** Our app never sees a card number (PCI DSS): PayPal's form takes it in the
+  browser. The script plays the browser: it approves the order with PayPal's public test card
+  (`POST /v2/checkout/orders/{id}/confirm-payment-source`, always `api-m.sandbox.paypal.com`), with
+  the sandbox keys it reads from `.env` and never prints. With the fake keys of `.env.example` it
+  stops at once.
+- If PayPal does not answer `APPROVED`, the script prints the approval link and waits (up to
+  `E2E_APPROVAL_TIMEOUT`, 900 s) until you approve it by hand, then goes on: the run is then
+  **semi-automatic** and the result line says so.
+- It runs **by hand, not in Jenkins**: it needs the dev stack, PayPal's sandbox and real sandbox keys.
 
 ### Stop
 ```bash
