@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
  * it.
  */
 @Component
-class RefreshCookies {
+public class RefreshCookies {
 
     static final String NAME = "refresh_token";
     static final String PATH = "/api/auth";
@@ -26,7 +26,7 @@ class RefreshCookies {
         return base(value).maxAge(Duration.between(now, expiresAt)).build();
     }
 
-    ResponseCookie clear() {
+    public ResponseCookie clear() {
         return base("").maxAge(Duration.ZERO).build();
     }
 

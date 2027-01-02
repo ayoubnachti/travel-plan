@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Type } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 
 import { AuthService } from '../../core/auth/auth.service';
@@ -65,6 +65,7 @@ const failure = (detail: string) =>
 describe('TP-106 feedback pages', () => {
   let routeParams: Record<string, string>;
   let currentUser: { id: string; role: string } | null;
+  let deleteAccount: ReturnType<typeof vi.fn<AuthService['deleteAccount']>>;
   let api: {
     rate: ReturnType<typeof vi.fn<FeedbackService['rate']>>;
     feedback: ReturnType<typeof vi.fn<FeedbackService['feedback']>>;
@@ -77,6 +78,7 @@ describe('TP-106 feedback pages', () => {
   beforeEach(async () => {
     routeParams = {};
     currentUser = { id: 'traveler-1', role: 'TRAVELER' };
+    deleteAccount = vi.fn(() => of(undefined));
     api = {
       rate: vi.fn(() => of(feedback)),
       feedback: vi.fn(() => of(page([feedback]))),
@@ -91,7 +93,10 @@ describe('TP-106 feedback pages', () => {
         { provide: FeedbackService, useValue: api },
         {
           provide: AuthService,
-          useValue: { getCurrentUserSnapshot: () => currentUser },
+          useValue: {
+            getCurrentUserSnapshot: () => currentUser,
+            deleteAccount: () => deleteAccount(),
+          },
         },
         {
           provide: ActivatedRoute,
@@ -138,7 +143,98 @@ describe('TP-106 feedback pages', () => {
     expect(tile(fixture, 'Preferred payment').value).toBe('Card');
     expect(text).toContain('5 / 5 · Great trip');
     expect(text).toContain('Manager One · Concern');
-    expect(fixture.nativeElement.querySelector('button')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-report-form')).toBeNull();
+  });
+
+  describe('TP-110 delete my account', () => {
+    const buttonNamed = (fixture: ComponentFixture<unknown>, name: string) =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === name,
+      ) as HTMLButtonElement;
+    const openPanel = () => {
+      const fixture = create(TravelerProfilePage);
+      buttonNamed(fixture, 'Delete my account').click();
+      fixture.detectChanges();
+      return fixture;
+    };
+    const panel = (fixture: ComponentFixture<unknown>) =>
+      (fixture.nativeElement as HTMLElement).querySelector('.confirm-panel');
+
+    it('asks first, in the shared confirm panel, and says what happens', () => {
+      const fixture = openPanel();
+      const text = panel(fixture)?.textContent?.replace(/\s+/g, ' ') ?? '';
+
+      expect(panel(fixture)?.classList).toContain('alert');
+      expect(text).toContain('upcoming trips are cancelled without a refund');
+      expect(text).toContain('past trips, ratings and reports stay, without your name');
+      expect(text).toContain('anonymous');
+      expect(deleteAccount).not.toHaveBeenCalled();
+    });
+
+    it('deletes, then goes to the home page', () => {
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      const fixture = openPanel();
+
+      buttonNamed(fixture, 'Delete my account').click();
+      fixture.detectChanges();
+
+      expect(deleteAccount).toHaveBeenCalledTimes(1);
+      expect(navigate).toHaveBeenCalledWith('/');
+    });
+
+    it('shows the 409 message and stays on the page', () => {
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      deleteAccount.mockReturnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              error: { detail: 'You still manage 2 travel(s).' },
+            }),
+        ),
+      );
+      const fixture = openPanel();
+
+      buttonNamed(fixture, 'Delete my account').click();
+      fixture.detectChanges();
+
+      expect(panel(fixture)?.textContent).toContain('You still manage 2 travel(s).');
+      expect(buttonNamed(fixture, 'Delete my account').disabled).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('cancels without calling the API', () => {
+      const fixture = openPanel();
+
+      buttonNamed(fixture, 'Cancel').click();
+      fixture.detectChanges();
+
+      expect(panel(fixture)).toBeNull();
+      expect(deleteAccount).not.toHaveBeenCalled();
+    });
+
+    it("is not on another traveler's profile", () => {
+      routeParams = { id: 'traveler-2' };
+      const fixture = create(TravelerProfilePage);
+
+      expect(fixture.nativeElement.textContent).not.toContain('Delete my account');
+    });
+  });
+
+  it('TP-110 XSS: a feedback comment with HTML is shown as text and creates no element', () => {
+    const payloads = ['<script>alert(1)</script>', '<img src=x onerror=alert(1)>'];
+    api.traveler.mockReturnValue(
+      of({
+        ...travelerStats,
+        feedback: payloads.map((comment, index) => ({ ...feedback, id: `f-${index}`, comment })),
+      }),
+    );
+    const fixture = create(TravelerProfilePage);
+    const element = fixture.nativeElement as HTMLElement;
+    const comments = Array.from(element.querySelectorAll('.profile-item__comment'));
+
+    expect(comments.map((comment) => comment.textContent)).toEqual(payloads);
+    expect(element.querySelector('script, img')).toBeNull();
   });
 
   it('loads another traveler profile and submits a traveler report', () => {

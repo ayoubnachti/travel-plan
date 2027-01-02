@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import {
@@ -109,7 +109,7 @@ const PROFILE_STYLES = `
 
 @Component({
   selector: 'app-traveler-profile',
-  imports: [DatePipe, ReportFormComponent, StarRating, StatTile],
+  imports: [DatePipe, ReportFormComponent, RouterLink, StarRating, StatTile],
   styles: PROFILE_STYLES,
   template: `<section class="profile-page">
     <h1 class="page-head__title">{{ own ? 'My profile' : 'Traveler profile' }}</h1>
@@ -188,6 +188,53 @@ const PROFILE_STYLES = `
         </div>
       }
     }
+    @if (own) {
+      <section class="profile-block" aria-labelledby="delete-account-heading">
+        <h2 id="delete-account-heading" class="profile-block__title">Delete my account</h2>
+        @if (confirmingDelete()) {
+          <div class="alert alert-warning confirm-panel" role="alert">
+            <strong class="confirm-panel__title">Delete your account?</strong>
+            <ul class="mb-2 mt-1">
+              <li>Your account and your login are deleted, and you are logged out.</li>
+              <li>Your upcoming trips are cancelled <strong>without a refund</strong>.</li>
+              <li>
+                Your past trips, ratings and reports stay, without your name: they become anonymous.
+              </li>
+            </ul>
+            <p class="mb-2">This cannot be undone.</p>
+            @if (deleteError()) {
+              <div class="alert alert-danger mb-3" role="alert">{{ deleteError() }}</div>
+            }
+            <div class="confirm-panel__actions">
+              <button
+                class="btn btn-sm btn-outline-secondary"
+                type="button"
+                [disabled]="deleting()"
+                (click)="cancelDelete()"
+              >
+                Cancel
+              </button>
+              <button
+                class="btn btn-sm btn-danger"
+                type="button"
+                [disabled]="deleting()"
+                (click)="deleteAccount()"
+              >
+                {{ deleting() ? 'Deleting…' : 'Delete my account' }}
+              </button>
+            </div>
+          </div>
+        } @else {
+          <p class="text-secondary">
+            What we keep and what we delete is in the
+            <a routerLink="/privacy">privacy notice</a>.
+          </p>
+          <button class="btn btn-outline-danger" type="button" (click)="confirmingDelete.set(true)">
+            Delete my account
+          </button>
+        }
+      </section>
+    }
   </section>`,
 })
 export class TravelerProfilePage {
@@ -201,10 +248,32 @@ export class TravelerProfilePage {
   readonly stats = signal<TravelerStats | null>(null);
   readonly error = signal('');
   readonly paymentLabel = paymentLabel;
+  private readonly router = inject(Router);
+  readonly confirmingDelete = signal(false);
+  readonly deleting = signal(false);
+  readonly deleteError = signal('');
   constructor() {
     this.api.traveler(this.id).subscribe({
       next: (v) => this.stats.set(v),
       error: (e) => this.error.set(problemMessage(e, 'Unable to load profile.')),
+    });
+  }
+
+  cancelDelete(): void {
+    this.confirmingDelete.set(false);
+    this.deleteError.set('');
+  }
+
+  /** TP-110: 204 → logged out (AuthService clears the session), then the home page. */
+  deleteAccount(): void {
+    this.deleting.set(true);
+    this.deleteError.set('');
+    this.auth.deleteAccount().subscribe({
+      next: () => void this.router.navigateByUrl('/'),
+      error: (e) => {
+        this.deleting.set(false);
+        this.deleteError.set(problemMessage(e, 'Your account could not be deleted.'));
+      },
     });
   }
 }

@@ -707,7 +707,6 @@ Paths and access are set, because the gateway routes are made in L3. Fields can 
 - `DELETE /api/users/me`: any role. 204, and the refresh cookie is cleared. 409 for the last `ADMIN`,
   or for a manager who still has travels. The phase 1 rule stays: an admin can't delete their own
   account with `DELETE /api/users/{id}`.
-- `GET /api/users/me/export`: any role. The account's own data as JSON. First to be cut if we slip.
 
 L11 adds no endpoint and no event.
 
@@ -737,7 +736,6 @@ The whole API on one page. The sections above have the details. If they disagree
 | `PUT /api/users/{id}` | no | no | yes | Phase 1 |
 | `DELETE /api/users/{id}` | no | no | yes | Phase 1 |
 | `DELETE /api/users/me` | yes | yes | yes | L12 |
-| `GET /api/users/me/export` | yes | yes | yes | L12 |
 
 ### Travels (`travel`)
 
@@ -840,7 +838,7 @@ comfort: the API is what refuses.
 | Browse and search | Travel cards. Search box with suggestions (L6). "Recommended for you" (L9) | `GET /api/travels/upcoming`, `GET /api/search/travels`, `GET /api/search/suggest`, `GET /api/recommendations` |
 | Travel details | All fields, price, manager's name with a link. Places left and Subscribe (L5). Pay with PayPal or card (L7). Ratings and Report (L8) | `GET /api/travels/{id}`, `GET /api/users/names`, `GET /api/bookings/places`, `POST /api/bookings`, `GET /api/payments/config`, `POST /api/payments`, `GET /api/feedback`, `POST /api/reports` |
 | My trips | Upcoming, past and cancelled trips. Cancel. "Finish payment" on a `PENDING` trip (L7). Rate a past trip (L8) | `GET /api/bookings/me`, `DELETE /api/bookings/{id}`, `POST /api/bookings`, `POST /api/feedback` |
-| My profile | Past trips, cancellations, feedback, reports, preferred payment method. Delete my account and export my data (L12) | `GET /api/stats/travelers/{id}` with my id, `DELETE /api/users/me`, `GET /api/users/me/export` |
+| My profile | Past trips, cancellations, feedback, reports, preferred payment method. Delete my account (L12) | `GET /api/stats/travelers/{id}` with my id, `DELETE /api/users/me` |
 | Manager page | Number of travels and travelers, ratings, number of reports. Report this manager | `GET /api/stats/managers/{id}`, `GET /api/feedback`, `POST /api/reports` |
 | Dashboard, manager | Income, trips, travelers, ratings per travel | `GET /api/stats/managers/me` |
 | Dashboard, admin | Income per month, top managers, top travels, number of organized travels | `GET /api/stats/admin` |

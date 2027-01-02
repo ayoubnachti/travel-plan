@@ -258,6 +258,38 @@ class FeedbackReportsDatabaseTest {
                 Integer.class)).isEqualTo(1);
     }
 
+    /**
+     * TP-110, SQL injection proof: the comment is a bound parameter, stored and
+     * returned as plain text; a payload in the filter is 400, never 500, and the
+     * real filter returns only its own rows.
+     */
+    @Test
+    void sqlInjectionInACommentIsStoredAsTextAndTheFilterReturnsNoExtraRows() throws Exception {
+        UUID travel = travel(MANAGER, LocalDate.now().minusDays(10));
+        booking(travel, MANAGER, "CONFIRMED");
+        UUID otherTravel = travel(UUID.randomUUID(), LocalDate.now().minusDays(10));
+        UUID otherTraveler = UUID.randomUUID();
+        booking(otherTravel, otherTraveler, "CONFIRMED");
+        feedback.create(otherTraveler, new FeedbackModels.CreateFeedback(otherTravel, 3, "Other travel"));
+        String payload = "'; DROP TABLE feedback; --";
+        String token = "Bearer " + TestSecurity.token("TRAVELER");
+
+        mvc.perform(post("/api/feedback").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"travelId\":\"" + travel + "\",\"rating\":4,\"comment\":\"" + payload + "\"}"))
+                .andExpect(status().isCreated());
+
+        assertThat(jdbc.queryForObject("select comment from feedback where travel_id=?", String.class, travel))
+                .isEqualTo(payload);
+        assertThat(jdbc.queryForObject("select count(*) from feedback", Integer.class)).isEqualTo(2);
+        for (String filter : new String[]{"' OR '1'='1", payload}) {
+            mvc.perform(get("/api/feedback").param("travelId", filter).header("Authorization", token))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/api/feedback").param("travelId", travel.toString()).header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].comment").value(payload));
+    }
+
     private UUID travel(UUID manager, LocalDate endDate) {
         UUID id = UUID.randomUUID();
         jdbc.update(

@@ -152,6 +152,36 @@ describe('AuthService', () => {
       .flush({ detail: 'Refresh token is invalid' }, { status: 401, statusText: 'Unauthorized' });
   });
 
+  it('TP-110: deletes my account with DELETE /api/users/me and clears the session on 204', () => {
+    service.login({ username: 'admin', password: 'password' }).subscribe();
+    httpTesting.expectOne('/api/auth/login').flush(tokenResponse);
+    httpTesting.expectOne('/api/users/me').flush(currentUser);
+
+    service.deleteAccount().subscribe();
+    const request = httpTesting.expectOne('/api/users/me');
+    expect(request.request.method).toBe('DELETE');
+    expect(request.request.withCredentials).toBe(true);
+    request.flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.getCurrentUserSnapshot()).toBeNull();
+  });
+
+  it('TP-110: keeps the session when deleting my account is refused', () => {
+    service.login({ username: 'admin', password: 'password' }).subscribe();
+    httpTesting.expectOne('/api/auth/login').flush(tokenResponse);
+    httpTesting.expectOne('/api/users/me').flush(currentUser);
+    let failed = false;
+
+    service.deleteAccount().subscribe({ error: () => (failed = true) });
+    httpTesting
+      .expectOne('/api/users/me')
+      .flush({ detail: 'Last ADMIN' }, { status: 409, statusText: 'Conflict' });
+
+    expect(failed).toBe(true);
+    expect(service.isAuthenticated()).toBe(true);
+  });
+
   it('should clear the session after logout, even when the request fails', () => {
     service.login({ username: 'admin', password: 'password' }).subscribe();
 

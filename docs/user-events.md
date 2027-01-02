@@ -10,7 +10,8 @@ in [booking-api.md](booking-api.md#the-userdeleted-consumer). RabbitMQ rights:
 ## Explain it in the audit
 
 1. **The delete and the event are saved together.** `DELETE /api/users/{id}` first runs its checks
-   (own account, last ADMIN, manager with travels: 409; travel down: 503). Then, in one transaction,
+   (own account, last ADMIN, manager with travels: 409; travel down: 503). `DELETE /api/users/me`
+   (TP-110) runs the same checks, except "own account", and the same two steps below. Then, in one transaction,
    it writes a `user.deleted` row in `user_db.outbox_events` and deletes the user (its refresh
    tokens go with it, `ON DELETE CASCADE`). Both are committed, or neither. A refused delete writes
    no event.

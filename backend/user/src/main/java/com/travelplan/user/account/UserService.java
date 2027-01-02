@@ -127,8 +127,37 @@ public class UserService {
         if (user.getRole() == Role.TRAVEL_MANAGER) {
             requireNoTravels(id, "can't be deleted");
         }
-        // Same transaction as the delete (ADR-005): booking deletes this user's
-        // bookings when the event arrives (docs/user-events.md).
+        deleteWithEvent(user);
+    }
+
+    /**
+     * {@code DELETE /api/users/me} (TP-110): the same rules and the same
+     * {@code user.deleted} event as the admin's delete, for the caller's own
+     * account. The id comes from the access token only. The role is read from the
+     * database, not from the token.
+     */
+    @Transactional
+    public void deleteOwnAccount(UUID id) {
+        User user = find(id);
+        if (user.getRole() == Role.ADMIN) {
+            requireAnotherAdmin(id, "You are the last ADMIN: make another account ADMIN first.");
+        }
+        if (user.getRole() == Role.TRAVEL_MANAGER) {
+            int count = travels.byManager(id).size();
+            if (count > 0) {
+                throw new UserConflictException("You still manage " + count
+                        + " travel(s). Delete them, or ask an admin to reassign them, then try again.");
+            }
+        }
+        deleteWithEvent(user);
+    }
+
+    /**
+     * Same transaction as the caller (ADR-005): booking cancels this user's
+     * upcoming bookings and anonymizes the rest when the event arrives
+     * (docs/user-events.md).
+     */
+    private void deleteWithEvent(User user) {
         outbox.recordUserDeleted(user.getId());
         users.delete(user);
         users.flush();

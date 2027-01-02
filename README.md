@@ -294,5 +294,5 @@ C1–C13 are the 13 "Comprehension" questions of the audit sheet, in order.
 | C9 | Explain an Ansible playbook | [ops/ansible.md](docs/ops/ansible.md); `deploy.yml` step by step: [ops/deploy.md](docs/ops/deploy.md) |
 | C10 | Unit tests for each feature, run on every PR? | [ci-cd.md](docs/ci-cd.md), answer 2 |
 | C11 | SonarQube free of errors or warnings that break CI? | [ci-cd.md](docs/ci-cd.md), answers 3 and 4 |
-| C12 | TLS, secret management, least privilege? | [security.md](docs/security.md) |
+| C12 | TLS, secret management, least privilege? | [security.md](docs/security.md); SQL injection, XSS, hashed passwords, roles, TLS and privacy with a test and a command each: [Prove it in the audit](docs/security.md#prove-it-in-the-audit) (TP-110) |
 | C13 | PostgreSQL and Neo4j schemas support the requirements? | [schema.md](docs/schema.md) |

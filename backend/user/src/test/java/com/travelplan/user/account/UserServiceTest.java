@@ -280,6 +280,76 @@ class UserServiceTest {
         verifyNoInteractions(outbox);
     }
 
+    // --- TP-110: delete my own account
+
+    @Test
+    void deletingMyOwnAccountRecordsUserDeletedBeforeTheDelete() {
+        given(users.findById(traveler.getId())).willReturn(Optional.of(traveler));
+
+        service.deleteOwnAccount(traveler.getId());
+
+        InOrder order = inOrder(outbox, users);
+        order.verify(outbox).recordUserDeleted(traveler.getId());
+        order.verify(users).delete(traveler);
+        verify(users, never()).findByRoleForUpdate(any());
+        verifyNoInteractions(travels);
+    }
+
+    @Test
+    void deletingMyOwnAccountAsTheLastAdminIs409() {
+        given(users.findById(admin.getId())).willReturn(Optional.of(admin));
+        given(users.findByRoleForUpdate(Role.ADMIN)).willReturn(List.of(admin));
+        UUID id = admin.getId();
+
+        assertThatThrownBy(() -> service.deleteOwnAccount(id)).isInstanceOf(UserConflictException.class)
+                .hasMessageContaining("last ADMIN");
+        verify(users, never()).delete(any());
+        verifyNoInteractions(outbox);
+    }
+
+    @Test
+    void deletingMyOwnAdminAccountIsFineWhenAnotherAdminRemains() {
+        given(users.findById(admin.getId())).willReturn(Optional.of(admin));
+        given(users.findByRoleForUpdate(Role.ADMIN)).willReturn(List.of(admin, otherAdmin));
+
+        service.deleteOwnAccount(admin.getId());
+
+        verify(outbox).recordUserDeleted(admin.getId());
+        verify(users).delete(admin);
+    }
+
+    @Test
+    void deletingMyOwnAccountAsAManagerWhoHasTravelsIs409() {
+        given(users.findById(manager.getId())).willReturn(Optional.of(manager));
+        given(travels.byManager(manager.getId())).willReturn(List.of(new TravelRef(UUID.randomUUID())));
+        UUID id = manager.getId();
+
+        assertThatThrownBy(() -> service.deleteOwnAccount(id)).isInstanceOf(UserConflictException.class)
+                .hasMessageContaining("You still manage 1 travel(s)");
+        verify(users, never()).delete(any());
+        verifyNoInteractions(outbox);
+    }
+
+    @Test
+    void deletingMyOwnAccountAsAManagerWithoutTravelsIsFine() {
+        given(users.findById(manager.getId())).willReturn(Optional.of(manager));
+        given(travels.byManager(manager.getId())).willReturn(List.of());
+
+        service.deleteOwnAccount(manager.getId());
+
+        verify(outbox).recordUserDeleted(manager.getId());
+        verify(users).delete(manager);
+    }
+
+    @Test
+    void deletingMyOwnAccountTwiceIs404() {
+        UUID id = UUID.randomUUID();
+        given(users.findById(id)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.deleteOwnAccount(id)).isInstanceOf(UserNotFoundException.class);
+        verifyNoInteractions(outbox);
+    }
+
     private static CreateUserRequest createRequest(String username, String email) {
         return new CreateUserRequest(username, email, "Some One", "long-enough-pass", Role.TRAVELER);
     }
