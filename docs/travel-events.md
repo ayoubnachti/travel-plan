@@ -79,7 +79,7 @@ their stored lists from the snapshot.
 ```
 
 `description` can be `null`; all four child lists are present, including when empty. The routing
-key and body follow [contracts.md](contracts.md#travel-saved-from-travel-l4). The durable
+key and body follow [contracts.md](contracts.md#travelsaved-from-travel-l4). The durable
 `booking.travel-saved` queue is declared and bound by booking, and booking reads it (TP-103,
 `TravelSavedListener`): it keeps booking's travel copy in step for My trips, with the version rule
 and "deleted wins" ([booking-api.md](booking-api.md#the-travelsaved-reader)). The events sent in L4,

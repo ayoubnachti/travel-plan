@@ -2,7 +2,8 @@
 
 Measured 2026-12-02 (TP-3), before Travel-Plan was deployed. Raw output: `free -h`, `df -h /`, `nproc`, `docker stats --no-stream`.
 Measured again on 2026-12-19, with Travel-Plan running: see [Measured 2026-12-19](#measured-2026-12-19-travel-plan-running-after-tp-32).
-Measured again on 2027-01-01, with phase 2 running: see the last section, [Measured 2027-01-01 (phase 2)](#measured-2027-01-01-phase-2).
+Measured again on 2027-01-01, with phase 2 running: see [Measured 2027-01-01 (phase 2)](#measured-2027-01-01-phase-2).
+Measured again on 2027-01-02, under load after the change to 512M: see the last section, [Measured 2027-01-02](#measured-2027-01-02-under-load-after-512m-tp-109).
 
 ## Explain it in the audit
 
@@ -20,6 +21,9 @@ Measured again on 2027-01-01, with phase 2 running: see the last section, [Measu
    ([last section](#measured-2027-01-01-phase-2)): Travel-Plan uses 7.2 GiB of its 9.8 GiB limits
    (22 containers). `user`, `travel`, `booking` and `payment` sit at 93–96% of their 384M, `catalog`
    at 83%, Elasticsearch at 88% of 1G. The host had 8.2 GiB available and 1.7 of 4 GiB swap used.
+7. **After the change to 512M (TP-109, 2027-01-02),** measured under load
+   ([last section](#measured-2027-01-02-under-load-after-512m-tp-109)): those five services sit at
+   70–81% of 512M. Travel-Plan uses 7.55 GiB of its 11.56 GiB limits.
 
 ## Host
 
@@ -150,3 +154,36 @@ Host: 15 of 23 GiB used, 8.2 GiB available, 1.7 of 4 GiB swap used.
 
 Elasticsearch and `catalog` are now measured on the server, not only in dev. `app_spring_memory`
 is not changed here.
+
+## Measured 2027-01-02 (under load, after 512M, TP-109)
+
+After the Spring containers went from 384M to 512M (`app_spring_memory`, ADR-021 amendment), server
+on commit `633db11`. `docker stats --no-stream` at 11:46:54 UTC, in the middle of the load test
+(50 users, k6 on the server: [load-test.md](load-test.md)). Raw output:
+`loadtest/results/server-after-512m-stats.txt` (not committed). Used / limit as Docker reports them.
+
+| Container | Used | Limit | % of limit |
+|---|---|---|---|
+| `travel-plan-user-1`, `-user-2` | 413.8, 414.7 MiB | 512M each | 81%, 81% |
+| `travel-plan-travel-1`, `-travel-2` | 395.4, 408.2 MiB | 512M each | 77%, 80% |
+| `travel-plan-booking-1`, `-booking-2` | 406.1, 406.2 MiB | 512M each | 79%, 79% |
+| `travel-plan-payment-1`, `-payment-2` | 366.7, 357.9 MiB | 512M each | 72%, 70% |
+| `travel-plan-catalog-1`, `-catalog-2` | 385.8, 384.2 MiB | 512M each | 75%, 75% |
+| `travel-plan-gateway-1`, `-gateway-2` | 330.7, 320.1 MiB | 512M each | 65%, 63% |
+| `travel-plan-discovery-1`, `-discovery-2` | 316.6, 312.6 MiB | 512M each | 62%, 61% |
+| `travel-plan-elasticsearch-1` | 908.2 MiB | 1G (heap 512m) | 89% |
+| `travel-plan-neo4j-1` | 679.4 MiB | 1G | 66% |
+| `travel-plan-grafana-1` | 287.5 MiB | 768M | 37% |
+| `travel-plan-tempo-1` | 245.0 MiB | 512M | 48% |
+| `travel-plan-postgres-1` | 203.9 MiB | 512M | 40% |
+| `travel-plan-rabbitmq-1` | 127.5 MiB | 512M | 25% |
+| `travel-plan-vault` | 49.6 MiB | 256M | 19% |
+| `travel-plan-web-1` | 16.1 MiB | 64M | 25% |
+| **Total (22 containers)** | **7.55 GiB** | **11.56 GiB** | |
+
+Host: 15 of 23 GiB used, 8.1 GiB available, 2.1 of 4 GiB swap used.
+
+Compared with the same moment of the 384M run (2027-01-01, `server-before-384m-stats.txt`):
+`user`, `travel`, `booking`, `payment` and `catalog` were at 90–96% of 384M and are now at 70–81%
+of 512M. The `travel` and `booking` containers had written 165–195 MB to disk each, and now 0 B.
+Host swap used went from 2.4 to 2.1 GiB. The k6 container itself used 42.4 MiB.

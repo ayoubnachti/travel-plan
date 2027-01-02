@@ -4,7 +4,7 @@ Travel offers and their details live in the `travel` service. The API is behind 
 `https://travel.ayoubnachti.dev/api/travels` (dev: `http://127.0.0.1:8080/api/travels`).
 Login and tokens: [auth.md](auth.md). Database: [schema.md](schema.md#travel_db-tp-20).
 Saved and deleted events: [travel-events.md](travel-events.md). The API follows the L4 contract in
-[contracts.md](contracts.md#3-travels).
+[contracts.md](contracts.md#3-travels-travel).
 
 Every endpoint requires `Authorization: Bearer <access token>`. Errors use
 `application/problem+json`.

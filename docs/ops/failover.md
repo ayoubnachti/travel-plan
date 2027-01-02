@@ -2,6 +2,7 @@
 
 Every service runs two replicas. When one dies, the gateway stops sending it requests and
 clients see no error. Decision: ADR-003 (amended in TP-28). Error format: ADR-020.
+High traffic without a failure (50 users, every action under 5 s): [load-test.md](load-test.md).
 
 ## Explain it in the audit
 
@@ -57,8 +58,10 @@ Spring Cloud Gateway 5.1.0, Spring Cloud Commons 5.1.0 (load balancer), Compose 
 ## How to run the test
 
 `scripts/failover-test.sh` runs `loadtest/failover.js` in the k6 container (`grafana/k6:2.4.0`):
-6 virtual users loop over `GET /api/users`, `/api/travels/ping`, `/api/bookings/ping` and
-`/api/payment-methods/ping` as the admin. After 15 s it runs the kill command you give it. The
+6 virtual users loop over 5 `GET`s, one per service, as the admin: `/api/users`, `/api/travels/ping`,
+`/api/bookings/ping`, `/api/payment-methods/ping` and, for `catalog`, a search
+(`/api/search/travels?q=sahara&size=5`; `catalog` has no ping route). Search was added in TP-109: the runs
+under "Proof" dated before 2027-01 used the first 4 only. After 15 s it runs the kill command you give it. The
 summary goes to `loadtest/results/<name>.txt` (not committed; the numbers are copied below): every answer counted by service, status and
 replica, the list of non-200 answers with their time, and the k6 summary. The test fails if
 any request failed (`http_req_failed` threshold `rate==0`).
@@ -76,7 +79,7 @@ ssh ubuntu@oci-demo docker start travel-plan-gateway-1
 # Server, deploy outage: recreate every Spring container at once under load (sudo: Compose reads
 # the root-only Vault login files)
 DURATION=3m KILL_AFTER=30 BASE_URL=https://travel.ayoubnachti.dev \
-  scripts/failover-test.sh server-recreate "ssh ubuntu@oci-demo 'cd /opt/travel-plan/app && sudo docker compose up -d --force-recreate --wait discovery discovery-2 gateway user travel booking payment'"
+  scripts/failover-test.sh server-recreate "ssh ubuntu@oci-demo 'cd /opt/travel-plan/app && sudo docker compose up -d --force-recreate --wait discovery discovery-2 gateway user travel booking payment catalog'"
 ```
 
 The server password is `secret/user/admin` in Vault (`docs/ops/vault-server.md`, "Admin commands
@@ -146,6 +149,42 @@ The first real deploy of TP-28 (branch `feat/TP-28-failover`, 2026-12-14) ran wi
 Caddy checks passed. Its load test didn't measure anything (wrong admin password, the script now
 refuses to start in that case), so the recreate run above is the deploy measurement.
 
+### k6 runs on the server, phase 2 (2027-01-02, commit `633db11`)
+
+Same script, from the laptop through Caddy, now with 5 `GET`s (search on `catalog` added). The
+server runs 14 Spring containers at 512M each (TP-109).
+
+| Run | What was done | Answers | Not 200 | Latency | Result |
+|---|---|---|---|---|---|
+| `server-kill-catalog` | `docker kill travel-plan-catalog-1` after 15 s (60 s run) | 6,455 | **0** | p95 63.4 ms, p99 74.6 ms, max 1.85 s | The killed replica answered 153 searches, the other one 1,138. |
+| `server-kill-gateway` | `docker kill travel-plan-gateway-1` after 15 s (60 s run) | 6,530 | **0** | p95 62.3 ms, p99 74.4 ms, max 500.7 ms | Caddy used the other gateway. The restarted `catalog-1` was serving again (650 searches). |
+| `server-recreate` | recreate all 14 Spring containers at once, what a deploy does (3 min run) | 5,770 | **1,059**: 9 × 502, 1,050 × 503, **no 504** | slowest successful request 3.33 s | **2 min 12 s of errors**, 11:57:18 to 11:59:30 UTC. The recreate started at 11:57:08. |
+
+The recreate outage was 41 s on 2026-12-14 and is now 2 min 12 s. The likely cause, not proven: 14
+Java services start together on 4 shared CPUs. The errors are still Caddy's own 502/503 (no
+`X-Instance-Id`): no gateway was up to answer.
+
+**Cold start, quiet restart (2027-01-02, 12:01–12:04 UTC, no load).** Recreating the 14 Spring
+containers took 2 min 9.6 s until all were healthy. Start time of each service, from its log:
+
+| Service | Started in |
+|---|---|
+| `discovery` | about 10 s |
+| `gateway` | 57 s |
+| `catalog` | 69–71 s |
+| `payment` | 78–81 s |
+| `user` | 83–84 s |
+| `travel` | 84–87 s |
+| `booking` | 89–91 s |
+
+Then the first call of each action, from the laptop: **all 200, 115 to 957 ms**. The slowest:
+upcoming travels 957 ms, search 629 ms, autocomplete 595 ms, traveler login 446 ms. The second
+call: 72 to 462 ms. Only the first login calls waited, 4 s in total on 502/503, before the gateways
+knew the new replicas.
+
+So a cold-start 504 (the gateway's 5 s response timeout) does not happen, on dev or on the server.
+No warm-up code is needed.
+
 ## Known limits
 
 - **One server.** Replicas protect against a crashed process, not against the server going down.
@@ -165,8 +204,9 @@ refuses to start in that case), so the recreate run above is the deploy measurem
   waits). In the final run only 1 request out of 3,646 took more than 1 s.
 - **Eureka self-preservation is off**, so a network problem between a service and Eureka removes
   a live replica after ~25 s. On one Docker host this is not expected.
-- **A deploy still means about 40 s of errors** (measured 41 s on the server, was ~55 s). Every
+- **A deploy means about 2 minutes of errors** (measured 2 min 12 s on the server on 2027-01-02,
+  with 14 Spring containers; 41 s on 2026-12-14, ~55 s on 2026-12-10). Every
   container is recreated at once, both gateways included (no rolling update). During that time
   the errors come from Caddy (502/503, its own error page, not ProblemDetail): no gateway is up to
   answer. A rolling update was left out on purpose (TP-28 decision): Compose can't replace one
-  replica at a time.
+  replica at a time. **Don't merge to `main` shortly before or during a demo:** every merge deploys.

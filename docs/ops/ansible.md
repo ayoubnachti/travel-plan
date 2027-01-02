@@ -26,7 +26,7 @@ and ADR-017 (hardening). Everything lives in `infra/ansible/`.
    accident. `docker` never installs, upgrades or restarts Docker. `caddy` only writes our site file
    and reloads Caddy without a restart. `ci` restarts Jenkins and SonarQube only when their files
    changed. `app` recreates only the containers whose configuration changed. But a new commit
-   changes every Spring image, so a deploy gives about 40 s of errors
+   changes every Spring image, so a deploy gives about 2 minutes of errors
    ([failover.md](failover.md), "Known limits").
 6. **Why run Ansible in a container?** Ansible does not run on Windows as a control node, and the
    container gives both of us the same version (ADR-011).
