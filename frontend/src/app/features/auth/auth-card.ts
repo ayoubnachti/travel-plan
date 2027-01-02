@@ -43,6 +43,9 @@ import { ZelligePattern } from '../../shared/zellige-pattern';
           <p class="text-center mt-4 mb-0">
             {{ footerPrompt }} <a [routerLink]="linkPath">{{ linkText }}</a>
           </p>
+          <p class="text-center small mt-2 mb-0">
+            <a routerLink="/privacy">Privacy notice</a>
+          </p>
         </section>
       </div>
 

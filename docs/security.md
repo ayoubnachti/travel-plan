@@ -44,6 +44,104 @@ explained. The decisions are in [ADR-016](adr/016-tls-and-secrets.md) (TLS and s
    services, no login rate limit, the deploy key is root on the server, and the external port scan
    (#37) is not done yet.
 
+## Prove it in the audit
+
+One block per audit question (TP-110): how we are protected, the tests, and one thing to run or
+click. Commands marked *dev* run from the repo root on the dev stack (`./scripts/dev-up.sh`); the
+API is at `http://127.0.0.1:8080`.
+
+### SQL injection
+
+- **How:** user input is always a bound parameter, never glued into a query: `JdbcTemplate` with
+  `?` (booking), JPQL with `:name` (Spring Data), Cypher with `$param` (catalog, Neo4j), typed
+  Elasticsearch queries (catalog search). The only SQL built at run time,
+  `FeedbackRepository.FeedbackQuery`, joins constant pieces only. Ids are typed `UUID`, so text in an
+  id or a filter is 400 before any query. Checked for TP-110 in every repository of every service:
+  nothing to fix.
+- **Tests:** `UserPersistenceIntegrationTest` (`user`, real PostgreSQL):
+  `sqlInjectionInLoginIsJustAWrongLogin`, `sqlInjectionInATextFieldIsStoredAsPlainText`,
+  `sqlInjectionInAFilterIs400AndReturnsNoExtraRows`. `FeedbackReportsDatabaseTest` (`booking`):
+  `sqlInjectionInACommentIsStoredAsTextAndTheFilterReturnsNoExtraRows`.
+- **Show it (dev):** a classic payload is just a wrong login, 401, no 500:
+
+  ```bash
+  curl -s -X POST http://127.0.0.1:8080/api/auth/login -H 'Content-Type: application/json' \
+    -d "{\"username\":\"' OR '1'='1\",\"password\":\"' OR '1'='1\"}"
+  ```
+
+### XSS
+
+- **How:** Angular escapes every `{{ }}` value, so text from the API is always shown as text. The app
+  code has no `innerHTML`, no `bypassSecurityTrust...` and no `DomSanitizer`. No Content Security
+  Policy yet (Known limits).
+- **Tests:** `travel-card.spec.ts` "TP-110 XSS: shows the title ... as text and creates no element",
+  `feedback-pages.spec.ts` "TP-110 XSS: a feedback comment with HTML is shown as text and creates no
+  element". Both use `<script>alert(1)</script>` and `<img src=x onerror=alert(1)>`.
+- **Show it:** `grep -rnE "innerHTML|bypassSecurityTrust|DomSanitizer" frontend/src/app | grep -v
+  spec` prints nothing. Click: as a manager, create a travel titled `<img src=x onerror=alert(1)>`,
+  open Browse: the title shows those characters, and no alert opens.
+
+### Hashed passwords
+
+- **How:** BCrypt through Spring's `DelegatingPasswordEncoder`, stored as `{bcrypt}$2a$10$...`. Refresh
+  tokens are stored as SHA-256 hashes. Nobody can read a password back ([auth.md](auth.md)).
+- **Tests:** `UserServiceTest.createStoresLowerCaseNamesAndAHash` (the hash starts with `{bcrypt}`,
+  doesn't contain the password, and matches it), `AuthServiceTest`.
+- **Show it (dev):** only the prefix (algorithm and cost), never a full hash:
+
+  ```bash
+  docker compose -f compose.yaml -f compose.dev.yaml exec -T postgres psql -U postgres -d user_db \
+    -c "SELECT username, left(password_hash, 15) AS hash_prefix FROM users ORDER BY username LIMIT 5" </dev/null
+  ```
+
+### Roles
+
+- **How:** the gateway and every service check the JWT (RS256); every service checks the role, with
+  one `RoleHierarchy` (`ADMIN` > `TRAVEL_MANAGER` > `TRAVELER`). A route nobody opened is `ADMIN`
+  only. No token 401, wrong role 403, both ProblemDetail. The list:
+  [contracts.md](contracts.md#9-who-can-call-what).
+- **Tests:** `SecurityTest` in each service, `GatewaySecurityTest`, `OwnAccountControllerTest`, and
+  the controller tests' 401/403 cases (for example `UserControllerTest.otherRolesGive403`).
+- **Show it (dev):** `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/users`
+  prints `401`; log in as a traveler in the browser and open `/users`: the guard sends you home, and
+  the API call with that token answers 403.
+
+### TLS
+
+- **How:** Caddy is the only public entry, with a Let's Encrypt certificate (issuer pinned), HTTP
+  redirected to HTTPS, and HSTS ([ops/caddy.md](ops/caddy.md), ADR-016). Traffic between services
+  stays on internal Docker networks, without TLS (Known limits).
+- **Tests:** no automated test; the checks and their output are in
+  [ops/caddy.md](ops/caddy.md).
+- **Show it:**
+
+  ```bash
+  curl -sI http://travel.ayoubnachti.dev | head -n 3          # 308, Location: https://...
+  curl -sI https://travel.ayoubnachti.dev | grep -i strict-transport
+  openssl s_client -connect travel.ayoubnachti.dev:443 -servername travel.ayoubnachti.dev </dev/null 2>/dev/null \
+    | openssl x509 -noout -issuer                             # O=Let's Encrypt
+  ```
+
+### Privacy
+
+- **How:** the public `/privacy` page says in plain words what we store, why, who sees it, the
+  PayPal card fields, the login cookie, how to delete the account and what stays anonymous. Any
+  user can delete their own account on My profile (`DELETE /api/users/me`, id from the token only):
+  the same path as the admin's delete, with `user.deleted` written in the same transaction. Booking
+  then cancels upcoming trips **without a refund** and keeps past ones with `user_id` null; ratings
+  and reports lose their author; catalog drops the user from the graph ([user-events.md](user-events.md)).
+  Card numbers never reach us (question 7 above).
+- **Tests:** `OwnAccountControllerTest` (204 for every role with the cookie cleared, 401, both 409s),
+  `UserServiceTest` (`deletingMyOwnAccount*`: event before the delete, last ADMIN, manager with
+  travels), `UserPersistenceIntegrationTest.deletingMyOwnAccountDeletesTheRowAndWritesUserDeleted`,
+  `UserDeletedListenerTest` (booking), `feedback-pages.spec.ts` "TP-110 delete my account",
+  `auth.service.spec.ts`, `privacy-page.spec.ts`.
+- **Show it:** open `/privacy` logged out. Then sign up a throwaway account, open My profile, click
+  "Delete my account", read the panel, confirm: you land on the login page, and logging in with
+  that account answers "Invalid username or password".
+- **Limits, written not fixed:** a deleted user's access token still works for up to 15 minutes; no
+  Content Security Policy yet; no login rate limit. All three are in Known limits below.
+
 ## Controls
 
 | Area | Control | Details |
@@ -117,6 +215,7 @@ Each one is explained in the linked doc.
 | No TLS between services (internal Docker networks only) | ADR-016 |
 | No login rate limit or lockout (#14 cut) | [auth.md](auth.md) |
 | An access token stays valid up to 15 min after logout | [auth.md](auth.md) |
+| A deleted user's access token still works up to 15 min (`user` answers 404, other services don't ask `user`) | [auth.md](auth.md), [user-events.md](user-events.md) |
 | `deploy` is root-equivalent; its key is a Jenkins credential, and a collaborator could read it through a PR's `Jenkinsfile` | [ops/deploy.md](ops/deploy.md), ADR-017 |
 | The Jenkins agent has the Docker socket, so it is root-equivalent on the host | [ops/deploy.md](ops/deploy.md) |
 | A service's Vault secret_id is visible in `docker inspect` and never expires | [ops/deploy.md](ops/deploy.md) |

@@ -40,6 +40,16 @@ describe('TravelCard', () => {
     expect(text).toContain('Because you liked it');
   });
 
+  it.each(['<script>alert(1)</script>', '<img src=x onerror=alert(1)>'])(
+    'TP-110 XSS: shows the title %s as text and creates no element',
+    (payload) => {
+      const card = render({ title: payload });
+
+      expect(card.querySelector('.travel-card__title')?.textContent).toBe(payload);
+      expect(card.querySelector('script, [onerror], img[src="x"]')).toBeNull();
+    },
+  );
+
   it('should have one link, "View details", stretched over the card', () => {
     const links = render().querySelectorAll('a');
 

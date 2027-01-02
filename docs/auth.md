@@ -33,6 +33,7 @@ All behind the gateway at `https://travel.ayoubnachti.dev` (dev: `http://127.0.0
 | `POST /api/auth/refresh` | open (cookie) | refresh cookie | 200 same body + new cookie | 401 missing/unknown/expired/revoked/reused token (cookie cleared) |
 | `POST /api/auth/logout` | open (cookie) | refresh cookie | 204, cookie cleared | never fails |
 | `GET /api/users/me` | any role | `Authorization: Bearer <token>` | 200 `{"id","username","role"}` | 401 no/invalid/expired token |
+| `DELETE /api/users/me` | any role | `Authorization: Bearer <token>` | 204, refresh cookie cleared | 401, 404, 409 last ADMIN / manager with travels (TP-110) |
 | `GET /api/{users,travels,bookings,payment-methods}/ping` | ADMIN | `Authorization: Bearer <token>` | 200 service + instance id | 401, 403 (load-balancing check, README) |
 | `GET /.well-known/jwks.json` | internal only | | 200 public key (JWK Set) | not routed by Caddy or the gateway |
 
@@ -80,7 +81,8 @@ both succeed: the row is locked (`SELECT ... FOR UPDATE`), and the second one is
 - **Roles:** each service has one `RoleHierarchy` bean in its `SecurityConfig`, so
   `hasRole("TRAVELER")` also lets managers and admins in. Opening a route is one line there; the
   gateway does not change. Open to the three roles since TP-99: `GET /api/users/me`,
-  `GET /api/users/names`, `GET /api/travels` and `GET /api/travels/{id}`.
+  `GET /api/users/names`, `GET /api/travels` and `GET /api/travels/{id}`; since TP-110:
+  `DELETE /api/users/me` (delete my own account, [users-api.md](users-api.md)).
 - **Payments (TP-105):** `GET /api/payments/config` and `POST /api/payments` are open to the three
   roles; the payment is the token's user, never a field of the body. `/api/payment-methods/**`
   stays `ADMIN` only. `POST /internal/payments/{id}/capture` and `/refund` are called by `booking`
@@ -133,7 +135,8 @@ the password. Changing the password in Vault later doesn't change the existing a
 ## Known limits
 
 - **Logout doesn't end the access token.** It stays valid until its `exp` (at most 15 minutes):
-  services check tokens without calling `user` (ADR-013 consequence).
+  services check tokens without calling `user` (ADR-013 consequence). The same goes for a deleted account
+  (TP-110): its access token works until `exp`, though `user` answers 404 for it.
 - **No limit on sign-ups.** Anyone can create accounts as fast as the API answers, and there is no
   email check: the address can be wrong or someone else's. A 409 also tells that a username or an
   email is already used.

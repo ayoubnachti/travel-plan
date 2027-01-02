@@ -13,8 +13,8 @@ import { CurrentUser } from './core/auth/auth.models';
 import { guestGuard, homeGuard, roleGuard } from './core/auth/guards/auth.guard';
 import { ADMIN_DASHBOARD_ROLES, ALL_ROLES, TRAVEL_MANAGEMENT_ROLES } from './core/auth/roles';
 import { routes } from './app.routes';
-import { ComingSoonPage } from './features/coming-soon/coming-soon-page';
 import { MyTripsPage } from './features/my-trips/my-trips-page';
+import { PrivacyPage } from './features/privacy/privacy-page';
 import { TravelersPage } from './features/travelers/travelers-page';
 import { TravelsPage } from './features/travels/travels-page';
 import { TravelBrowsePage } from './features/travels/travel-browse-page';
@@ -79,7 +79,7 @@ describe('app routes', () => {
   it('should keep /privacy public and outside the guarded shell', async () => {
     const privacy = routes.find((route) => route.path === 'privacy');
 
-    await expect(lazyPage(privacy)).resolves.toBe(ComingSoonPage);
+    await expect(lazyPage(privacy)).resolves.toBe(PrivacyPage);
     expect(privacy?.canActivate).toBeUndefined();
     expect(shell.children?.some((route) => route.path === 'privacy')).toBe(false);
   });

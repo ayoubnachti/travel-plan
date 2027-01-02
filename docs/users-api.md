@@ -40,6 +40,7 @@ All need `Authorization: Bearer <access token>`, of an `ADMIN` unless the table 
 | `GET /api/users/{id}` | | 200 user | 400 id not a UUID, 404 |
 | `PUT /api/users/{id}` | `{"email","fullName","role","password"?}` | 200 user | 400, 404, 409 email taken / last ADMIN demoted / TRAVEL_MANAGER with travels moved to another role / edited by another request at the same time, 503 `travel` down |
 | `DELETE /api/users/{id}` | | 204 | 400, 404, 409 own account / last ADMIN / TRAVEL_MANAGER with travels, 503 `travel` down |
+| `DELETE /api/users/me` (any role, TP-110) | no body: the id is the token's subject | 204, refresh cookie cleared | 401, 404 already deleted, 409 last ADMIN / TRAVEL_MANAGER with travels, 503 `travel` down |
 
 `names`, `me` and `ping` ([auth.md](auth.md)) are literal paths and are not taken as an id.
 
@@ -67,6 +68,17 @@ A page: `{"content":[users],"page","size","totalElements","totalPages"}`.
   The current access token keeps the old role until it expires (at most 15 minutes).
 - **Delete:** refresh tokens are deleted with the row; an access token already issued stays valid
   until it expires (at most 15 minutes).
+
+### Deleting my own account (TP-110)
+
+`DELETE /api/users/me` runs the admin's delete path (`UserService.deleteOwnAccount`): the same
+last-ADMIN lock and manager check, then the `user.deleted` outbox row and the delete in one
+transaction, so booking and catalog do their part as for an admin's delete
+([user-events.md](user-events.md)). The role is read from the database, not from the token. A
+manager who still has travels gets 409 "You still manage N travel(s)...": they delete them, or ask
+the admin to reassign them. The web app's button is on My profile; what it means for the user is on
+the public `/privacy` page. Tests: `UserServiceTest` (`deletingMyOwnAccount*`),
+`OwnAccountControllerTest`, `UserPersistenceIntegrationTest.deletingMyOwnAccountDeletesTheRowAndWritesUserDeleted`.
 
 ## Deleting or demoting a TRAVEL_MANAGER (ADR-015)
 

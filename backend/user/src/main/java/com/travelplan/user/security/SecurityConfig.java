@@ -20,9 +20,9 @@ import org.springframework.security.web.SecurityFilterChain;
 
 /**
  * Access rules of the user service (ADR-013). Open: the routes a client needs
- * to get a token, sign-up included. "Who am I" and the names lookup: the three
- * roles (TP-99). Everything else: ADMIN. No session: each request carries its
- * JWT.
+ * to get a token, sign-up included. "Who am I", the names lookup and deleting
+ * your own account: the three roles (TP-99, TP-110). Everything else: ADMIN. No
+ * session: each request carries its JWT.
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
@@ -41,6 +41,8 @@ public class SecurityConfig {
                         // Container health check. Actuator is not routed by Caddy or the gateway.
                         .requestMatchers("/actuator/health/**", "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/users/me", "/api/users/names").hasRole("TRAVELER")
+                        // Delete my own account (TP-110): the id comes from the token.
+                        .requestMatchers(HttpMethod.DELETE, "/api/users/me").hasRole("TRAVELER")
                         // Everything else needs ADMIN, ping included.
                         .anyRequest().hasRole("ADMIN"))
                 .oauth2ResourceServer(oauth -> oauth.bearerTokenResolver(bearerTokenResolver())

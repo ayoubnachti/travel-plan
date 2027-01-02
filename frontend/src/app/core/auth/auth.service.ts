@@ -90,6 +90,17 @@ export class AuthService {
       );
   }
 
+  /**
+   * Deletes the logged-in user's own account (TP-110). The API clears the refresh cookie; on
+   * success the session is cleared here too, so the user is logged out. On an error (409) nothing
+   * changes and the caller shows the message.
+   */
+  deleteAccount(): Observable<void> {
+    return this.http
+      .delete<void>(`${this.usersUrl}/me`, { withCredentials: true })
+      .pipe(tap(() => this.clearSession()));
+  }
+
   getCurrentUser(): Observable<CurrentUser> {
     if (this.currentUser) {
       return of(this.currentUser);

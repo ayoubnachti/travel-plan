@@ -43,9 +43,7 @@ export const routes: Routes = [
   },
   {
     path: 'privacy',
-    loadComponent: () =>
-      import('./features/coming-soon/coming-soon-page').then((page) => page.ComingSoonPage),
-    data: { title: 'Privacy notice' },
+    loadComponent: () => import('./features/privacy/privacy-page').then((page) => page.PrivacyPage),
   },
   {
     path: '',

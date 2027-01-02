@@ -95,7 +95,12 @@ The contract routes are protected independently of menu visibility.
 - `/payment-methods` provides payment-method CRUD (providers Stripe, PayPal and Card) and HTTP 409
   handling for in-use provider records.
 
-Only `/privacy` still shows "Coming soon".
+- `/privacy` (TP-110) is the privacy notice, open without logging in and linked from the login and
+  sign-up pages. It is written from what the services really store: keep it in step when that
+  changes.
+- `/profile` has "Delete my account" (TP-110): the shared confirm panel says that upcoming trips are
+  cancelled without a refund and past trips become anonymous. After a 204 the session is cleared and
+  the app goes to `/`; a 409 (last admin, manager with travels) is shown in the panel.
 
 Search on `/users` is performed in the browser against the currently loaded page because the users
 API exposes no search parameter.
