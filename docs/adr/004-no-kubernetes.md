@@ -1,6 +1,6 @@
 # ADR-004: No Kubernetes
 
-- **Status:** Accepted (amended 2026-12-18 in TP-38: bonuses after the Dec 11 cut, see the end)
+- **Status:** Accepted (amended 2026-12-18 in TP-38: bonuses after the Dec 11 cut; amended 2027-01-02 in TP-109: deploy outage; see the end)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -45,3 +45,11 @@ Two points of the decision were built differently:
 
 - **Replica counts:** two variables, not one per service. `gateway_replicas` (`infra/ansible/inventories/prod/group_vars/oci.yml`) and `app_service_replicas`, shared by every business service (`infra/ansible/roles/app/defaults/main.yml`). Eureka is two named services, `discovery` and `discovery-2`, not replicas.
 - **A deploy recreates every Spring container at once**, not only the changed service. Measured on the server: about 40 s of errors (`docs/ops/failover.md`, "Known limits").
+
+## Amendment (TP-109, 2027-01-02): the deploy outage is now about 2 minutes
+
+The "about 40 s of errors" above was measured on 2026-12-14, before phase 2. With 14 Spring
+containers at 512M, recreating them all under load gave **2 min 12 s of errors** (9 × 502 and
+1,050 × 503 from Caddy, no 504). Likely cause, not proven: 14 Java services start together on 4
+shared CPUs. Don't merge to `main` shortly before or during a demo: every merge deploys. Details:
+[docs/ops/failover.md](../ops/failover.md), "k6 runs on the server, phase 2".

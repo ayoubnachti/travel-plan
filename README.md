@@ -46,7 +46,7 @@ Services, calls between them, one request step by step, and the limits:
 | `infra/ci/` | Jenkins and SonarQube setup as code (`casc.yaml`, `plugins.txt`, Compose files) |
 | `Jenkinsfile` | The CI/CD pipeline |
 | `ci/allowed-warnings.txt` | Maven warnings CI accepts |
-| `loadtest/` | k6 failover test |
+| `loadtest/` | k6 failover test and load test |
 | `scripts/` | Developer and ops scripts |
 | `docs/` | Architecture, ADRs (`docs/adr/`), runbooks (`docs/ops/`) |
 
@@ -241,8 +241,16 @@ scripts/failover-test.sh dev-kill-user "docker kill travel-plan-user-1"   # then
 ```
 k6 in a container, 60 s of load, kills the replica after 15 s, fails if any request failed.
 Results in `loadtest/results/` (not committed). How failover works and the measured numbers:
-[docs/ops/failover.md](docs/ops/failover.md). This is the load test: it proves failover under
-load. There is no throughput or capacity test, so we give no requests-per-second figure.
+[docs/ops/failover.md](docs/ops/failover.md). It proves failover under load.
+
+### Load test (high traffic, every action under 5 s)
+```bash
+scripts/load-test.sh dev-load   # server: export the passwords, then K6_HOST=ubuntu@oci-demo BASE_URL=https://travel.ayoubnachti.dev scripts/load-test.sh <name>
+```
+k6 in a container: 50 users (travelers, managers, admins) plus 1 login per second, reads only,
+4 min 30 s. Fails if any request fails or takes 5 s or more. On the server: 0 failed requests,
+slowest request 318 ms. It is not a limit test. How to run it, the numbers and the limits:
+[docs/ops/load-test.md](docs/ops/load-test.md).
 
 ## Contributing
 
@@ -270,7 +278,7 @@ step-by-step guides; some have one too.
 | Phase 2 (Let's Travel) | [contracts](docs/contracts.md) (endpoints, events, access and pages per role), [search](docs/search.md) |
 | Libraries | [docs/libraries.md](docs/libraries.md) |
 | Ansible and deploy | [docs/ops/ansible.md](docs/ops/ansible.md), [docs/ops/deploy.md](docs/ops/deploy.md) |
-| Failover and load test | [docs/ops/failover.md](docs/ops/failover.md) |
+| Failover and load test | [docs/ops/failover.md](docs/ops/failover.md), [docs/ops/load-test.md](docs/ops/load-test.md) |
 | Login and tokens | [docs/auth.md](docs/auth.md) |
 | APIs | [users](docs/users-api.md), [bookings](docs/booking-api.md), [payments and payment methods](docs/payment-api.md) (no travel API page yet) |
 | Events | [travel.deleted](docs/travel-events.md), [user.deleted](docs/user-events.md) |

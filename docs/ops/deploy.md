@@ -223,6 +223,9 @@ scripts/ansible.sh ansible-playbook deploy.yml --diff     # brings back anything
 
 ## Before a demo
 
+On the server, **don't merge to `main` shortly before or during a demo**: every merge deploys, and a
+deploy means about 2 minutes of errors ([failover.md](failover.md), "Known limits").
+
 The same on the server and on the dev stack, after any start, deploy or restart:
 
 1. **Wait 2 minutes** after the services report healthy: Eureka and the gateway need a few refresh
@@ -367,7 +370,7 @@ No `Server` header, also not from the `web` container's own Caddy (removed by th
 
 - **Two Compose files.** The server file is a template in the role; the repo's `compose.yaml` is for dev. The hardening is written twice. A change to one must be copied to the other.
 - **Images are built on the server.** No registry, so a build uses the shared server's CPU, and old images stay until pruned by hand (`docker image prune` for `travel-plan/*`).
-- **Short outage on a new commit.** All Spring containers are recreated at once (no rolling update), and the gateways need their next Eureka refresh to find the new replicas: about 40 s of errors (measured 41 s under load on 2026-12-14 with TP-28's faster Eureka timings; ~55 s on 2026-12-10). The errors are Caddy's own 502/503 while no gateway is up. Details: `docs/ops/failover.md`.
+- **Outage on a new commit.** All 14 Spring containers are recreated at once (no rolling update), and the gateways need their next Eureka refresh to find the new replicas: about 2 minutes of errors (measured 2 min 12 s under load on 2027-01-02; 41 s on 2026-12-14, before phase 2; ~55 s on 2026-12-10). The errors are Caddy's own 502/503 while no gateway is up. **Don't merge to `main` shortly before or during a demo:** every merge deploys. Details: `docs/ops/failover.md`.
 - **The secret_id is visible in `docker inspect`** (environment variable). Only root and the `docker` group can run it, and both are already root-equivalent (ADR-017).
 - **secret_ids never expire** (same lifetimes as dev, TP-24). Rotate one by deleting `vault/<service>.env` and re-running with the root token.
 - **Data store admin passwords are used only on an empty volume.** Changing them in Vault doesn't change the running databases.

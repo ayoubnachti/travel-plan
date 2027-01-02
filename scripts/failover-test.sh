@@ -107,7 +107,9 @@ breakdown() {
   sed -n '/THRESHOLDS/,$p' "${k6_log}"
 } >"${out}"
 
-if ! breakdown | grep -q .; then
+# grep -c reads to the end. grep -q would stop at the first line, awk would then fail on the closed
+# pipe, and pipefail would turn that into a false warning.
+if ! breakdown | grep -c . >/dev/null; then
   echo "WARNING: no 'answers' samples found in ${raw}: check the k6 output below." >&2
   cat "${k6_log}" >&2
 fi
