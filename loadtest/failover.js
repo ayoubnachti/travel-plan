@@ -1,7 +1,7 @@
 // Load test for failover (TP-28, ADR-003, docs/ops/failover.md).
 // Run it with scripts/failover-test.sh, which kills a container during the run.
 //
-// Each virtual user loops over the 4 services through the gateway, as the admin.
+// Each virtual user loops over the 5 services through the gateway, as the admin (catalog: a search).
 // Every answer is counted by service, status and X-Instance-Id (the replica that
 // answered), so the results show the load balancing and what happened at the kill.
 import http from 'k6/http';
@@ -15,6 +15,8 @@ const APIS = {
   travels: '/api/travels/ping',
   bookings: '/api/bookings/ping',
   'payment-methods': '/api/payment-methods/ping',
+  // catalog has no ping route: a search (docs/contracts.md section 6). 200 even with no match.
+  search: '/api/search/travels?q=sahara&size=5',
 };
 
 const answers = new Counter('answers');

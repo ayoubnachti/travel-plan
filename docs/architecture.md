@@ -28,7 +28,7 @@ Compose on one OCI server, deployed by Ansible. The decisions behind it are in t
    nothing until the refund goes through.
 4. **Can one service be deployed, updated or scaled alone?** In design, yes: one image and one
    Compose service each. In practice, not yet: a deploy of a new commit recreates every Spring
-   container at once, which gives about 40 s of errors ([ops/failover.md](ops/failover.md),
+   container at once, which gives about 2 minutes of errors ([ops/failover.md](ops/failover.md),
    "Known limits"). There is no rolling update.
 5. **Can each service scale on its own?** The services keep their data in PostgreSQL, and both
    `user` replicas sign tokens with the same key from Vault, so any replica can answer any request.

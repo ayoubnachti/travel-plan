@@ -1,6 +1,6 @@
 # ADR-021: Container images and Compose layout
 
-- **Status:** Accepted (amended 2026-12-10 in TP-25: images and Compose file on the server)
+- **Status:** Accepted (amended 2026-12-10 in TP-25: images and Compose file on the server; amended 2027-01-01 in TP-109: 512M and heap 60% on the server)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -55,6 +55,12 @@ On the server, Ansible uses the base file with its own values (ADR-011).
 - The `app` network has a fixed subnet, and each Spring service registers that address in Eureka. A service is on three networks; without this, Eureka could get an address the gateway can't reach.
 
 Details and known limits: `docs/ops/deploy.md`.
+
+**Amended in TP-109 (2027-01-01): 512M per Spring container on the server, heap 60%.**
+
+- On the server, each Spring container gets 512M (`app_spring_memory`, was 384M). The JVM uses at most 60% of it (`-XX:MaxRAMPercentage=60`, was 75).
+- Why: 75% of 384M is a 288M heap, which left only 96M for everything else Java needs (threads, classes, code cache, direct buffers). On 2027-01-01 at idle, `user`, `travel`, `booking` and `payment` sat at 93–96% of their 384M and `catalog` at 83% (`docs/ops/server-baseline.md`). Raising the limit alone would keep the same split. Now: about 307M heap and 205M for the rest.
+- Dev stays at 384M in `compose.yaml`, because Docker Desktop has only 5.8 GiB. The percentage is in the shared image, so it applies in dev too: the dev heap goes from about 288M to about 230M. Dev has less heap than the server. Keep this in mind when you compare dev and server timings.
 
 ### Health check without curl
 
