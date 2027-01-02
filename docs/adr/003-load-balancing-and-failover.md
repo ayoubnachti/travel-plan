@@ -1,6 +1,6 @@
 # ADR-003: Load balancing and failover
 
-- **Status:** Accepted. Amended 2026-12-14 (TP-28, see the end). Caddy to two gateways tested on the server (2026-12-14).
+- **Status:** Accepted. Amended 2026-12-14 (TP-28) and 2027-01-02 (TP-109: deploy outage), see the end. Caddy to two gateways tested on the server (2026-12-14).
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -84,3 +84,11 @@ behind Caddy on the server, 0 errors; both `payment` replicas stopped, 503 only 
 included. Measured on the server: about 40 s of errors (was ~55 s). A rolling update is not built.
 
 The two Eureka servers are now real: `discovery` and `discovery-2`, each one the other's peer.
+
+## Amendment (TP-109, 2027-01-02): the deploy outage is now about 2 minutes
+
+The "about 40 s of errors" above was measured on 2026-12-14, before phase 2. With 14 Spring
+containers at 512M, recreating them all under load gave **2 min 12 s of errors** (9 × 502 and
+1,050 × 503 from Caddy, no 504). Likely cause, not proven: 14 Java services start together on 4
+shared CPUs. Don't merge to `main` shortly before or during a demo: every merge deploys. Details:
+[docs/ops/failover.md](../ops/failover.md), "k6 runs on the server, phase 2".

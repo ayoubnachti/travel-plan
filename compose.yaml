@@ -13,6 +13,9 @@ x-spring-service: &spring-service
   deploy:
     resources:
       limits:
+        # Dev stays at 384M (the server has 512M, TP-109): Docker Desktop has only 5.8 GiB for
+        # 10 Spring containers and the stores. With the 60% heap of backend/Dockerfile, the dev heap
+        # is about 230M. Every service below repeats this value in its own deploy block.
         memory: 384M
   healthcheck:
     # No curl/wget in the JRE image: plain HTTP over bash's /dev/tcp.

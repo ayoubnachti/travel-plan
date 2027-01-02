@@ -23,7 +23,7 @@ ADR-011 (Ansible), ADR-003 (replicas).
 | Images | `travel-plan/<service>:<commit, 12 chars>` (7 Spring services with `catalog` + `web`), built with `docker compose build`, only when missing |
 | Compose file | `/opt/travel-plan/app/compose.yaml`, from `roles/app/templates/compose.yaml.j2`. Project `travel-plan` |
 | Containers | `travel-plan-discovery-1`, `travel-plan-discovery-2` (two Eureka peers, TP-28), `travel-plan-gateway-1/2`, `travel-plan-{user,travel,booking,payment,catalog}-1/2`, `travel-plan-{postgres,neo4j,elasticsearch,rabbitmq}-1`, `travel-plan-web-1`, `travel-plan-{tempo,grafana}-1` (TP-32, on `obs` only, no published port) |
-| Memory limits | Spring services 384M each (`app_spring_memory`), data stores: [data-stores.md](data-stores.md#memory-measured-in-dev-2026-12-06-idle). Tempo 512M (`app_tempo_memory`). Grafana 768M (`app_grafana_memory`): raised from 512M on 2026-12-19, because it used 477 MiB of 512 MiB (93%) at idle, 22 min after start (no restart, not OOM-killed). Elasticsearch 1G (heap 512m, same as dev), `catalog` 384M like the others: measured on the server on 2027-01-01, Elasticsearch at 88%, `catalog` at 83% ([server-baseline.md](server-baseline.md#measured-2027-01-01-phase-2)). Measurements: [server-baseline.md](server-baseline.md) |
+| Memory limits | Spring services 512M each (`app_spring_memory`), heap 60% (`-XX:MaxRAMPercentage=60` in `backend/Dockerfile`): raised from 384M and 75% in TP-109 (2027-01-01), because `user`, `travel`, `booking` and `payment` sat at 93–96% of 384M at idle (ADR-021 amendment). Dev stays at 384M. Data stores: [data-stores.md](data-stores.md#memory-measured-in-dev-2026-12-06-idle). Tempo 512M (`app_tempo_memory`). Grafana 768M (`app_grafana_memory`): raised from 512M on 2026-12-19, because it used 477 MiB of 512 MiB (93%) at idle, 22 min after start (no restart, not OOM-killed). Elasticsearch 1G (heap 512m, same as dev), `catalog` like the others. Measured on the server on 2027-01-01 (before TP-109): Elasticsearch at 88%, `catalog` at 83% of 384M ([server-baseline.md](server-baseline.md#measured-2027-01-01-phase-2)). Measurements: [server-baseline.md](server-baseline.md) |
 | Networks | `travel-plan-edge` (Caddy + gateways + web, made by the caddy role), `travel-plan_app` (fixed subnet `10.250.25.0/24`), `travel-plan-data` (internal, made by the vault role), `travel-plan_obs` |
 | Vault logins | `/opt/travel-plan/app/vault/<service>.env` (root only, `0600`): role_id + secret_id of that service only |
 | Data store passwords | `/opt/travel-plan/app/secrets/{postgres_password,neo4j_auth,grafana_admin_password,elastic_password}` (`0400`, owned by the container user; Grafana uid 472, Elasticsearch uid 1000), from Vault `secret/infra/*` |
@@ -223,6 +223,9 @@ scripts/ansible.sh ansible-playbook deploy.yml --diff     # brings back anything
 
 ## Before a demo
 
+On the server, **don't merge to `main` shortly before or during a demo**: every merge deploys, and a
+deploy means about 2 minutes of errors ([failover.md](failover.md), "Known limits").
+
 The same on the server and on the dev stack, after any start, deploy or restart:
 
 1. **Wait 2 minutes** after the services report healthy: Eureka and the gateway need a few refresh
@@ -367,7 +370,7 @@ No `Server` header, also not from the `web` container's own Caddy (removed by th
 
 - **Two Compose files.** The server file is a template in the role; the repo's `compose.yaml` is for dev. The hardening is written twice. A change to one must be copied to the other.
 - **Images are built on the server.** No registry, so a build uses the shared server's CPU, and old images stay until pruned by hand (`docker image prune` for `travel-plan/*`).
-- **Short outage on a new commit.** All Spring containers are recreated at once (no rolling update), and the gateways need their next Eureka refresh to find the new replicas: about 40 s of errors (measured 41 s under load on 2026-12-14 with TP-28's faster Eureka timings; ~55 s on 2026-12-10). The errors are Caddy's own 502/503 while no gateway is up. Details: `docs/ops/failover.md`.
+- **Outage on a new commit.** All 14 Spring containers are recreated at once (no rolling update), and the gateways need their next Eureka refresh to find the new replicas: about 2 minutes of errors (measured 2 min 12 s under load on 2027-01-02; 41 s on 2026-12-14, before phase 2; ~55 s on 2026-12-10). The errors are Caddy's own 502/503 while no gateway is up. **Don't merge to `main` shortly before or during a demo:** every merge deploys. Details: `docs/ops/failover.md`.
 - **The secret_id is visible in `docker inspect`** (environment variable). Only root and the `docker` group can run it, and both are already root-equivalent (ADR-017).
 - **secret_ids never expire** (same lifetimes as dev, TP-24). Rotate one by deleting `vault/<service>.env` and re-running with the root token.
 - **Data store admin passwords are used only on an empty volume.** Changing them in Vault doesn't change the running databases.

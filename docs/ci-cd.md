@@ -112,7 +112,7 @@ rollback, and a nightly full analysis.
 - **The quality gate's conditions are not in the repo.** A change in SonarQube is not reviewed in
   a PR.
 - **On `main`, every module is built and analysed**, and the deploy recreates every Spring
-  container: about 40 s of errors ([ops/failover.md](ops/failover.md), "Known limits").
+  container: about 2 minutes of errors ([ops/failover.md](ops/failover.md), "Known limits").
 - **No rollback.** A failed deploy fails the build. To go back, deploy another commit by hand
   ([ops/deploy.md](ops/deploy.md), "Deploy another commit by hand").
 - **A PR's `Jenkinsfile` runs with the deploy key in reach.** Builds of branches from this repo use

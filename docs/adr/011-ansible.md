@@ -1,6 +1,6 @@
 # ADR-011: Ansible
 
-- **Status:** Accepted (amended 2026-12-07 in TP-23: how Ansible connects, what `common` and `docker` do; amended 2026-12-09 in TP-26: scope of `caddy`; amended 2026-12-18 in TP-38: roles and deploys as built, see the end; amended 2026-12-19 in TP-38: Tempo and Grafana in the `app` role)
+- **Status:** Accepted (amended 2026-12-07 in TP-23: how Ansible connects, what `common` and `docker` do; amended 2026-12-09 in TP-26: scope of `caddy`; amended 2026-12-18 in TP-38: roles and deploys as built, see the end; amended 2026-12-19 in TP-38: Tempo and Grafana in the `app` role; amended 2027-01-02 in TP-109: deploy outage)
 - **Date:** 2026-12-02
 - **Deciders:** Ayoub (sign-off), Youssef
 
@@ -86,3 +86,11 @@ We work on Windows. Ansible does not run on Windows as a control node.
 - **A separate role** makes sense only if phase 2 brings back Loki, Alloy or Prometheus.
 
 Decision: [ADR-023](023-observability.md). How it works: [docs/observability.md](../observability.md).
+
+## Amendment (TP-109, 2027-01-02): the deploy outage is now about 2 minutes
+
+The "about 40 s of errors" above was measured on 2026-12-14, before phase 2. With 14 Spring
+containers at 512M, recreating them all under load gave **2 min 12 s of errors** (9 × 502 and
+1,050 × 503 from Caddy, no 504). Likely cause, not proven: 14 Java services start together on 4
+shared CPUs. Don't merge to `main` shortly before or during a demo: every merge deploys. Details:
+[docs/ops/failover.md](../ops/failover.md), "k6 runs on the server, phase 2".
